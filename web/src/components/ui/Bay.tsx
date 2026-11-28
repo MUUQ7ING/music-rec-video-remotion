@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 export interface BayProps {
-  title: string;
+  title: ReactNode;
   aux?: ReactNode;
   right?: ReactNode;
   className?: string;

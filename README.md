@@ -6,9 +6,9 @@
 
 ## 在线工作台
 
-[打开 MRV-02 工作台](https://muuq7ing.github.io/mrv-02/)。默认加载《美好的未来》，可试用选曲、剪辑、文案编辑、FX 和全片预览。编辑保存在当前浏览器。静态演示使用封面画面，原曲音视频、下载和 MP4 导出需要本地服务与素材。
+[打开 MRV-02 工作台](https://muuq7ing.github.io/mrv-02/)。可试用选曲、剪辑、文案编辑、FX 和全片预览。编辑保存在当前浏览器。静态演示使用封面画面，原曲音视频、下载和 MP4 导出需要本地服务与素材。
 
-[下载示例歌单 JSON](examples/a-beautiful-future.json)
+[下载《明日未定》示例歌单 JSON](examples/a-beautiful-future.json)
 
 本地版使用从 [Andeus Design 源码](https://github.com/ardey26/andeus-design/tree/94c08bb776db5412799ed3f75ac039bc6c5e8121) 构建的组件包。全片编辑可从左侧选曲，在磁带轴下方修改所选片段的推荐文案。
 

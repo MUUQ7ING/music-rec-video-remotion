@@ -1,3 +1,4 @@
+import { PanelLegend } from '../components/ui/PanelLegend';
 import { RotaryKnob } from '../components/ui/RotaryKnob';
 import { Bay } from '../components/ui/Bay';
 import { Segmented } from '../components/ui/Segmented';
@@ -54,7 +55,7 @@ export function IntroGlobalView() {
       <div className="deck-body">
         <div className="meta-grid intro-grid">
           <Bay
-            title="INTRO MODULE"
+            title={<PanelLegend label="开场白" legend="Intro" />}
             right={
               <span className="mono" data-testid="intro-page-badge">
                 {intro.enabled
@@ -145,7 +146,7 @@ export function IntroGlobalView() {
           </Bay>
 
           <div className="meta-col">
-            <Bay title="DEFAULT TRANSITION ENGINE">
+            <Bay title={<PanelLegend label="全局转场" legend="Transition" />}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="field">
                   <label className="field-label">GLOBAL VIDEO TRANSITION</label>
@@ -194,7 +195,7 @@ export function IntroGlobalView() {
               </div>
             </Bay>
 
-            <Bay title="SEQUENCE OUTPUT SPEC">
+            <Bay title={<PanelLegend label="输出规格" legend="Output" />}>
               <div className="telemetry-list">
                 <div className="telemetry-row">
                   <span className="te-led green" />

@@ -1,3 +1,4 @@
+import { PanelLegend } from './ui/PanelLegend';
 import { useEffect, useRef } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { fmtSec } from '../utils/time';
@@ -37,7 +38,7 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   return (
     <section className="panel-box lyrics-col" data-testid="lyrics-panel">
       <div className="panel-head">
-        <span>BILINGUAL LYRICS SYNC</span>
+        <PanelLegend label="双语歌词" legend="Lyrics Sync" />
         <div className="panel-head-group">
           <span data-testid="lyrics-offset-readout">{offsetStr}</span>
           <TactileButton

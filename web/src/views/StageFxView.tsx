@@ -1,3 +1,4 @@
+import { PanelLegend } from '../components/ui/PanelLegend';
 import { lazy, Suspense } from 'react';
 import { Bay } from '../components/ui/Bay';
 import { SafeImage } from '../components/ui/SafeImage';
@@ -15,7 +16,7 @@ import { coverSrc } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
-export function StageFxView({ embedded = false }: { embedded?: boolean }) {
+export function StageFxView({ embedded = false, compact = false }: { embedded?: boolean; compact?: boolean }) {
   const {
     activeIdx,
     activeSong,
@@ -48,6 +49,105 @@ export function StageFxView({ embedded = false }: { embedded?: boolean }) {
   const hudActive =
     activeSong.lyrics_enabled === false || (activeSong.shadow_boost || 'auto') !== 'auto';
 
+  const trackDetails = (
+    <Bay
+      title={compact ? "Metadata" : "TRACK DETAILS"}
+      right={
+        <>
+          <TactileButton
+            variant="danger"
+            size="sm"
+            data-testid="meta-delete-btn"
+            onClick={() => deleteSong(activeIdx)}
+          >
+            删除此曲
+          </TactileButton>
+        </>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="cover-row">
+          <div className="cover-box">
+            <SafeImage
+              src={coverSrc(activeSong)}
+              alt={activeSong.title}
+              fallback={<span>1:1 COVER</span>}
+            />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+            <div className="field">
+              <label className="field-label">TITLE</label>
+              <input
+                type="text"
+                className="te-input"
+                data-testid="meta-title-input"
+                value={activeSong.title || ''}
+                onChange={(e) => updateActiveSongField('title', e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">ARTIST</label>
+              <input
+                type="text"
+                className="te-input"
+                data-testid="meta-artist-input"
+                value={activeSong.artist || ''}
+                onChange={(e) => updateActiveSongField('artist', e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="field">
+          <label className="field-label">ALBUM</label>
+          <input
+            type="text"
+            className="te-input"
+            data-testid="meta-album-input"
+            value={activeSong.album || ''}
+            onChange={(e) => updateActiveSongField('album', e.target.value)}
+          />
+        </div>
+
+        <div className="field-grid-3">
+          <div className="field">
+            <label className="field-label">START</label>
+            <input
+              type="text"
+              className="te-input mono"
+              data-testid="meta-start-input"
+              value={activeSong.start || '0:00'}
+              onChange={(e) => updateActiveSongField('start', e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label">END</label>
+            <input
+              type="text"
+              className="te-input mono"
+              data-testid="meta-end-input"
+              value={activeSong.end || '0:30'}
+              onChange={(e) => updateActiveSongField('end', e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label">INDEX</label>
+            <input
+              type="number"
+              className="te-input mono"
+              value={activeSong.display_index ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                updateActiveSongField('display_index', raw ? Number(raw) : null);
+              }}
+              placeholder="AUTO"
+            />
+          </div>
+        </div>
+      </div>
+    </Bay>
+  );
+
   return (
     <div className="deck-body">
       <div className="meta-grid stage-layout">
@@ -56,7 +156,7 @@ export function StageFxView({ embedded = false }: { embedded?: boolean }) {
         </div>}
         <div className="meta-col">
           <Bay
-            title="STAGE & FX"
+            title={<PanelLegend label="画面与特效" legend="Stage & FX" />}
             flush
             right={
               <TactileButton
@@ -180,102 +280,12 @@ export function StageFxView({ embedded = false }: { embedded?: boolean }) {
               </div>
             </div>
           </Bay>
-          <Bay
-            title="TRACK DETAILS"
-            right={
-              <>
-                <TactileButton
-                  variant="danger"
-                  size="sm"
-                  data-testid="meta-delete-btn"
-                  onClick={() => deleteSong(activeIdx)}
-                >
-                  删除此曲
-                </TactileButton>
-              </>
-            }
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="cover-row">
-                <div className="cover-box">
-                  <SafeImage
-                    src={coverSrc(activeSong)}
-                    alt={activeSong.title}
-                    fallback={<span>1:1 COVER</span>}
-                  />
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-                  <div className="field">
-                    <label className="field-label">TITLE</label>
-                    <input
-                      type="text"
-                      className="te-input"
-                      data-testid="meta-title-input"
-                      value={activeSong.title || ''}
-                      onChange={(e) => updateActiveSongField('title', e.target.value)}
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label">ARTIST</label>
-                    <input
-                      type="text"
-                      className="te-input"
-                      data-testid="meta-artist-input"
-                      value={activeSong.artist || ''}
-                      onChange={(e) => updateActiveSongField('artist', e.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="field">
-                <label className="field-label">ALBUM</label>
-                <input
-                  type="text"
-                  className="te-input"
-                  data-testid="meta-album-input"
-                  value={activeSong.album || ''}
-                  onChange={(e) => updateActiveSongField('album', e.target.value)}
-                />
-              </div>
-
-              <div className="field-grid-3">
-                <div className="field">
-                  <label className="field-label">START</label>
-                  <input
-                    type="text"
-                    className="te-input mono"
-                    data-testid="meta-start-input"
-                    value={activeSong.start || '0:00'}
-                    onChange={(e) => updateActiveSongField('start', e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label className="field-label">END</label>
-                  <input
-                    type="text"
-                    className="te-input mono"
-                    data-testid="meta-end-input"
-                    value={activeSong.end || '0:30'}
-                    onChange={(e) => updateActiveSongField('end', e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label className="field-label">INDEX</label>
-                  <input
-                    type="number"
-                    className="te-input mono"
-                    value={activeSong.display_index ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      updateActiveSongField('display_index', raw ? Number(raw) : null);
-                    }}
-                    placeholder="AUTO"
-                  />
-                </div>
-              </div>
-            </div>
-          </Bay>
+          {compact ? (
+            <details className="panel-box track-details-drawer" open>
+              <summary className="panel-head"><PanelLegend label="曲目资料" legend="Track Details" /></summary>
+              {trackDetails}
+            </details>
+          ) : trackDetails}
 
           <details className="panel-box asset-diagnostics">
             <summary className="panel-head">

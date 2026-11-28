@@ -1,3 +1,4 @@
+import { PanelLegend } from './ui/PanelLegend';
 import { useStudioStore } from '../state/useStudioStore';
 import { splitReasonParagraphs } from '../utils/time';
 import { Segmented } from './ui/Segmented';
@@ -23,7 +24,7 @@ export function ReasonPanel({ onStamp }: { onStamp?: (index: number) => void } =
   return (
     <section className="panel-box reason-col" data-testid="reason-panel">
       <div className="panel-head">
-        <span>CLIP {activeClipIdx + 1} REASON</span>
+        <PanelLegend label="推荐文案" legend={`Clip ${activeClipIdx + 1}`} />
         <Segmented
           value={reasonMode}
           onChange={setClipReasonMode}

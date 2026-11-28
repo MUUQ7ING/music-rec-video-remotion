@@ -37,7 +37,7 @@ export const IDLE_METER_SNAPSHOT: AudioMeterSnapshot = {
   active: false,
 };
 
-function dbToSegments(db: number): number {
+export function dbToSegments(db: number): number {
   if (db <= -60) return 0;
   return Math.max(1, Math.min(22, Math.round(((db + 60) / 66) * 22)));
 }

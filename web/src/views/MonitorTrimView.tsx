@@ -1,10 +1,13 @@
+import { PanelLegend } from '../components/ui/PanelLegend';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
 import { StageFxView } from './StageFxView';
 import { ColumnDivider } from '../components/ColumnDivider';
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { LyricsPanel } from '../components/LyricsPanel';
-import { MeterStrip } from '../components/MeterStrip';
+import { MonitorScreen } from '../components/MonitorScreen';
+import type { MixReading } from '../components/SequenceMix';
+import { MeterStrip, MixMeterStrip } from '../components/MeterStrip';
 import { ReasonPanel } from '../components/ReasonPanel';
 import { TapeScrubber } from '../components/TapeScrubber';
 import type { PlayerRef } from '@remotion/player';
@@ -43,6 +46,7 @@ export function MonitorTrimView() {
 
   const [showEffect, setShowEffect] = useState(isPublicDemo);
   const [effectPlaying, setEffectPlaying] = useState(false);
+  const [effectMix, setEffectMix] = useState<MixReading | null>(null);
   const effectPlayer = useRef<PlayerRef>(null);
 
   useEffect(() => {
@@ -129,7 +133,7 @@ export function MonitorTrimView() {
       <div className="trim-grid">
         <section className="monitor-col" aria-label="Monitor and trim">
           <div className="monitor-module-header">
-            <h2>Monitor</h2>
+            <h2><PanelLegend label="监看" legend="Monitor" /></h2>
             <TactileButton aria-pressed={showEffect} onClick={() => { videoRef.current?.pause(); if (showEffect) seekTo(trimCurrentSec); setEffectPlaying(false); setShowEffect(value => !value); }}>
               {showEffect ? 'Source Preview' : 'FX Preview'}
             </TactileButton>
@@ -172,64 +176,67 @@ export function MonitorTrimView() {
 
           </div>
 
-          <div className="screen-bezel" hidden={showEffect}>
-            <div className="screen-frame" data-testid="monitor-screen">
-              <div className="screen-bar monitor-glass-heading">
-                <div className="monitor-time">
-                  <span className="monitor-playhead">{fmtSec(trimCurrentSec)}</span>
-                  <span className="monitor-duration">/ {trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}</span>
-                </div>
-                <span>Clip {activeClipIdx + 1}/{activeClips.length}</span>
-              </div>
-
-              <div className="screen-stage">
-                {activeMediaUrl ? (
-                  <video
-                    key={activeMediaUrl}
-                    ref={videoRef}
-                    data-testid="monitor-video"
-                    src={activeMediaUrl}
-                    playsInline
-                    preload="metadata"
-                    onLoadedMetadata={() => onVideoLoaded()}
-                    onTimeUpdate={() => onVideoTimeUpdate()}
-                    onPlay={() => onVideoPlayState(true)}
-                    onPause={() => onVideoPlayState(false)}
-                    onEnded={() => onVideoPlayState(false)}
+          <MonitorScreen
+            currentTime={fmtSec(trimCurrentSec)}
+            duration={trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}
+            label={`${showEffect ? 'FX' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
+            meter={showEffect ? <MixMeterStrip mix={effectMix} /> : <MeterStrip />}
+          >
+            <div className="monitor-picture" hidden={showEffect}>
+              {activeMediaUrl ? (
+                <video
+                  key={activeMediaUrl}
+                  ref={videoRef}
+                  data-testid="monitor-video"
+                  src={activeMediaUrl}
+                  playsInline
+                  preload="metadata"
+                  onLoadedMetadata={() => onVideoLoaded()}
+                  onTimeUpdate={() => onVideoTimeUpdate()}
+                  onPlay={() => onVideoPlayState(true)}
+                  onPause={() => onVideoPlayState(false)}
+                  onEnded={() => onVideoPlayState(false)}
+                />
+              ) : (
+                <div className="screen-empty">
+                  <SafeImage
+                    src={coverSrc(activeSong)}
+                    alt={activeSong?.title || ''}
+                    className="screen-empty-cover"
+                    fallback={null}
                   />
-                ) : (
-                  <div className="screen-empty">
-                    <SafeImage
-                      src={coverSrc(activeSong)}
-                      alt={activeSong?.title || ''}
-                      className="screen-empty-cover"
-                      fallback={null}
-                    />
-                    <div className="mono">{isPublicDemo ? 'COVER ONLY · ONLINE DEMO' : `NO VIDEO SIGNAL FOR TRACK ${activeIdx + 1}`}</div>
-                    {!isPublicDemo && <div className="empty-card-actions">
-                      <TactileButton
-                        size="sm"
-                        onClick={() => setActiveTab('source')}
-                      >
-                        前往 02 SOURCE MATRIX
-                      </TactileButton>
-                      <TactileButton
-                        variant="accent"
-                        size="sm"
-                        onClick={() => downloadSingle(activeIdx)}
-                      >
-                        队列下载 MV
-                      </TactileButton>
-                    </div>}
-                  </div>
-                )}
-              </div>
-
-              <MeterStrip />
+                  <div className="mono">{isPublicDemo ? 'COVER ONLY · ONLINE DEMO' : `NO VIDEO SIGNAL FOR TRACK ${activeIdx + 1}`}</div>
+                  {!isPublicDemo && <div className="empty-card-actions">
+                    <TactileButton
+                      size="sm"
+                      onClick={() => setActiveTab('source')}
+                    >
+                      前往 02 SOURCE MATRIX
+                    </TactileButton>
+                    <TactileButton
+                      variant="accent"
+                      size="sm"
+                      onClick={() => downloadSingle(activeIdx)}
+                    >
+                      队列下载 MV
+                    </TactileButton>
+                  </div>}
+                </div>
+              )}
             </div>
-          </div>
-
-          {showEffect && <div className="song-effect-preview"><Suspense fallback={<p>Loading FX preview…</p>}><TrackCompositionPreview transportRef={effectPlayer} onPlaybackChange={setEffectPlaying} onSourceTimeChange={onFxTimeUpdate} /></Suspense></div>}
+            {showEffect && (
+              <div className="song-effect-preview">
+                <Suspense fallback={<p>Loading FX preview…</p>}>
+                  <TrackCompositionPreview
+                    transportRef={effectPlayer}
+                    onPlaybackChange={setEffectPlaying}
+                    onSourceTimeChange={onFxTimeUpdate}
+                    onMix={setEffectMix}
+                  />
+                </Suspense>
+              </div>
+            )}
+          </MonitorScreen>
           <TapeScrubber previewTransport={showEffect ? { playing: effectPlaying, toggle: () => effectPlayer.current?.toggle(), seek: seekEffect } : undefined} />
         </section>
 

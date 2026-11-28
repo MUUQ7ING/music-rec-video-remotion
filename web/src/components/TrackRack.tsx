@@ -1,3 +1,4 @@
+import { PanelLegend } from './ui/PanelLegend';
 import { useState } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { coverSrc, formatSongDuration } from '../utils/time';
@@ -31,7 +32,7 @@ export function TrackRack() {
   return (
     <aside className="rack" data-testid="track-rack">
       <div className="rack-header">
-        <span className="rack-title">TRACK RACK</span>
+        <PanelLegend label="曲目" legend="Track Rack" />
         <Segmented
           value={rackFilter}
           onChange={setRackFilter}

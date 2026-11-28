@@ -1,10 +1,14 @@
+import { PanelLegend } from './ui/PanelLegend';
 import { isPublicDemo } from '../api/publicDemo';
 import { ReasonPanel } from './ReasonPanel';
 import { ColumnDivider } from './ColumnDivider';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Player, type PlayerRef } from '@remotion/player';
 import { SequenceMix, type MixReading } from './SequenceMix';
-import { AudioMeter } from './ui/Hardware';
+import { SequenceTape } from './SequenceTape';
+import { MixMeterStrip } from './MeterStrip';
+import { MonitorScreen } from './MonitorScreen';
+import { PixelIcon } from './ui/PixelIcon';
 import { fmtSec, parseSec } from '../utils/time';
 import { expandPlaylistSegments } from '../../../remotion/src/utils/segments';
 import type { PlaylistConfig } from '../../../remotion/src/types';
@@ -14,9 +18,10 @@ import { StageFxView } from '../views/StageFxView';
 import { TactileButton } from './ui/TactileButton';
 import { Bay } from './ui/Bay';
 
-export default function TrackCompositionPreview({ full = false, transportRef, onPlaybackChange, onSourceTimeChange }: {
+export default function TrackCompositionPreview({ full = false, transportRef, onPlaybackChange, onSourceTimeChange, onMix }: {
   full?: boolean;
   transportRef?: RefObject<PlayerRef | null>;
+  onMix?: (mix: MixReading | null) => void;
   onPlaybackChange?: (playing: boolean) => void;
   onSourceTimeChange?: (seconds: number) => void;
 }) {
@@ -117,57 +122,62 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
   const width = playlist.resolution?.width || 1920;
   const height = playlist.resolution?.height || 1080;
 
-  const preview = (
-    <Bay title={full ? "Sequence Preview" : "FX Preview"}>
-      {full || (isPublicDemo && activeSong?.cover_url) || activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio ? (
-        <Player
-          ref={player}
-          key={full ? "full" : `${activeIdx}-${activeClipIdx}`}
-          component={SequenceMix}
-          inputProps={{ ...inputProps, onMix: full ? setMix : undefined }}
-          durationInFrames={Math.max(1, frames)}
-          compositionWidth={width}
-          compositionHeight={height}
-          fps={fps}
-          controls={!full && !transportRef}
-          clickToPlay={!full && !transportRef}
-          spaceKeyToPlayOrPause={!full && !transportRef}
-          loop={Boolean(transportRef && trimLoopPlaying)}
-          style={{ width: '100%', aspectRatio: width / height }}
-        />
-      ) : <span>添加本地素材后可预览效果。</span>}
-    </Bay>
-  );
+  const canPreview = full || (isPublicDemo && activeSong?.cover_url) ||
+    activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio;
+  const preview = canPreview ? (
+    <Player
+      ref={player}
+      key={full ? 'full' : `${activeIdx}-${activeClipIdx}`}
+      component={SequenceMix}
+      inputProps={{ ...inputProps, onMix: full ? setMix : onMix }}
+      durationInFrames={Math.max(1, frames)}
+      compositionWidth={width}
+      compositionHeight={height}
+      fps={fps}
+      controls={!full && !transportRef}
+      clickToPlay={!full && !transportRef}
+      spaceKeyToPlayOrPause={!full && !transportRef}
+      loop={Boolean(transportRef && trimLoopPlaying)}
+      style={{ width: full || transportRef ? `min(100%, calc(100cqh * ${width / height}))` : '100%', aspectRatio: width / height }}
+    />
+  ) : <span>添加本地素材后可预览效果。</span>;
 
-  if (!full) return preview;
+  if (!full) return transportRef ? preview : <Bay title="FX Preview">{preview}</Bay>;
 
   return (
     <div className="deck-body full-edit">
       <div className="sequence-monitor">
-        <div className="sequence-glass">
-          <div className="sequence-time"><strong>{fmtSec(position / fps)}</strong> / {fmtSec(frames / fps)}</div>
+        <MonitorScreen
+          currentTime={fmtSec(position / fps)}
+          duration={fmtSec(frames / fps)}
+          label="SEQUENCE"
+          aspectRatio={width / height}
+          meter={<MixMeterStrip mix={mix} />}
+        >
           {preview}
-          <div className="sequence-meters" aria-label="Composition mix">
-            <AudioMeter label="L" db={Math.round(mix?.left ?? -60)} />
-            <AudioMeter label="R" db={Math.round(mix?.right ?? -60)} />
-            <span>{mix ? (mix.clip ? 'CLIP · dBFS' : 'Mix · dBFS') : 'Mix meter unavailable'}</span>
+        </MonitorScreen>
+        <div className="scrubber-box" data-testid="tape-scrubber">
+          <div className="tape-readout mono">
+            <PanelLegend label="全片磁带" legend="Sequence Tape" />
+            <span>{fmtSec(position / fps)} / {fmtSec(frames / fps)}</span>
+          </div>
+          <SequenceTape
+            segments={segments}
+            fps={fps}
+            frames={frames}
+            position={position}
+            selectedIndex={activeView === 'song' ? selectedSegmentIndex : -1}
+            onSeek={frame => player.current?.seekTo(frame)}
+          />
+          <div className="transport-row">
+            <div className="transport-btns">
+              <TactileButton size="sm" variant="dark" data-testid="transport-play" onClick={event => player.current?.toggle(event)}>
+                <PixelIcon name={playing ? 'pause' : 'play'} />
+                {playing ? 'Pause' : 'Play'}
+              </TactileButton>
+            </div>
           </div>
         </div>
-        <Bay title="Sequence Tape" right={
-          <div className="sequence-transport">
-            <TactileButton variant="dark" onClick={event => player.current?.toggle(event)}>{playing ? 'Pause' : 'Play'}</TactileButton>
-            {activeView === 'song' && chosen && selectedSegmentIndex > 0 && (
-              <TactileButton onClick={() => player.current?.seekTo(Math.max(0, chosen.start - Math.round(fps / 2)))}>
-                Preview Transition
-              </TactileButton>
-            )}
-          </div>
-        }>
-          <div className="sequence-tape-track">
-            <div className="sequence-tape-progress" style={{ width: `${Math.min(100, position / Math.max(1, frames - 1) * 100)}%` }} />
-            <input className="sequence-scrub" type="range" aria-label="Sequence playhead" min={0} max={Math.max(0, frames - 1)} value={Math.min(position, Math.max(0, frames - 1))} onChange={event => player.current?.seekTo(Number(event.target.value))} />
-          </div>
-        </Bay>
         {activeView === 'song' && chosen && (
           <ReasonPanel
             onStamp={index => {
@@ -182,24 +192,36 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
         <ColumnDivider side="sequence" />
         <div className="song-inspector">
           {activeView === 'intro' ? <IntroGlobalView /> : <>
-            {chosen && <Bay title="Selected Clip">
-              <strong>{chosen.song.title}</strong>
-              {activeClips.length > 1 && (
-                <select
-                  className="te-select"
-                  aria-label="Selected clip"
-                  value={activeClipIdx}
-                  onChange={event => switchTrimClip(Number(event.target.value))}
-                >
-                  {activeClips.map((clip, index) => (
-                    <option key={index} value={index}>Clip {index + 1} · {clip.start}–{clip.end}</option>
-                  ))}
-                </select>
-              )}
-              <p>Sequence {fmtSec(chosen.start / fps)}–{fmtSec((chosen.start + chosen.durationFrames) / fps)}</p>
-              <p>Source {chosen.clip.start}–{chosen.clip.end}</p>
-            </Bay>}
-            <StageFxView embedded />
+            {chosen && (
+              <Bay
+                title={`CLIP ${activeClipIdx + 1} / ${activeClips.length}`}
+                className="sequence-clip"
+                right={selectedSegmentIndex > 0 && (
+                  <TactileButton size="xs" onClick={() => player.current?.seekTo(Math.max(0, chosen.start - Math.round(fps / 2)))}>
+                    Preview Transition
+                  </TactileButton>
+                )}
+              >
+                <strong>{chosen.song.title}</strong>
+                {activeClips.length > 1 && (
+                  <select
+                    className="te-select"
+                    aria-label="Selected clip"
+                    value={activeClipIdx}
+                    onChange={event => switchTrimClip(Number(event.target.value))}
+                  >
+                    {activeClips.map((clip, index) => (
+                      <option key={index} value={index}>Clip {index + 1} · {clip.start}–{clip.end}</option>
+                    ))}
+                  </select>
+                )}
+                <dl className="sequence-clip-times">
+                  <div><dt>Sequence</dt><dd>{fmtSec(chosen.start / fps)}–{fmtSec((chosen.start + chosen.durationFrames) / fps)}</dd></div>
+                  <div><dt>Source</dt><dd>{chosen.clip.start}–{chosen.clip.end}</dd></div>
+                </dl>
+              </Bay>
+            )}
+            <StageFxView embedded compact />
           </>}
         </div>
       </div>

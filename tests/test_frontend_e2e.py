@@ -1201,7 +1201,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         allow_vertical_scroll_testids=("fx-transition-select", "fx-visual-select", "fx-mod-beat_pulse", "fx-shadow-strong", "meta-save-btn"),
     )
     page.get_by_role("button", name="FX Preview", exact=True).click()
-    page.get_by_text("FX Preview", exact=True).wait_for(state="visible")
+    _expect_contains(page.get_by_test_id("monitor-screen"), "FX · Clip")
     page.locator(".song-effect-preview video").first.wait_for(state="visible")
     page.get_by_test_id("transport-play").click()
     _expect_contains(page.get_by_test_id("transport-play"), "Pause")
@@ -2763,6 +2763,25 @@ def test_sequence_editor_column_can_be_resized(browser_page):
     runtime.assert_clean()
 
 
+def test_sequence_preview_grows_with_workspace(browser_page):
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1920, "height": 900})
+    page.goto(url)
+    page.get_by_role("button", name="Sequence Edit").click()
+    picture = page.locator(".sequence-monitor .screen-stage > div").first
+    picture.wait_for()
+    short = picture.bounding_box()
+    page.set_viewport_size({"width": 1920, "height": 1280})
+    tall = picture.bounding_box()
+    assert tall["height"] > short["height"] + 120
+    assert tall["width"] / tall["height"] == pytest.approx(16 / 9, abs=0.02)
+    divider = page.get_by_role("separator", name="调整全片编辑右栏宽度")
+    divider.focus()
+    divider.press("ArrowLeft")
+    assert picture.bounding_box()["height"] < tall["height"]
+    runtime.assert_clean()
+
+
 def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     page, url, runtime = browser_page
     page.goto(url)
@@ -2771,6 +2790,28 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     editor = page.locator(".sequence-monitor").get_by_test_id("reason-textarea")
     editor.wait_for()
     assert page.get_by_role("group", name="Sequence clips").count() == 0
+    _expect_contains(page.get_by_test_id("monitor-screen"), "SEQUENCE")
+    page.get_by_test_id("meter-strip").wait_for()
+    playhead = page.get_by_role("slider", name="Sequence playhead")
+    playhead.wait_for()
+    tape = page.locator(".sequence-tape-track")
+    marks = tape.locator(".sequence-segment-mark")
+    assert marks.count() == 2
+    assert marks.nth(0).get_attribute("data-selected") == "true"
+    assert tape.locator(".sequence-transition-mark").count() == 1
+    playhead.press("End")
+    assert "Song B" in playhead.get_attribute("aria-valuetext")
+    bounds = tape.bounding_box()
+    tape.hover(position={"x": bounds["width"] - 10, "y": 10})
+    _expect_contains(tape.locator(".sequence-tape-hint"), "Song B")
+    assert marks.nth(0).get_attribute("data-selected") == "true"
+    title = page.get_by_test_id("meta-title-input")
+    title.wait_for()
+    details = page.locator(".track-details-drawer > summary")
+    details.click()
+    title.wait_for(state="hidden")
+    details.click()
+    title.wait_for()
     editor.fill("Sequence editor recommendation")
     page.get_by_test_id("apply-trim-save-btn").click()
     page.wait_for_function(
@@ -2778,6 +2819,7 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     )
     page.get_by_test_id("rack-song-1").click()
     assert editor.input_value() != "Sequence editor recommendation"
+    assert marks.nth(1).get_attribute("data-selected") == "true"
     page.get_by_test_id("rack-intro").click()
     assert editor.count() == 0
     page.reload()
