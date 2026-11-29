@@ -1,9 +1,9 @@
-import { PanelLegend } from '../components/ui/PanelLegend';
+import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
 import { StageFxView } from './StageFxView';
 import { ColumnDivider } from '../components/ColumnDivider';
-import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { LyricsPanel } from '../components/LyricsPanel';
 import { MonitorScreen } from '../components/MonitorScreen';
 import type { MixReading } from '../components/SequenceMix';
@@ -81,6 +81,10 @@ export function MonitorTrimView() {
   const sideStackRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
 
+  useLayoutEffect(() => {
+    if (sideStackRef.current) sideStackRef.current.scrollTop = 0;
+  }, [activeTab]);
+
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!draggingRef.current || !sideStackRef.current) return;
@@ -133,10 +137,19 @@ export function MonitorTrimView() {
       <div className="trim-grid">
         <section className="monitor-col" aria-label="Monitor and trim">
           <div className="monitor-module-header">
-            <h2><PanelLegend label="监看" legend="Monitor" /></h2>
-            <TactileButton aria-pressed={showEffect} onClick={() => { videoRef.current?.pause(); if (showEffect) seekTo(trimCurrentSec); setEffectPlaying(false); setShowEffect(value => !value); }}>
-              {showEffect ? 'Source Preview' : 'FX Preview'}
-            </TactileButton>
+            <h2>Monitor</h2>
+            <IconKey
+              icon={showEffect ? 'eye' : 'zap'}
+              label={showEffect ? 'Source Preview' : 'FX Preview'}
+              active={showEffect}
+              aria-pressed={showEffect}
+              onClick={() => {
+                videoRef.current?.pause();
+                if (showEffect) seekTo(trimCurrentSec);
+                setEffectPlaying(false);
+                setShowEffect(value => !value);
+              }}
+            />
           </div>
           <div className="clip-strip">
             {activeClips.map((clip, cIdx) => (
@@ -156,24 +169,16 @@ export function MonitorTrimView() {
               </TactileButton>
             ))}
 
-            <TactileButton
-              size="xs"
-              data-testid="add-clip-btn"
-              onClick={() => addTrimClip()}
-            >
-              + ADD CLIP
-            </TactileButton>
-
-            <TactileButton
+            <IconKey icon="plus" label="Add clip" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
+            <IconKey
+              icon="trash"
+              label="Delete clip"
               variant="danger"
               size="xs"
               disabled={activeClips.length <= 1}
               data-testid="del-clip-btn"
               onClick={() => removeTrimClip(activeClipIdx)}
-            >
-              DEL CLIP
-            </TactileButton>
-
+            />
           </div>
 
           <MonitorScreen

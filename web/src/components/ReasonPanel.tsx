@@ -1,8 +1,7 @@
-import { PanelLegend } from './ui/PanelLegend';
+import { IconKey } from './ui/IconKey';
 import { useStudioStore } from '../state/useStudioStore';
 import { splitReasonParagraphs } from '../utils/time';
 import { Segmented } from './ui/Segmented';
-import { TactileButton } from './ui/TactileButton';
 
 export function ReasonPanel({ onStamp }: { onStamp?: (index: number) => void } = {}) {
   const {
@@ -24,13 +23,13 @@ export function ReasonPanel({ onStamp }: { onStamp?: (index: number) => void } =
   return (
     <section className="panel-box reason-col" data-testid="reason-panel">
       <div className="panel-head">
-        <PanelLegend label="推荐文案" legend={`Clip ${activeClipIdx + 1}`} />
+        <span>COPY · {activeClipIdx + 1}</span>
         <Segmented
           value={reasonMode}
           onChange={setClipReasonMode}
           options={[
-            { value: 'auto', label: 'AUTO', testId: 'reason-mode-auto' },
-            { value: 'manual', label: 'MANUAL', testId: 'reason-mode-manual' },
+            { value: 'auto', label: 'Auto timing', icon: 'zap', testId: 'reason-mode-auto' },
+            { value: 'manual', label: 'Manual timing', icon: 'edit', testId: 'reason-mode-manual' },
           ]}
         />
       </div>
@@ -41,7 +40,8 @@ export function ReasonPanel({ onStamp }: { onStamp?: (index: number) => void } =
           data-testid="reason-textarea"
           value={reason}
           onChange={(e) => setClipReason(e.target.value)}
-          placeholder="输入推荐文案，支持用空行分隔多段..."
+          aria-label="Recommendation copy"
+          placeholder="Write a recommendation…"
         />
 
         {reasonMode === 'manual' && paragraphs.length > 1 ? (
@@ -64,27 +64,26 @@ export function ReasonPanel({ onStamp }: { onStamp?: (index: number) => void } =
                     setClipReasonTiming(pIdx, parseFloat(e.target.value) || 0)
                   }
                 />
-                <TactileButton
+                <IconKey
+                  icon="stamp"
+                  label="Stamp at playhead"
                   size="xs"
                   onClick={() => (onStamp ?? stampClipReasonTiming)(pIdx)}
-                >
-                  打点
-                </TactileButton>
+                />
               </div>
             ))}
           </div>
         ) : null}
 
         <div className="reason-footer">
-          <span className="transport-hint">CMD+S QUICK SAVE</span>
-          <TactileButton
-            variant="accent"
+          <kbd className="transport-hint">⌘ / Ctrl + S</kbd>
+          <IconKey
+            icon="save"
+            label="Save trim and copy"
             disabled={isSaving}
             data-testid="apply-trim-save-btn"
             onClick={() => applyTrimAndSave()}
-          >
-            应用并保存定剪与文案
-          </TactileButton>
+          />
         </div>
       </div>
     </section>

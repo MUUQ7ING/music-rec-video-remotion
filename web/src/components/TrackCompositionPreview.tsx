@@ -1,15 +1,15 @@
-import { PanelLegend } from './ui/PanelLegend';
 import { isPublicDemo } from '../api/publicDemo';
 import { ReasonPanel } from './ReasonPanel';
 import { ColumnDivider } from './ColumnDivider';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Player, type PlayerRef } from '@remotion/player';
 import { SequenceMix, type MixReading } from './SequenceMix';
 import { SequenceTape } from './SequenceTape';
 import { MixMeterStrip } from './MeterStrip';
 import { MonitorScreen } from './MonitorScreen';
-import { PixelIcon } from './ui/PixelIcon';
+import { IconKey } from './ui/IconKey';
 import { fmtSec, parseSec } from '../utils/time';
+import { computeIntroTiming } from '../../../remotion/src/utils/time';
 import { expandPlaylistSegments } from '../../../remotion/src/utils/segments';
 import type { PlaylistConfig } from '../../../remotion/src/types';
 import { useStudioStore } from '../state/useStudioStore';
@@ -25,19 +25,21 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
   onPlaybackChange?: (playing: boolean) => void;
   onSourceTimeChange?: (seconds: number) => void;
 }) {
-  const { playlist, activeSong, activeClip, activeClipIdx, activeClips, activeIdx, activeView, switchTrimClip, trimLoopPlaying, setClipReasonTiming } = useStudioStore();
+  const { playlist, activeSong, activeClip, activeClipIdx, activeClips, activeIdx, activeView, selectSong, switchTrimClip, trimLoopPlaying, setClipReasonTiming, rackFilter, setRackFilter } = useStudioStore();
   const localPlayer = useRef<PlayerRef>(null);
   const player = transportRef ?? localPlayer;
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [mix, setMix] = useState<MixReading | null>(null);
+  const previewSong = full ? null : activeSong;
+  const previewClip = full ? null : activeClip;
   const inputProps = useMemo(() => {
     const composition: PlaylistConfig = {
       ...playlist,
       intro: full ? playlist.intro : { ...playlist.intro, enabled: false },
-      songs: (full ? playlist.songs : activeSong ? [{
-        ...activeSong,
-        clips: activeClip ? [activeClip] : activeSong.clips,
+      songs: (full ? playlist.songs : previewSong ? [{
+        ...previewSong,
+        clips: previewClip ? [previewClip] : previewSong.clips,
       }] : []).map(song => ({
         ...song,
         normalized_path: song.has_normalized ? song.normalized_path : '',
@@ -48,7 +50,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
       })),
     };
     return { playlist: composition, mediaBaseUrl: '/api/composition-media' };
-  }, [playlist, activeSong, activeClip, full]);
+  }, [playlist, previewSong, previewClip, full]);
   const fps = playlist.fps || 60;
   const segments = useMemo(() => {
     let frame = 0;
@@ -61,11 +63,37 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
   const frames = segments.at(-1)?.next ?? 0;
   const selectedSegmentIndex = segments.findIndex(segment => segment.songIndex === activeIdx && segment.clipIndex === activeClipIdx);
   const chosen = segments[selectedSegmentIndex];
-  const selectedStart = useRef(chosen?.start);
-  selectedStart.current = chosen?.start;
-  useEffect(() => {
+  const intro = inputProps.playlist.intro;
+  const introFrames = intro?.enabled && intro.text?.trim() && segments[0]
+    ? Math.min(segments[0].durationFrames - fps, Math.max(fps, Math.round(computeIntroTiming(intro.text, intro.auto_duration, intro.duration).totalSecs * fps)))
+    : 0;
+  const selectionFromPlayhead = useRef<{ songIndex: number; clipIndex: number } | null>(null);
+  const timelineRef = useRef({ segments, activeIdx, activeClipIdx, activeView, rackFilter, songs: playlist.songs, introFrames, selectedStart: chosen?.start });
+  timelineRef.current = { segments, activeIdx, activeClipIdx, activeView, rackFilter, songs: playlist.songs, introFrames, selectedStart: chosen?.start };
+
+  const followFrame = useCallback((frame: number) => {
+    const timeline = timelineRef.current;
+    if (timeline.activeView === 'intro' && frame < timeline.introFrames) return;
+    const segment = timeline.segments.find(item => frame < item.next);
+    if (!segment) return;
+    const { songIndex, clipIndex } = segment;
+    const pending = selectionFromPlayhead.current;
+    if (pending?.songIndex === songIndex && pending.clipIndex === clipIndex) return;
+    if (timeline.activeView === 'song' && timeline.activeIdx === songIndex && timeline.activeClipIdx === clipIndex) return;
+    selectionFromPlayhead.current = { songIndex, clipIndex };
+    const song = timeline.songs[songIndex];
+    if (timeline.rackFilter === 'missing' && (song?.has_file || song?.has_normalized)) {
+      setRackFilter('all');
+    }
+    selectSong(songIndex, clipIndex);
+  }, [selectSong, setRackFilter]);
+
+  useLayoutEffect(() => {
     if (!full) return;
-    player.current?.seekTo(activeView === 'intro' ? 0 : selectedStart.current ?? 0);
+    const pending = selectionFromPlayhead.current;
+    selectionFromPlayhead.current = null;
+    if (activeView === 'song' && pending?.songIndex === activeIdx && pending.clipIndex === activeClipIdx) return;
+    player.current?.seekTo(activeView === 'intro' ? 0 : timelineRef.current.selectedStart ?? 0);
   }, [full, activeIdx, activeClipIdx, activeView, player]);
   useEffect(() => {
     const instance = player.current;
@@ -101,7 +129,11 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
   useEffect(() => {
     const instance = player.current;
     if (!full || !instance) return;
-    const sync = () => setPosition(instance.getCurrentFrame());
+    const sync = () => {
+      const frame = instance.getCurrentFrame();
+      setPosition(frame);
+      if (instance.isPlaying()) followFrame(frame);
+    };
     const play = () => setPlaying(true);
     const pause = () => setPlaying(false);
     sync();
@@ -117,7 +149,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
       instance.removeEventListener('pause', pause);
       instance.removeEventListener('ended', pause);
     };
-  }, [full, player]);
+  }, [followFrame, full, player]);
 
   const width = playlist.resolution?.width || 1920;
   const height = playlist.resolution?.height || 1080;
@@ -156,27 +188,25 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
         >
           {preview}
         </MonitorScreen>
-        <div className="scrubber-box" data-testid="tape-scrubber">
-          <div className="tape-readout mono">
-            <PanelLegend label="全片磁带" legend="Sequence Tape" />
-            <span>{fmtSec(position / fps)} / {fmtSec(frames / fps)}</span>
-          </div>
+        <div className="sequence-transport" aria-label="Sequence playback">
+          <IconKey
+            icon={playing ? 'pause' : 'play'}
+            label={playing ? 'Pause' : 'Play'}
+            variant="dark"
+            data-testid="transport-play"
+            onClick={event => player.current?.toggle(event)}
+          />
           <SequenceTape
             segments={segments}
             fps={fps}
             frames={frames}
             position={position}
             selectedIndex={activeView === 'song' ? selectedSegmentIndex : -1}
-            onSeek={frame => player.current?.seekTo(frame)}
+            onSeek={frame => {
+              player.current?.seekTo(frame);
+              followFrame(frame);
+            }}
           />
-          <div className="transport-row">
-            <div className="transport-btns">
-              <TactileButton size="sm" variant="dark" data-testid="transport-play" onClick={event => player.current?.toggle(event)}>
-                <PixelIcon name={playing ? 'pause' : 'play'} />
-                {playing ? 'Pause' : 'Play'}
-              </TactileButton>
-            </div>
-          </div>
         </div>
         {activeView === 'song' && chosen && (
           <ReasonPanel

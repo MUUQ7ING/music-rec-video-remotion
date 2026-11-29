@@ -365,7 +365,7 @@ export interface StudioStoreContextValue {
   notify: (message: string, kind?: 'info' | 'success') => void;
   notifyError: (message: string, opts?: { persistent?: boolean; showRetry?: boolean }) => void;
   videoRef: RefObject<HTMLVideoElement | null>;
-  selectSong: (idx: number) => void;
+  selectSong: (idx: number, clipIdx?: number) => void;
   selectIntro: () => void;
   stepTrack: (delta: number) => void;
   setSequenceName: (name: string) => void;
@@ -907,15 +907,16 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   );
 
   const selectSong = useCallback(
-    (idx: number) => {
+    (idx: number, clipIdx?: number) => {
       if (activeViewRef.current === 'song' && activeIdxRef.current === idx) {
+        if (clipIdx !== undefined) setActiveClipIdx(clipIdx);
         return;
       }
       setActiveView('song');
       activeViewRef.current = 'song';
       setActiveIdx(idx);
       activeIdxRef.current = idx;
-      setActiveClipIdx(0);
+      setActiveClipIdx(clipIdx ?? 0);
       setIsPlaying(false);
       setTrimCurrentSec(0);
       setTrimTotalSec(0);
@@ -2214,6 +2215,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setShowNeteaseModal(false);
         setShowNeteaseAudioModal(false);
         setShowTools(false);
+        setShowLogs(false);
         return;
       }
 

@@ -450,7 +450,8 @@ def test_empty_playlist_and_add_track(browser_page, seeded_playlist):
 def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlist):
     page, url, runtime = browser_page
     _goto_studio(page, url)
-    page.get_by_role("button", name="+ Project", exact=True).click()
+    page.get_by_role("button", name="Projects", exact=True).click()
+    page.get_by_role("button", name="New Project", exact=True).click()
     page.get_by_label("Project name", exact=True).fill("Second edit")
     page.get_by_role("checkbox", name="Copy current playlist and edits").check()
     page.get_by_role("button", name="Create", exact=True).click()
@@ -460,15 +461,28 @@ def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlis
     active_id = json.loads((seeded_playlist / "playlist.json").read_text())["project_id"]
     assert (seeded_playlist / "playlist_projects" / "default" / "playlist.json").is_file()
 
-    page.get_by_role("button", name="+ Project", exact=True).click()
+    page.get_by_role("button", name="Projects", exact=True).click()
+    page.get_by_role("button", name="New Project", exact=True).click()
     page.get_by_label("Project name", exact=True).fill("Blank edit")
     page.get_by_role("button", name="Create", exact=True).click()
     expect(page.get_by_test_id("seq-name-input")).to_have_value("Blank edit")
     assert page.get_by_test_id("empty-state").is_visible()
     assert (seeded_playlist / "playlist_projects" / active_id / "playlist.json").is_file()
-    page.get_by_role("combobox", name="Video project").select_option(active_id)
+    page.get_by_role("button", name="Projects", exact=True).click()
+    page.get_by_role("listitem").filter(has_text="Second edit").get_by_role("button", name="Open").click()
     expect(page.get_by_test_id("seq-name-input")).to_have_value("Second edit")
     assert page.get_by_test_id("rack-song-0").is_visible()
+    page.get_by_role("button", name="Projects", exact=True).click()
+    page.get_by_role("button", name="Delete Blank edit", exact=True).click()
+    page.get_by_role("button", name="Delete Project", exact=True).click()
+    expect(page.get_by_text("Blank edit", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Delete Second edit", exact=True).click()
+    page.get_by_role("button", name="Delete Project", exact=True).click()
+    expect(page.get_by_test_id("seq-name-input")).not_to_have_value("Second edit")
+    archived = seeded_playlist / "playlist_projects" / ".trash" / f"{active_id}.json"
+    assert json.loads(archived.read_text())["output_sequence_name"] == "Second edit"
+    page.get_by_role("button", name="Projects", exact=True).click()
+    expect(page.get_by_role("button", name="Delete", exact=False)).to_be_disabled()
     runtime.assert_clean()
 
 
@@ -490,14 +504,39 @@ def test_theme_persistence_and_shell_navigation(browser_page):
 
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "light"
     assert "MRV–02" in page.get_by_test_id("brand-plate").inner_text()
-    assert page.get_by_test_id("spec-pill").is_visible()
+    assert page.locator(".topbar").get_by_test_id("spec-pill").count() == 0
+    grip = page.get_by_role("button", name="Resize workstation")
+    grip_box = grip.bounding_box()
+    x, y = grip_box["x"] + grip_box["width"] / 2, grip_box["y"] + grip_box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 190, y, steps=5)
+    page.mouse.up()
+    assert page.locator(".shell").bounding_box()["width"] == pytest.approx(1100, abs=1)
+    rack = page.get_by_test_id("track-rack")
+    expand = page.get_by_role("button", name="Expand track rack")
+    expand.wait_for()
+    assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
+    expand.click()
+    assert rack.bounding_box()["width"] >= 200
+    page.get_by_role("button", name="Collapse track rack").click()
+    assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
+    assert page.evaluate("""() => {
+      const left = document.querySelector('.topbar-left').getBoundingClientRect();
+      const right = document.querySelector('.topbar-right').getBoundingClientRect();
+      const input = document.querySelector('.seq-input').getBoundingClientRect();
+      const status = document.querySelector('.save-chip').getBoundingClientRect();
+      return input.width > 50 && input.right <= status.left && status.right <= left.right && left.right <= right.left;
+    }""")
+    grip.dblclick()
+
     assert page.get_by_test_id("save-chip").get_attribute("data-state") == "saved"
 
     page.get_by_test_id("seq-name-input").fill("Daily Showcase Seq")
     page.get_by_test_id("seq-name-input").dispatch_event("change")
     assert page.get_by_test_id("save-chip").get_attribute("data-state") == "dirty"
 
-    page.get_by_test_id("save-chip").click()
+    page.keyboard.press("Control+s")
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
         timeout=5000,
@@ -508,7 +547,6 @@ def test_theme_persistence_and_shell_navigation(browser_page):
             "brand-plate",
             "seq-name-input",
             "save-chip",
-            "spec-pill",
             "theme-toggle",
             "batch-menu-btn",
             "studio-btn",
@@ -907,16 +945,26 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     io_out.get_by_role("button", name="Set O", exact=True).click()
     _expect_exact(io_out.locator(".io-readout"), "0:03.8")
 
-    io_in.get_by_role("button", name="+0.1s", exact=True).click()
-    io_out.get_by_role("button", name="-0.1s", exact=True).click()
+    io_in.get_by_role("button", name="Nudge later", exact=True).click()
+    _expect_exact(io_in.locator(".io-readout"), "0:01.3")
+    io_in.get_by_role("button", name="Nudge later", exact=True).click(modifiers=["Shift"])
+    _expect_exact(io_in.locator(".io-readout"), "0:02.3")
+    io_in.get_by_role("button", name="Nudge earlier", exact=True).press("Shift+Enter")
+    _expect_exact(io_in.locator(".io-readout"), "0:01.3")
+    io_out.get_by_role("button", name="Nudge earlier", exact=True).click()
+    _expect_exact(io_out.locator(".io-readout"), "0:03.7")
     page.get_by_test_id("transport-loop").click()
     page.get_by_test_id("transport-jump-in").click()
     page.get_by_test_id("transport-jump-out").click()
     page.get_by_test_id("transport-play").click()
     page.get_by_test_id("transport-play").click()
 
-    page.get_by_test_id("reason-mode-auto").click()
-    page.get_by_test_id("reason-mode-manual").click()
+    auto_timing = page.get_by_role("tab", name="Auto timing")
+    manual_timing = page.get_by_role("tab", name="Manual timing")
+    auto_timing.click()
+    assert auto_timing.get_attribute("aria-selected") == "true"
+    manual_timing.click()
+    assert manual_timing.get_attribute("aria-selected") == "true"
     reason_box = page.get_by_test_id("reason-textarea")
     reason_box.fill("First point\n\nSecond point\n\nThird point")
     reason_box.dispatch_event("change")
@@ -935,7 +983,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         1.8,
     )
     page.wait_for_timeout(80)
-    page.get_by_test_id("timing-row-1").get_by_role("button", name="打点").click()
+    page.get_by_test_id("timing-row-1").get_by_role("button", name="Stamp at playhead").click()
     stamped_val = page.get_by_test_id("timing-row-1").locator("input").input_value()
 
     page.get_by_test_id("reason-mode-auto").click()
@@ -954,7 +1002,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         0.1,
     )
     page.wait_for_timeout(60)
-    page.get_by_test_id("timing-row-1").get_by_role("button", name="打点").click()
+    page.get_by_test_id("timing-row-1").get_by_role("button", name="Stamp at playhead").click()
     assert float(page.get_by_test_id("timing-row-1").locator("input").input_value()) == 0.0
 
     page.evaluate(
@@ -966,7 +1014,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         1.8,
     )
     page.wait_for_timeout(60)
-    page.get_by_test_id("timing-row-1").get_by_role("button", name="打点").click()
+    page.get_by_test_id("timing-row-1").get_by_role("button", name="Stamp at playhead").click()
 
     page.get_by_test_id("apply-trim-save-btn").click()
     page.wait_for_function(
@@ -1204,9 +1252,9 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     _expect_contains(page.get_by_test_id("monitor-screen"), "FX · Clip")
     page.locator(".song-effect-preview video").first.wait_for(state="visible")
     page.get_by_test_id("transport-play").click()
-    _expect_contains(page.get_by_test_id("transport-play"), "Pause")
+    page.get_by_role("button", name="Pause", exact=True).wait_for()
     page.get_by_test_id("transport-play").click()
-    _expect_contains(page.get_by_test_id("transport-play"), "Play")
+    page.get_by_role("button", name="Play", exact=True).wait_for()
     page.get_by_role("button", name="Source Preview", exact=True).click()
     _maybe_shot(page, "day_stage")
 
@@ -1272,7 +1320,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     menu.wait_for(state="hidden", timeout=3000)
 
     server.log_task("E2E console test log")
-    page.get_by_test_id("console-toggle-btn").click()
+    page.locator(".topbar").get_by_test_id("console-toggle-btn").click()
     page.get_by_test_id("console-drawer").wait_for(state="visible", timeout=3000)
     page.wait_for_function(
         "() => (document.querySelector('[data-testid=\"console-drawer\"]')?.innerText || '').includes('E2E console test log')",
@@ -1290,7 +1338,8 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     )
     assert page.get_by_test_id("console-clear-btn").count() == 0
     assert server.tasks_state["logs"] == []
-    page.get_by_test_id("console-toggle-btn").click()
+    page.keyboard.press("Escape")
+    page.get_by_test_id("console-drawer").wait_for(state="hidden")
 
     page.get_by_test_id("add-track-btn").click()
     assert page.locator('[data-testid^="rack-song-"]').count() == 3
@@ -1323,7 +1372,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
     with runtime.allow_http_error("/api/playlist", 500):
         page.get_by_test_id("reason-textarea").fill("Unsaved Pending Copy")
         page.get_by_test_id("reason-textarea").dispatch_event("change")
-        page.get_by_test_id("io-in-box").get_by_role("button", name="+0.1s", exact=True).click()
+        page.get_by_test_id("io-in-box").get_by_role("button", name="Nudge later", exact=True).click()
         _expect_exact(page.get_by_test_id("io-in-box").locator(".io-readout"), "0:01.1")
         page.get_by_test_id("tab-stage").click()
         page.get_by_test_id("fx-visual-select").select_option("waveform_aura")
@@ -1418,7 +1467,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
     page.route("**/api/playlist", _fail_playlist)
     page.get_by_test_id("reason-textarea").fill("Pending Export Gate Copy")
     page.get_by_test_id("reason-textarea").dispatch_event("change")
-    page.get_by_test_id("io-out-box").get_by_role("button", name="-0.1s", exact=True).click()
+    page.get_by_test_id("io-out-box").get_by_role("button", name="Nudge earlier", exact=True).click()
     _expect_exact(page.get_by_test_id("io-out-box").locator(".io-readout"), "0:04.9")
     with runtime.allow_http_error("/api/playlist", 500):
         with page.expect_response(
@@ -1500,6 +1549,8 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         else route.continue_(),
     )
     with runtime.allow_http_error("/api/playlist", 500):
+        workspace = page.locator(".workspace")
+        workspace_before = workspace.bounding_box()
         page.get_by_test_id("reason-textarea").fill("Multi KB Toast Check")
         page.get_by_test_id("reason-textarea").dispatch_event("change")
         with page.expect_response(
@@ -1507,6 +1558,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         ):
             page.get_by_test_id("apply-trim-save-btn").click()
         page.get_by_test_id("toast-notice").wait_for(state="visible", timeout=5000)
+        assert workspace.bounding_box() == workspace_before
         toast_box_1440 = page.get_by_test_id("toast-notice").bounding_box()
         assert toast_box_1440 is not None and toast_box_1440["height"] <= 76, toast_box_1440
         _assert_no_layout_overflow(page, required_testids=("toast-notice", "save-retry-btn", "apply-trim-save-btn"))
@@ -1803,12 +1855,36 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
             }"""
         )
         assert boxes["brandX"] >= 0, boxes
-        assert boxes["rackX"] >= 0 and boxes["rackW"] >= 200, boxes
+        assert boxes["rackX"] >= 0, boxes
+        if w == 900:
+            assert boxes["rackW"] == pytest.approx(84, abs=1), boxes
+            page.get_by_role("button", name="Expand track rack").click()
+            assert page.get_by_test_id("filter-all").is_visible()
+            assert page.get_by_test_id("track-rack").bounding_box()["width"] >= 200
+            page.get_by_role("button", name="Collapse track rack").click()
+            monitor = page.get_by_test_id("monitor-screen")
+            original_y = monitor.bounding_box()["y"]
+            save_copy = page.get_by_test_id("apply-trim-save-btn")
+            save_copy.scroll_into_view_if_needed()
+            assert monitor.bounding_box()["y"] == pytest.approx(original_y, abs=1)
+            page.get_by_test_id("reason-textarea").fill("Compact editor recommendation")
+            with page.expect_response(
+                lambda response: response.url.endswith("/api/playlist")
+                and response.request.method == "POST"
+                and response.ok
+            ):
+                save_copy.click()
+            page.get_by_test_id("toast-notice").wait_for()
+            assert monitor.bounding_box()["y"] == pytest.approx(original_y, abs=1)
+        elif w == 1024:
+            assert boxes["rackW"] == pytest.approx(84, abs=1), boxes
+        else:
+            assert boxes["rackW"] >= 200, boxes
         if w <= 1060:
             stack = page.evaluate(
                 """() => {
                   const sc = document.querySelector('[data-testid="tape-scrubber"]')?.getBoundingClientRect();
-                  const ly = document.querySelector('[data-testid="lyrics-panel"]')?.getBoundingClientRect();
+                  const ly = document.querySelector('.side-stack')?.getBoundingClientRect();
                   return { scBottom: sc ? sc.bottom : 0, lyTop: ly ? ly.top : 0 };
                 }"""
             )
@@ -2195,7 +2271,7 @@ def test_delete_song_media_cache_and_add_empty_reset(browser_page, seeded_playli
         timeout=5000,
     )
     page.get_by_test_id("tab-trim").click()
-    _expect_contains(page.get_by_test_id("transport-play"), "Play")
+    page.get_by_role("button", name="Play", exact=True).wait_for()
     assert page.locator(".monitor-playhead").inner_text() == "0:00.0"
     assert page.locator(".monitor-duration").inner_text() == "/ —"
 
@@ -2379,7 +2455,7 @@ def test_r6_delete_fail_edit_save_reloads_lyrics(browser_page, seeded_playlist):
         with page.expect_response(
             lambda r: "/api/lyrics/0" in r.url and r.request.method == "GET" and r.status == 200
         ):
-            page.get_by_test_id("save-chip").click()
+            page.keyboard.press("Control+s")
 
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
@@ -2739,7 +2815,7 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
 def test_sequence_editor_column_can_be_resized(browser_page):
     page, url, runtime = browser_page
     page.goto(url)
-    page.get_by_role("button", name="Sequence Edit").click()
+    page.get_by_role("tab", name="Sequence Edit").click()
     divider = page.get_by_role("separator", name="调整全片编辑右栏宽度")
     divider.wait_for()
     inspector = page.locator(".full-inspector")
@@ -2753,7 +2829,7 @@ def test_sequence_editor_column_can_be_resized(browser_page):
     page.mouse.up()
     assert inspector.bounding_box()["width"] == pytest.approx(initial + 64, abs=1)
     page.reload()
-    page.get_by_role("button", name="Sequence Edit").click()
+    page.get_by_role("tab", name="Sequence Edit").click()
     divider.wait_for()
     assert inspector.bounding_box()["width"] == pytest.approx(initial + 64, abs=1)
     divider.dblclick()
@@ -2767,7 +2843,7 @@ def test_sequence_preview_grows_with_workspace(browser_page):
     page, url, runtime = browser_page
     page.set_viewport_size({"width": 1920, "height": 900})
     page.goto(url)
-    page.get_by_role("button", name="Sequence Edit").click()
+    page.get_by_role("tab", name="Sequence Edit").click()
     picture = page.locator(".sequence-monitor .screen-stage > div").first
     picture.wait_for()
     short = picture.bounding_box()
@@ -2785,7 +2861,13 @@ def test_sequence_preview_grows_with_workspace(browser_page):
 def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     page, url, runtime = browser_page
     page.goto(url)
-    page.get_by_role("button", name="Sequence Edit").click()
+    track_mode = page.get_by_role("tab", name="Track Edit")
+    sequence_mode = page.get_by_role("tab", name="Sequence Edit")
+    track_mode.wait_for()
+    assert track_mode.get_attribute("aria-selected") == "true"
+    sequence_mode.click()
+    assert sequence_mode.get_attribute("aria-selected") == "true"
+    assert track_mode.get_attribute("aria-selected") == "false"
     page.get_by_test_id("rack-song-0").click()
     editor = page.locator(".sequence-monitor").get_by_test_id("reason-textarea")
     editor.wait_for()
@@ -2795,6 +2877,13 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     playhead = page.get_by_role("slider", name="Sequence playhead")
     playhead.wait_for()
     tape = page.locator(".sequence-tape-track")
+    transport = page.locator(".sequence-transport")
+    assert transport.get_by_test_id("transport-play").count() == 1
+    play_box = transport.get_by_test_id("transport-play").bounding_box()
+    tape_box = tape.bounding_box()
+    assert play_box["x"] + play_box["width"] <= tape_box["x"]
+    assert play_box["y"] <= tape_box["y"] <= play_box["y"] + play_box["height"]
+    assert tape_box["height"] <= 20
     marks = tape.locator(".sequence-segment-mark")
     assert marks.count() == 2
     assert marks.nth(0).get_attribute("data-selected") == "true"
@@ -2804,7 +2893,10 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     bounds = tape.bounding_box()
     tape.hover(position={"x": bounds["width"] - 10, "y": 10})
     _expect_contains(tape.locator(".sequence-tape-hint"), "Song B")
-    assert marks.nth(0).get_attribute("data-selected") == "true"
+    assert marks.nth(1).get_attribute("data-selected") == "true"
+    assert playhead.input_value() == playhead.get_attribute("max")
+    assert page.get_by_test_id("rack-song-1").get_attribute("aria-pressed") == "true"
+    page.get_by_test_id("rack-song-0").click()
     title = page.get_by_test_id("meta-title-input")
     title.wait_for()
     details = page.locator(".track-details-drawer > summary")
@@ -2823,7 +2915,45 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     page.get_by_test_id("rack-intro").click()
     assert editor.count() == 0
     page.reload()
-    page.get_by_role("button", name="Sequence Edit").click()
+    page.get_by_role("tab", name="Sequence Edit").click()
     page.get_by_test_id("rack-song-0").click()
     assert editor.input_value() == "Sequence editor recommendation"
+    runtime.assert_clean()
+
+
+
+def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["intro"]["enabled"] = False
+    playlist["songs"][0]["clips"] = [
+        {"start": "0:00.0", "end": "0:01.2", "reason": "First clip"},
+        {"start": "0:00.0", "end": "0:01.2", "reason": "Second clip"},
+    ]
+    playlist["songs"][1]["end"] = "0:03.0"
+    playlist["songs"][1]["reason"] = "Second song"
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    page.goto(url)
+    page.get_by_role("tab", name="Sequence Edit").click()
+    page.get_by_test_id("rack-song-0").click()
+    marks = page.locator(".sequence-segment-mark")
+    editor = page.get_by_test_id("reason-textarea")
+    expect(editor).to_have_value("First clip")
+    assert marks.count() == 3
+    page.get_by_role("button", name="Play", exact=True).click()
+
+    expect(marks.nth(1)).to_have_attribute("data-selected", "true")
+    expect(page.get_by_test_id("rack-song-0")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("combobox", name="Selected clip")).to_have_value("1")
+    expect(editor).to_have_value("Second clip")
+
+    expect(marks.nth(2)).to_have_attribute("data-selected", "true")
+    expect(page.get_by_test_id("rack-song-1")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".sequence-clip")).to_contain_text("Song B")
+    expect(editor).to_have_value("Second song")
+    page.get_by_role("button", name="Pause", exact=True).click()
     runtime.assert_clean()

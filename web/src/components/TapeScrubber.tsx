@@ -2,7 +2,7 @@ import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { fmtSec, parseSec } from '../utils/time';
 import { TransportKeycaps } from './TransportKeycaps';
-import { PixelIcon } from './ui/PixelIcon';
+import { IconKey } from './ui/IconKey';
 import { TapeWaveform } from './TapeWaveform';
 import { TactileButton } from './ui/TactileButton';
 
@@ -115,41 +115,25 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
 
       <div className="transport-row">
         <div className="transport-btns">
-          <TactileButton
+          <IconKey
+            icon={playing ? 'pause' : 'play'}
+            label={playing ? 'Pause' : 'Play'}
             variant="dark"
-            size="sm"
             id="transport-play-key"
             data-testid="transport-play"
             aria-keyshortcuts="Space"
             onClick={previewTransport?.toggle ?? (() => togglePlay())}
-          >
-            <PixelIcon name={playing ? 'pause' : 'play'} />
-            {playing ? 'Pause' : 'Play'}
-            <kbd aria-hidden="true">Space</kbd>
-          </TactileButton>
-          <TactileButton
-            size="sm"
+          />
+          <IconKey
+            icon="repeat"
+            label="Loop"
             active={trimLoopPlaying}
-            led={trimLoopPlaying ? 'accent' : 'off'}
+            aria-pressed={trimLoopPlaying}
             data-testid="transport-loop"
             onClick={() => setTrimLoopPlaying(!trimLoopPlaying)}
-          >
-            {trimLoopPlaying ? 'LOOP ON' : 'LOOP OFF'}
-          </TactileButton>
-          <TactileButton
-            size="sm"
-            data-testid="transport-jump-in"
-            onClick={() => seek(startSec)}
-          >
-            IN ⇥
-          </TactileButton>
-          <TactileButton
-            size="sm"
-            data-testid="transport-jump-out"
-            onClick={() => seek(endSec)}
-          >
-            ⇤ OUT
-          </TactileButton>
+          />
+          <IconKey icon="jump-in" label="Jump to in point" data-testid="transport-jump-in" onClick={() => seek(startSec)} />
+          <IconKey icon="jump-out" label="Jump to out point" data-testid="transport-jump-out" onClick={() => seek(endSec)} />
         </div>
 
         <div className="transport-notes">
@@ -164,25 +148,43 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
           return (
             <div className="io-box" data-testid={`io-${point}-box`} key={point}>
               <div className="io-top">
-                <span className="io-label">{isIn ? 'In point' : 'Out point'}</span>
+                <span className="io-label">{isIn ? 'IN' : 'OUT'}</span>
                 <span className="io-readout">{fmtSec(isIn ? startSec : endSec)}</span>
               </div>
               <div className="io-btns">
-                <div className="trim-nudge-keys" role="group" aria-label={isIn ? '微调入点' : '微调出点'}>
-                  {[-1, -0.1, 0.1, 1].map(delta => (
-                    <TactileButton key={delta} size="xs" onClick={() => nudgeTrim(point, delta)}>
-                      {delta > 0 ? '+' : ''}{delta}s
-                    </TactileButton>
-                  ))}
+                <div className="trim-nudge-keys" role="group" aria-label={isIn ? 'Nudge in point' : 'Nudge out point'}>
+                  {([-1, 1] as const).map(direction => {
+                    const sign = direction < 0 ? '−' : '+';
+                    const label = direction < 0 ? 'Nudge earlier' : 'Nudge later';
+                    return (
+                      <TactileButton
+                        key={direction}
+                        size="xs"
+                        aria-label={label}
+                        title={`${label} 0.1 s · Shift: 1 s`}
+                        onClick={event => nudgeTrim(point, direction * (event.shiftKey ? 1 : 0.1))}
+                        onKeyDown={event => {
+                          if (event.key !== 'Enter' && event.key !== ' ') return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          nudgeTrim(point, direction * (event.shiftKey ? 1 : 0.1));
+                        }}
+                      >
+                        {sign}
+                      </TactileButton>
+                    );
+                  })}
                 </div>
                 <TactileButton
                   id={`trim-set-${point}-key`}
                   className="trim-set-key"
                   size="xs"
+                  aria-label={isIn ? 'Set I' : 'Set O'}
+                  title={isIn ? 'Set in point (I)' : 'Set out point (O)'}
                   aria-keyshortcuts={isIn ? 'I' : 'O'}
                   onClick={() => setTrimPoint(point)}
                 >
-                  {isIn ? 'Set I' : 'Set O'}
+                  {isIn ? 'I' : 'O'}
                 </TactileButton>
               </div>
             </div>

@@ -252,6 +252,10 @@ export function activateProjectApi(id: string) {
   return requestJson(`/api/projects/${encodeURIComponent(id)}/activate`, { method: 'POST' });
 }
 
+export function deleteProjectApi(id: string) {
+  return requestJson(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export function importProjectsApi(urls: string[], limit: number) {
   return requestJson('/api/projects/import', {
     method: 'POST',

@@ -1,12 +1,12 @@
 import { PanelLegend } from './ui/PanelLegend';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { coverSrc, formatSongDuration } from '../utils/time';
 import { SafeImage } from './ui/SafeImage';
 import { Segmented } from './ui/Segmented';
 import { TactileButton } from './ui/TactileButton';
 
-export function TrackRack() {
+export function TrackRack({ followSelection = false }: { followSelection?: boolean }) {
   const {
     playlist,
     rackFilter,
@@ -25,14 +25,57 @@ export function TrackRack() {
   const [dragSrcIdx, setDragSrcIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
+  const rackRef = useRef<HTMLElement>(null);
+  const [compactRack, setCompactRack] = useState(false);
+  const [rackOverride, setRackOverride] = useState<boolean>();
+  const rackExpanded = rackOverride ?? !compactRack;
+
+  useLayoutEffect(() => {
+    const shell = rackRef.current?.closest('.shell');
+    if (!shell) return;
+    let compact: boolean | undefined;
+    const update = () => {
+      const next = shell.getBoundingClientRect().width <= 1120;
+      if (next === compact) return;
+      compact = next;
+      setCompactRack(next);
+      setRackOverride(undefined);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(shell);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!followSelection) return;
+    const list = rackRef.current?.querySelector('.rack-list');
+    const selected = list?.querySelector('.rack-item.active');
+    if (!list || !selected) return;
+    const viewport = list.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.top < viewport.top) list.scrollTop -= viewport.top - item.top;
+    if (item.bottom > viewport.bottom) list.scrollTop += item.bottom - viewport.bottom;
+  }, [activeIdx, activeView, filteredSongs, followSelection]);
+
   const totalCount = (playlist.songs || []).length;
   const introEnabled = Boolean(playlist.intro?.enabled);
   const introDur = Number(playlist.intro?.duration) || 8;
 
   return (
-    <aside className="rack" data-testid="track-rack">
+    <aside ref={rackRef} className="rack" data-testid="track-rack" data-expanded={rackExpanded}>
       <div className="rack-header">
         <PanelLegend label="曲目" legend="Track Rack" />
+        <TactileButton
+          size="xs"
+          className="rack-width-key"
+          aria-label={rackExpanded ? 'Collapse track rack' : 'Expand track rack'}
+          aria-expanded={rackExpanded}
+          title={rackExpanded ? 'Collapse track rack' : 'Expand track rack'}
+          onClick={() => setRackOverride(!rackExpanded)}
+        >
+          {rackExpanded ? '‹' : '›'}
+        </TactileButton>
         <Segmented
           value={rackFilter}
           onChange={setRackFilter}
@@ -48,6 +91,7 @@ export function TrackRack() {
           active={activeView === 'intro'}
           aria-pressed={activeView === 'intro'}
           data-testid="rack-intro"
+          title="Intro & Global Transition"
           className={
             activeView === 'intro' ? 'rack-item intro-item active' : 'rack-item intro-item'
           }
@@ -90,6 +134,8 @@ export function TrackRack() {
               active={isActive}
               aria-pressed={isActive}
               draggable
+              aria-label={song.title || 'Untitled track'}
+              title={song.artist ? `${song.title} · ${song.artist}` : song.title}
               data-testid={`rack-song-${idx}`}
               className={itemClasses.join(' ')}
               onClick={() => selectSong(idx)}
@@ -173,9 +219,10 @@ export function TrackRack() {
         <TactileButton
           size="sm"
           data-testid="add-track-btn"
+          aria-label="Add track"
           onClick={() => addEmptySong()}
         >
-          + NEW
+          <span aria-hidden="true">+</span><span className="rack-add-label">NEW</span>
         </TactileButton>
       </div>
     </aside>

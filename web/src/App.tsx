@@ -2,7 +2,6 @@ import { Segmented } from '@andeus/ui';
 import { WorkstationResize } from './components/WorkstationResize';
 import { lazy, Suspense, useState } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
-import { ConsoleDrawer } from './components/ConsoleDrawer';
 import { Topbar } from './components/Topbar';
 import { TrackRack } from './components/TrackRack';
 import { BiliAuthModal } from './components/modals/BiliAuthModal';
@@ -41,10 +40,10 @@ function StudioShell() {
 
   return (
     <div className="shell">
-      <Topbar fullEdit={fullEdit} onToggleFullEdit={() => setFullEdit(!fullEdit)} />
+      <Topbar fullEdit={fullEdit} onFullEditChange={setFullEdit} />
 
       <div className="workspace">
-        <TrackRack />
+        <TrackRack followSelection={fullEdit} />
         <ColumnDivider side="rack" />
 
         <main className="deck">
@@ -105,7 +104,7 @@ function StudioShell() {
         </main>
       </div>
 
-      <div className="dock-footer">
+      <div className="dock-footer" hidden={!toast}>
         <Toast
           message={toast?.message ?? null}
           tone={toast?.kind === 'error' ? 'error' : 'info'}
@@ -114,7 +113,6 @@ function StudioShell() {
           onAction={toast?.showRetry ? () => retrySave() : undefined}
           onDismiss={dismissToast}
         />
-        <ConsoleDrawer />
       </div>
 
       <WorkstationResize />

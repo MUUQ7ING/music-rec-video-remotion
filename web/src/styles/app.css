@@ -141,16 +141,6 @@ body,
   transition: background var(--dur-press) var(--ease-detent), border-color var(--dur-press) var(--ease-detent), transform var(--dur-press) var(--ease-detent);
 }
 
-.save-chip:hover {
-  border-color: var(--border);
-  background: var(--bg-well);
-  color: var(--ink);
-}
-
-.save-chip:active {
-  transform: translateY(1px);
-}
-
 .save-chip.dirty {
   color: var(--accent);
   border-color: var(--accent);
@@ -163,19 +153,7 @@ body,
   background: var(--led-red-soft);
 }
 
-.spec-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  background: var(--bg-well);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  font-family: var(--font-mono);
-  font-size: var(--type-label);
-  color: var(--ink-dim);
-  white-space: nowrap;
-}
+
 
 .te-btn {
   display: inline-flex;
@@ -2171,109 +2149,6 @@ input[type="file"].te-file::file-selector-button:hover {
   font-size: var(--type-label);
 }
 
-.console-wrap {
-  background: var(--bg-screen);
-  color: var(--screen-ink);
-  border-top: 1px solid var(--border-ink);
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  overflow: hidden;
-  z-index: 25;
-}
-
-.console-drawer {
-  max-height: 190px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--bg-screen-grid);
-  font-family: var(--font-mono);
-  font-size: var(--type-label);
-  line-height: 1.55;
-  word-break: break-all;
-  overflow-wrap: anywhere;
-}
-
-.console-bar {
-  height: 30px;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: var(--type-label);
-}
-
-.console-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-}
-
-.console-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.console-msg {
-  color: var(--screen-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 1;
-  max-width: 100%;
-}
-
-.console-song {
-  max-width: 160px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
-}
-
-.prog-track {
-  width: 110px;
-  height: 6px;
-  background: var(--bg-screen-grid);
-  border-radius: var(--radius-control);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.prog-fill {
-  height: 100%;
-  background: var(--accent);
-  transition: width var(--dur-move) var(--ease-detent);
-}
-
-.console-btn {
-  background: transparent;
-  border: 1px solid var(--bg-screen-grid);
-  color: var(--screen-ink);
-  font-family: var(--font-mono);
-  font-size: var(--type-legend);
-  padding: 2px 7px;
-  border-radius: var(--radius-panel);
-  cursor: pointer;
-}
-
-.console-btn:hover {
-  border-color: var(--accent);
-  color: #ffffff;
-}
-
 .modal-mask {
   position: fixed;
   inset: 0;
@@ -2440,7 +2315,6 @@ input[type="file"].te-file::file-selector-button:hover {
 }
 
 @media (max-width: 1240px) {
-  .spec-pill,
   .deck-sub {
     display: none;
   }
@@ -2617,9 +2491,6 @@ input[type="file"].te-file::file-selector-button:hover {
   .cover-box {
     width: 88px;
     height: 88px;
-  }
-  .prog-track {
-    width: 72px;
   }
   .cand-grid {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

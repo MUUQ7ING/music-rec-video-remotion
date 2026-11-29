@@ -1,4 +1,4 @@
-import { PanelLegend } from './ui/PanelLegend';
+import { IconKey } from './ui/IconKey';
 import { useEffect, useRef } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { fmtSec } from '../utils/time';
@@ -38,7 +38,7 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   return (
     <section className="panel-box lyrics-col" data-testid="lyrics-panel">
       <div className="panel-head">
-        <PanelLegend label="双语歌词" legend="Lyrics Sync" />
+        <span>LYRICS</span>
         <div className="panel-head-group">
           <span data-testid="lyrics-offset-readout">{offsetStr}</span>
           <TactileButton
@@ -62,14 +62,14 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
           >
             0
           </TactileButton>
-          <TactileButton
+          <IconKey
+            icon="reload"
+            label="Fetch lyrics"
             size="xs"
             disabled={loadingLyrics}
             data-testid="lyrics-fetch-btn"
             onClick={() => refetchLyrics()}
-          >
-            拉取
-          </TactileButton>
+          />
         </div>
         <RotaryKnob
           compact
@@ -109,16 +109,16 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
                   <div className="lyric-orig">{origText}</div>
                   {ln.trans ? <div className="lyric-trans">{ln.trans}</div> : null}
                 </div>
-                <TactileButton
+                <IconKey
+                  icon="align"
+                  label="Align lyric to playhead"
                   size="xs"
                   data-testid={isPrimaryAlign ? 'lyrics-align-btn' : `lyrics-align-btn-${lIdx}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     alignLyricToCurrent(ln);
                   }}
-                >
-                  对齐
-                </TactileButton>
+                />
               </div>
             );
           })

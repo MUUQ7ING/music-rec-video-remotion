@@ -40,7 +40,6 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, o
       }}
       onPointerLeave={() => setHoverFrame(null)}
     >
-      <div className="scrubber-ticks" />
       <div className="sequence-tape-progress" style={{ width: percent(shownFrame) }} />
       <div className="sequence-segment-marks" aria-hidden="true">
         {segments.map((segment, index) => {

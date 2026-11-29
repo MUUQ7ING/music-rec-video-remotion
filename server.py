@@ -494,17 +494,29 @@ def _activate_project(config: dict) -> None:
         save_playlist_model(config, PLAYLIST_FILE)
 
 
+def _archived_project_path(project_id: str) -> Path:
+    return _project_directory() / ".trash" / f"{project_id}.json"
+
+
+def _saved_projects() -> dict[str, Path]:
+    directory = _project_directory()
+    candidates = {path.stem: path for path in directory.glob("*.json")}
+    candidates.update({path.parent.name: path for path in directory.glob("*/playlist.json")})
+    return {
+        project_id: path for project_id, path in sorted(candidates.items())
+        if re.fullmatch(r"default|[a-f0-9]{32}", project_id)
+        and not _archived_project_path(project_id).is_file()
+    }
+
+
 @app.get("/api/projects")
 def list_projects():
     with project_lock:
         current = load_playlist()
         current_id = current.get("project_id", "default")
         projects = [{"id": current_id, "name": current["output_sequence_name"]}]
-        directory = _project_directory()
-        candidates = {path.stem: path for path in directory.glob("*.json")}
-        candidates.update({path.parent.name: path for path in directory.glob("*/playlist.json")})
-        for project_id, path in sorted(candidates.items()):
-            if project_id != current_id and re.fullmatch(r"default|[a-f0-9]{32}", project_id):
+        for project_id, path in _saved_projects().items():
+            if project_id != current_id:
                 config = load_playlist_model(path)
                 projects.append({"id": project_id, "name": config.output_sequence_name})
         return {"active": current_id, "projects": projects}
@@ -512,19 +524,48 @@ def list_projects():
 
 @app.post("/api/projects/{project_id}/activate")
 def activate_project(project_id: str):
-    if not re.fullmatch(r"default|[a-f0-9]{32}", project_id):
-        raise HTTPException(status_code=404)
     with project_lock:
         if load_playlist().get("project_id", "default") == project_id:
             return {"status": "ok"}
-        path = _project_path(project_id)
-        if not path.is_file():
-            path = _project_directory() / f"{project_id}.json"
-        if not path.is_file():
+        path = _saved_projects().get(project_id)
+        if path is None:
             raise HTTPException(status_code=404, detail="影片项目不存在")
         config = load_playlist_model(path).model_dump()
+        config["project_id"] = project_id
         _activate_project(config)
     return {"status": "ok"}
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: str):
+    if not re.fullmatch(r"default|[a-f0-9]{32}", project_id):
+        raise HTTPException(status_code=404, detail="影片项目不存在")
+    with project_lock:
+        current = load_playlist()
+        active_id = current.get("project_id", "default")
+        saved = _saved_projects()
+        if project_id != active_id and project_id not in saved:
+            raise HTTPException(status_code=404, detail="影片项目不存在")
+
+        replacement = None
+        if project_id == active_id:
+            remaining = {key: path for key, path in saved.items() if key != project_id}
+            if not remaining:
+                raise HTTPException(status_code=409, detail="至少需保留一个影片项目")
+            next_id, next_path = next(iter(remaining.items()))
+            replacement = load_playlist_model(next_path).model_dump()
+            replacement["project_id"] = next_id
+
+        archive = _archived_project_path(project_id)
+        config = current if project_id == active_id else load_playlist_model(saved[project_id])
+        save_playlist_model(config, archive)
+        if replacement is not None:
+            try:
+                _activate_project(replacement)
+            except Exception:
+                archive.unlink(missing_ok=True)
+                raise
+    return {"status": "ok", "active": active_id if replacement is None else replacement["project_id"]}
 
 
 class ProjectCreateRequest(BaseModel):

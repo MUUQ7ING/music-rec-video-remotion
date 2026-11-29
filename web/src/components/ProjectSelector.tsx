@@ -1,37 +1,39 @@
-import { useEffect, useRef, useState } from 'react';
-import { activateProjectApi, createProjectApi, fetchProjectsApi } from '../api/client';
+import { useRef, useState } from 'react';
+import { activateProjectApi, createProjectApi, deleteProjectApi, fetchProjectsApi } from '../api/client';
 import { useStudioStore } from '../state/useStudioStore';
+import { IconKey } from './ui/IconKey';
 import { TactileButton } from './ui/TactileButton';
+
+type Project = { id: string; name: string };
 
 export function ProjectSelector() {
   const { playlist, savePlaylist, status } = useStudioStore();
-  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<Project>();
   const [name, setName] = useState('');
   const [duplicate, setDuplicate] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const active = typeof playlist.project_id === 'string' ? playlist.project_id : 'default';
   const busy = switching || status.is_downloading || status.is_rendering || status.queue_count > 0;
 
-  useEffect(() => {
-    let alive = true;
-    fetchProjectsApi().then(data => {
-      if (alive) setProjects(data.projects);
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [active]);
-
-  const changeProject = async (action: () => Promise<unknown>) => {
+  const changeProject = async (action: () => Promise<unknown>, reload = true) => {
     setSwitching(true);
     setError('');
     try {
-      if (!await savePlaylist({ silent: true })) {
-        setError('Save the current project before switching.');
+      if (reload && !await savePlaylist({ silent: true })) {
+        setError('Save the current project before continuing.');
         return;
       }
       await action();
-      window.location.reload();
+      if (reload) {
+        window.location.reload();
+      } else {
+        setProjects((await fetchProjectsApi()).projects);
+        setDeleting(undefined);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to change project.');
     } finally {
@@ -41,36 +43,64 @@ export function ProjectSelector() {
 
   return (
     <div className="project-selector">
-      {projects.length > 1 && (
-        <select className="te-select" aria-label="Video project" value={active} disabled={busy}
-          onChange={event => {
-            const id = event.currentTarget.value;
-            void changeProject(() => activateProjectApi(id));
-          }}>
-          {projects.map(project => <option key={project.id} value={project.id}>{project.id === active ? playlist.output_sequence_name || project.name : project.name}</option>)}
-        </select>
-      )}
-      <TactileButton size="sm" disabled={busy} onClick={() => {
-        setName('');
-        setDuplicate(false);
+      <IconKey icon="folder" label="Projects" onClick={() => {
+        setCreating(false);
+        setDeleting(undefined);
         setError('');
         dialog.current?.showModal();
-      }}>+ Project</TactileButton>
-      {!dialog.current?.open && error && <span role="alert">{error}</span>}
-      <dialog ref={dialog} className="project-create-dialog" aria-labelledby="project-create-title" onClose={() => setError('')}>
-        <form onSubmit={event => {
-          event.preventDefault();
-          void changeProject(() => createProjectApi(name, duplicate));
-        }}>
-          <h2 id="project-create-title">New Video Project</h2>
-          <label>Project name<input className="te-input" required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>
-          <label><input type="checkbox" checked={duplicate} onChange={event => setDuplicate(event.target.checked)} /> Copy current playlist and edits</label>
-          {error && <p role="alert">{error}</p>}
-          <div className="project-create-actions">
-            <TactileButton disabled={switching} onClick={() => dialog.current?.close()}>Cancel</TactileButton>
-            <TactileButton type="submit" disabled={busy || !name.trim()}>Create</TactileButton>
-          </div>
-        </form>
+        fetchProjectsApi().then(data => setProjects(data.projects)).catch(() => setError('Unable to load projects.'));
+      }} />
+      <dialog ref={dialog} className="project-create-dialog" aria-labelledby="project-manager-title">
+        <h2 id="project-manager-title">{creating ? 'New Project' : deleting ? 'Delete Project' : 'Projects'}</h2>
+        {creating ? (
+          <form onSubmit={event => {
+            event.preventDefault();
+            void changeProject(() => createProjectApi(name, duplicate));
+          }}>
+            <label>Project name<input className="te-input" required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label>
+            <label><input type="checkbox" checked={duplicate} onChange={event => setDuplicate(event.target.checked)} /> Copy current playlist and edits</label>
+            <div className="project-create-actions">
+              <TactileButton disabled={switching} onClick={() => { setCreating(false); setError(''); }}>Back</TactileButton>
+              <TactileButton type="submit" disabled={busy || !name.trim()}>Create</TactileButton>
+            </div>
+          </form>
+        ) : deleting ? (
+          <>
+            <p>Move “{deleting.name}” to project trash? Media files stay on disk.</p>
+            <div className="project-create-actions">
+              <TactileButton disabled={switching} onClick={() => { setDeleting(undefined); setError(''); }}>Back</TactileButton>
+              <TactileButton variant="danger" disabled={busy} onClick={() => changeProject(() => deleteProjectApi(deleting.id), deleting.id === active)}>Delete Project</TactileButton>
+            </div>
+          </>
+        ) : (
+          <>
+            <ul className="project-list">
+              {projects.map(project => (
+                <li key={project.id}>
+                  <span>{project.id === active ? playlist.output_sequence_name || project.name : project.name}</span>
+                  <TactileButton size="xs" disabled={busy || project.id === active} onClick={() => changeProject(() => activateProjectApi(project.id))}>
+                    {project.id === active ? 'Current' : 'Open'}
+                  </TactileButton>
+                  <TactileButton size="xs" variant="danger" disabled={busy || projects.length < 2}
+                    aria-label={`Delete ${project.id === active ? playlist.output_sequence_name : project.name}`}
+                    onClick={() => { setDeleting(project.id === active ? { ...project, name: playlist.output_sequence_name } : project); setError(''); }}>
+                    Delete
+                  </TactileButton>
+                </li>
+              ))}
+            </ul>
+            <div className="project-create-actions">
+              <TactileButton onClick={() => dialog.current?.close()}>Close</TactileButton>
+              <TactileButton disabled={busy} onClick={() => {
+                setName('');
+                setDuplicate(false);
+                setError('');
+                setCreating(true);
+              }}>New Project</TactileButton>
+            </div>
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
       </dialog>
     </div>
   );

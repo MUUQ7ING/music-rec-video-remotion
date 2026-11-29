@@ -1,12 +1,15 @@
+import { ConsoleDrawer } from './ConsoleDrawer';
 import { isPublicDemo } from '../api/publicDemo';
 import { ProjectSelector } from './ProjectSelector';
 import { useEffect, useRef, useState } from 'react';
-import { PixelIcon } from './ui/PixelIcon';
+import { Icon } from '@andeus/ui';
+import { IconKey } from './ui/IconKey';
+import { Segmented } from './ui/Segmented';
 import { useStudioStore } from '../state/useStudioStore';
 import { BatchDrawer } from './BatchDrawer';
 import { TactileButton } from './ui/TactileButton';
 
-export function Topbar({ fullEdit, onToggleFullEdit }: { fullEdit: boolean; onToggleFullEdit: () => void }) {
+export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFullEditChange: (fullEdit: boolean) => void }) {
   const {
     theme,
     toggleTheme,
@@ -15,11 +18,7 @@ export function Topbar({ fullEdit, onToggleFullEdit }: { fullEdit: boolean; onTo
     saveState,
     dirty,
     isSaving,
-    activeView,
-    activeTab,
-    applyTrimAndSave,
     savePlaylist,
-    totalDurationStr,
     status,
     biliUser,
     neteaseAudioCfg,
@@ -38,10 +37,6 @@ export function Topbar({ fullEdit, onToggleFullEdit }: { fullEdit: boolean; onTo
     if (studioUrl && !studioDialog.current?.open) studioDialog.current?.showModal();
   }, [studioUrl]);
 
-  const songs = playlist.songs || [];
-  const height = playlist.resolution?.height || 1080;
-  const fps = playlist.fps || 60;
-
   const chipClasses = ['save-chip'];
   if (dirty || saveState !== 'saved') chipClasses.push('dirty');
   if (saveState === 'error') chipClasses.push('error');
@@ -56,14 +51,6 @@ export function Topbar({ fullEdit, onToggleFullEdit }: { fullEdit: boolean; onTo
         : saveState === 'dirty' || dirty
           ? 'UNSAVED'
           : 'SAVED';
-
-  const handleChipClick = () => {
-    if (activeView === 'song' && activeTab === 'trim') {
-      applyTrimAndSave();
-    } else {
-      savePlaylist({ silent: false });
-    }
-  };
 
   const authReady = biliUser.logged_in && neteaseAudioCfg.configured;
 
@@ -81,7 +68,7 @@ export function Topbar({ fullEdit, onToggleFullEdit }: { fullEdit: boolean; onTo
           type="text"
           className="seq-input"
           data-testid="seq-name-input"
-          aria-label="输出序列名称"
+          aria-label="Sequence name"
           value={playlist.output_sequence_name || ''}
           onChange={(e) => setSequenceName(e.target.value)}
           onKeyDown={(e) => {
@@ -90,90 +77,83 @@ export function Topbar({ fullEdit, onToggleFullEdit }: { fullEdit: boolean; onTo
               savePlaylist({ silent: true });
             }
           }}
-          placeholder="输出序列名称"
+          placeholder="Sequence name"
         />
 
-        <TactileButton customLayout
-          type="button"
+        <span
           className={chipClasses.join(' ')}
           data-testid="save-chip"
           data-state={saveState}
-          onClick={handleChipClick}
-          title={saveState === 'error' ? '点击重试保存' : '保存配置 (Cmd/Ctrl+S)'}
+          role="status"
         >
           <span className={`te-led ${ledTone}`} />
           <span>{chipLabel}</span>
-        </TactileButton>
-
-        <span className="spec-pill" data-testid="spec-pill">
-          {songs.length} TRK · {totalDurationStr} · {height}P/{fps}FPS
         </span>
       </div>
 
       <div className="topbar-right">
-        <TactileButton
-          variant="default"
-          size="icon"
+        <IconKey
+          icon={theme === 'light' ? 'moon' : 'sun'}
+          label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
           data-testid="theme-toggle"
           onClick={toggleTheme}
-          title={theme === 'light' ? '切换深色面板' : '切换浅色面板'}
-          aria-label="切换主题"
-        >
-          <PixelIcon name={theme === 'light' ? 'moon' : 'sun'} />
-        </TactileButton>
+        />
 
         {!isPublicDemo && (
           <div className="tools-wrap">
-            <TactileButton
-              variant="default"
+            <IconKey
+              className="task-key"
+              icon="grid"
+              label="Batch tools"
               active={showTools}
+              aria-expanded={showTools}
               led={authReady ? 'green' : 'amber'}
               data-testid="batch-menu-btn"
-              onClick={() => setShowTools((prev) => !prev)}
-            >
-              <span>≡ BATCH</span>
-              {status.queue_count > 0 ? <span className="mono">Q:{status.queue_count}</span> : null}
-            </TactileButton>
+              onClick={() => setShowTools(prev => !prev)}
+            />
             <BatchDrawer />
           </div>
         )}
 
+        <ConsoleDrawer />
         <span className="topbar-sep" />
-        <TactileButton active={fullEdit} aria-pressed={fullEdit} onClick={onToggleFullEdit}>
-          {fullEdit ? 'Track Edit' : 'Sequence Edit'}
-        </TactileButton>
+        <Segmented
+          className="edit-mode-keys"
+          size="m"
+          value={fullEdit ? 'sequence' : 'track'}
+          onChange={mode => onFullEditChange(mode === 'sequence')}
+          options={[
+            { value: 'track', label: 'Track Edit', icon: 'sliders', testId: 'mode-track' },
+            { value: 'sequence', label: 'Sequence Edit', icon: 'layout', testId: 'mode-sequence' },
+          ]}
+        />
 
-        <TactileButton
+        <IconKey
+          icon={openingStudio ? 'clock' : 'play'}
+          label={openingStudio ? 'Starting Studio' : 'Open Remotion Studio'}
           variant="dark"
           data-testid="studio-btn"
+          aria-busy={openingStudio}
           disabled={isPublicDemo || openingStudio || isSaving}
-          title={isPublicDemo ? 'Requires the local MRV-02 server' : undefined}
           onClick={async () => {
             const url = await openRemotionStudio();
             if (url) setStudioUrl(url);
           }}
-        >
-          <PixelIcon name="play" /> {openingStudio ? 'Starting' : 'Studio'}
-        </TactileButton>
+        />
 
         {!status.is_rendering ? (
           <TactileButton
             variant="accent"
             data-testid="export-btn"
+            aria-label="Export MP4"
             disabled={isPublicDemo || status.is_downloading || isSaving}
-            title={isPublicDemo ? 'Requires the local MRV-02 server' : undefined}
+            title={isPublicDemo ? 'Requires the local MRV-02 server' : 'Export MP4'}
             onClick={() => renderRemotionVideo()}
           >
-            <PixelIcon name="export" /> Export MP4
+            <Icon name="download" size={16} aria-hidden="true" /> MP4
           </TactileButton>
         ) : (
-          <TactileButton
-            variant="danger"
-            data-testid="cancel-render-btn"
-            onClick={() => cancelRemotionRender()}
-          >
-            ⏹ STOP
-          </TactileButton>
+          <IconKey icon="stop" label="Cancel export" variant="danger" data-testid="cancel-render-btn" onClick={() => cancelRemotionRender()} />
         )}
       </div>
       <dialog className="studio-dialog" ref={studioDialog} onClose={() => setStudioUrl(undefined)} aria-labelledby="studio-dialog-title">
