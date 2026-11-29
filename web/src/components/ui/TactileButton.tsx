@@ -54,8 +54,7 @@ export function TactileButton({
           gap: undefined,
           whiteSpace: undefined,
         } : {}),
-        ...(active && !rest.disabled ? { background: 'var(--bg-well)', boxShadow: 'var(--key-depressed)' } : {}),
-        ...(variant === 'danger' && !rest.disabled ? { color: 'var(--led-red)', borderColor: 'var(--led-red)' } : {}),
+        ...(variant === 'danger' && !rest.disabled ? { color: 'var(--led-red)' } : {}),
         ...style,
       }}
     >

@@ -131,6 +131,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
         <IconKey
           icon={openingStudio ? 'clock' : 'play'}
           label={openingStudio ? 'Starting Studio' : 'Open Remotion Studio'}
+          readout="Studio"
           variant="dark"
           data-testid="studio-btn"
           aria-busy={openingStudio}

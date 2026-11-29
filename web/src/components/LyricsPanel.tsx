@@ -37,27 +37,46 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
 
   return (
     <section className="panel-box lyrics-col" data-testid="lyrics-panel">
-      <div className="panel-head">
+      <div className="panel-head lyrics-head">
         <span>LYRICS</span>
-        <div className="panel-head-group">
-          <span data-testid="lyrics-offset-readout">{offsetStr}</span>
+        <div className="panel-head-group lyrics-toolbar">
+          <span className="lyrics-offset-val" data-testid="lyrics-offset-readout">{offsetStr}</span>
+          <RotaryKnob
+            compact
+            hideValue
+            label="Lyrics offset"
+            tone="green"
+            min={-Math.max(5, Math.ceil(Math.abs(offset)))}
+            max={Math.max(5, Math.ceil(Math.abs(offset)))}
+            step={0.1}
+            unit="s"
+            value={offset}
+            defaultValue={0}
+            onChange={value => nudgeLyricsOffset(value - offset)}
+          />
           <TactileButton
             size="xs"
             data-testid="lyrics-offset-minus"
+            aria-label="Lyrics earlier 0.2s"
+            title="-0.2s"
             onClick={() => nudgeLyricsOffset(-0.2)}
           >
-            -0.2
+            −
           </TactileButton>
           <TactileButton
             size="xs"
             data-testid="lyrics-offset-plus"
+            aria-label="Lyrics later 0.2s"
+            title="+0.2s"
             onClick={() => nudgeLyricsOffset(0.2)}
           >
-            +0.2
+            +
           </TactileButton>
           <TactileButton
             size="xs"
             data-testid="lyrics-offset-reset"
+            aria-label="Reset lyrics offset"
+            title="Reset (0s)"
             onClick={() => resetLyricsOffset()}
           >
             0
@@ -71,18 +90,6 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
             onClick={() => refetchLyrics()}
           />
         </div>
-        <RotaryKnob
-          compact
-          label="Lyrics offset"
-          tone="green"
-          min={-Math.max(5, Math.ceil(Math.abs(offset)))}
-          max={Math.max(5, Math.ceil(Math.abs(offset)))}
-          step={0.1}
-          unit="s"
-          value={offset}
-          defaultValue={0}
-          onChange={value => nudgeLyricsOffset(value - offset)}
-        />
       </div>
 
       <div ref={scrollRef} className="lyrics-scroll">

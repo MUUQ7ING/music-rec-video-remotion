@@ -18,9 +18,10 @@ import { StageFxView } from '../views/StageFxView';
 import { TactileButton } from './ui/TactileButton';
 import { Bay } from './ui/Bay';
 
-export default function TrackCompositionPreview({ full = false, transportRef, onPlaybackChange, onSourceTimeChange, onMix }: {
+export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, onPlaybackChange, onSourceTimeChange, onMix }: {
   full?: boolean;
   transportRef?: RefObject<PlayerRef | null>;
+  initialSourceSec?: number;
   onMix?: (mix: MixReading | null) => void;
   onPlaybackChange?: (playing: boolean) => void;
   onSourceTimeChange?: (seconds: number) => void;
@@ -154,6 +155,9 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
   const width = playlist.resolution?.width || 1920;
   const height = playlist.resolution?.height || 1080;
 
+  const initialFrame = !full && initialSourceSec !== undefined
+    ? Math.max(0, Math.min(Math.max(1, frames) - 1, Math.round((initialSourceSec - sourceStart) * fps)))
+    : 0;
   const canPreview = full || (isPublicDemo && activeSong?.cover_url) ||
     activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio;
   const preview = canPreview ? (
@@ -163,6 +167,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, on
       component={SequenceMix}
       inputProps={{ ...inputProps, onMix: full ? setMix : onMix }}
       durationInFrames={Math.max(1, frames)}
+      initialFrame={initialFrame}
       compositionWidth={width}
       compositionHeight={height}
       fps={fps}

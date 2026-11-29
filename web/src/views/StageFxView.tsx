@@ -1,4 +1,5 @@
 import { PanelLegend } from '../components/ui/PanelLegend';
+import { IconKey } from '../components/ui/IconKey';
 import { lazy, Suspense } from 'react';
 import { Bay } from '../components/ui/Bay';
 import { SafeImage } from '../components/ui/SafeImage';
@@ -53,16 +54,14 @@ export function StageFxView({ embedded = false, compact = false }: { embedded?: 
     <Bay
       title={compact ? "Metadata" : "TRACK DETAILS"}
       right={
-        <>
-          <TactileButton
-            variant="danger"
-            size="sm"
-            data-testid="meta-delete-btn"
-            onClick={() => deleteSong(activeIdx)}
-          >
-            删除此曲
-          </TactileButton>
-        </>
+        <IconKey
+          icon="trash"
+          label="删除此曲"
+          variant="danger"
+          size="xs"
+          data-testid="meta-delete-btn"
+          onClick={() => deleteSong(activeIdx)}
+        />
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -159,15 +158,15 @@ export function StageFxView({ embedded = false, compact = false }: { embedded?: 
             title={<PanelLegend label="画面与特效" legend="Stage & FX" />}
             flush
             right={
-              <TactileButton
+              <IconKey
+                icon="save"
+                label="保存修改"
                 variant="accent"
-                size="sm"
+                size="xs"
                 disabled={isSaving}
                 data-testid="meta-save-btn"
                 onClick={() => saveMeta()}
-              >
-                保存修改
-              </TactileButton>
+              />
             }
           >
             <div className="fx-bank">

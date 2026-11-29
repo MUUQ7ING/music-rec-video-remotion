@@ -48,6 +48,20 @@ export function MonitorTrimView() {
   const [effectPlaying, setEffectPlaying] = useState(false);
   const [effectMix, setEffectMix] = useState<MixReading | null>(null);
   const effectPlayer = useRef<PlayerRef>(null);
+  const fxInitialSecRef = useRef<number | undefined>(undefined);
+  const pendingSourceSecRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    fxInitialSecRef.current = undefined;
+  }, [activeIdx, activeClipIdx]);
+
+  useLayoutEffect(() => {
+    if (!showEffect && pendingSourceSecRef.current !== null) {
+      const target = pendingSourceSecRef.current;
+      pendingSourceSecRef.current = null;
+      seekTo(target);
+    }
+  }, [showEffect, seekTo]);
 
   useEffect(() => {
     if (!showEffect) return;
@@ -144,10 +158,26 @@ export function MonitorTrimView() {
               active={showEffect}
               aria-pressed={showEffect}
               onClick={() => {
-                videoRef.current?.pause();
-                if (showEffect) seekTo(trimCurrentSec);
-                setEffectPlaying(false);
-                setShowEffect(value => !value);
+                if (showEffect) {
+                  const player = effectPlayer.current;
+                  const fps = playlist.fps || 60;
+                  const exactSec = player
+                    ? parseSec(activeClip?.start) + player.getCurrentFrame() / fps
+                    : trimCurrentSec;
+                  player?.pause();
+                  pendingSourceSecRef.current = exactSec;
+                  seekTo(exactSec);
+                  setEffectPlaying(false);
+                  setShowEffect(false);
+                } else {
+                  const exactSec = videoRef.current && Number.isFinite(videoRef.current.currentTime)
+                    ? videoRef.current.currentTime
+                    : trimCurrentSec;
+                  videoRef.current?.pause();
+                  fxInitialSecRef.current = exactSec;
+                  setEffectPlaying(false);
+                  setShowEffect(true);
+                }
               }}
             />
           </div>
@@ -234,6 +264,7 @@ export function MonitorTrimView() {
                 <Suspense fallback={<p>Loading FX preview…</p>}>
                   <TrackCompositionPreview
                     transportRef={effectPlayer}
+                    initialSourceSec={fxInitialSecRef.current}
                     onPlaybackChange={setEffectPlaying}
                     onSourceTimeChange={onFxTimeUpdate}
                     onMix={setEffectMix}

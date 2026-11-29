@@ -12,11 +12,12 @@ interface RotaryKnobProps {
   unit: string;
   tone: 'blue' | 'green' | 'orange' | 'ivory';
   compact?: boolean;
+  hideValue?: boolean;
   exactMax?: number;
   onChange: (value: number) => void;
 }
 
-export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, tone, compact = false, exactMax = max, onChange }: RotaryKnobProps) {
+export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, tone, compact = false, hideValue = false, exactMax = max, onChange }: RotaryKnobProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const drag = useRef<{ y: number; value: number } | null>(null);
@@ -73,27 +74,29 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
           }}
         />
       </div>
-      <label className="knob-value">
-        <input
-          aria-label={`${label} exact value`}
-          type="number"
-          min={min}
-          max={Number.isFinite(exactMax) ? exactMax : undefined}
-          step={step}
-          value={draft ?? value}
-          onChange={event => setDraft(event.currentTarget.value)}
-          onBlur={event => {
-            if (Number.isFinite(event.currentTarget.valueAsNumber)) {
-              onChange(Math.min(exactMax, Math.max(min, event.currentTarget.valueAsNumber)));
-            }
-            setDraft(null);
-          }}
-          onKeyDown={event => {
-            if (event.key === 'Enter') event.currentTarget.blur();
-          }}
-        />
-        <span>{unit}</span>
-      </label>
+      {!hideValue && (
+        <label className="knob-value">
+          <input
+            aria-label={`${label} exact value`}
+            type="number"
+            min={min}
+            max={Number.isFinite(exactMax) ? exactMax : undefined}
+            step={step}
+            value={draft ?? value}
+            onChange={event => setDraft(event.currentTarget.value)}
+            onBlur={event => {
+              if (Number.isFinite(event.currentTarget.valueAsNumber)) {
+                onChange(Math.min(exactMax, Math.max(min, event.currentTarget.valueAsNumber)));
+              }
+              setDraft(null);
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Enter') event.currentTarget.blur();
+            }}
+          />
+          <span>{unit}</span>
+        </label>
+      )}
     </div>
   );
 }
