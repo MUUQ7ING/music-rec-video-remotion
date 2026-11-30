@@ -182,6 +182,54 @@ def test_remotion_isolated_props_match_schema(tmp_path):
 
 
 @pytest.mark.slow
+def test_remotion_export_reuses_bundle_with_fresh_playlist_and_media(tmp_path):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    node = shutil.which("node", path=env["PATH"])
+    ffprobe = shutil.which("ffprobe", path=env["PATH"])
+    if not node or not ffprobe:
+        pytest.skip("node or ffprobe not found")
+
+    props_file, public_dir, playlist = _prepare_isolated_remotion_workspace(tmp_path)
+    cache = tmp_path / "bundles"
+    playlist["fps"] = 12
+    playlist["songs"][0]["end"] = "0:00.5"
+
+    for width, expected_log in ((320, "building bundle"), (480, "reusing cached bundle")):
+        if width == 480:
+            latest_media = public_dir / "processed" / "latest.mp4"
+            shutil.copyfile(public_dir / playlist["songs"][0]["normalized_path"], latest_media)
+            playlist["songs"][0]["normalized_path"] = "processed/latest.mp4"
+        playlist["resolution"] = {"width": width, "height": 180}
+        props_file.write_text(json.dumps({"playlist": playlist}), encoding="utf-8")
+        output_file = tmp_path / f"output-{width}.mp4"
+        result = subprocess.run(
+            [node, "render.mjs", str(output_file), str(props_file), str(public_dir), str(cache)],
+            cwd=REMOTION_DIR,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"Remotion: {expected_log}" in result.stdout
+        progress = [
+            json.loads(line.removeprefix("MRV_PROGRESS "))
+            for line in result.stdout.splitlines()
+            if line.startswith("MRV_PROGRESS ")
+        ]
+        assert progress[-1]["renderedFrames"] == progress[-1]["totalFrames"]
+        probed_width = subprocess.check_output(
+            [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width",
+             "-of", "csv=p=0", str(output_file)],
+            env=env,
+            text=True,
+        )
+        assert int(probed_width) == width
+
+
+@pytest.mark.slow
 def test_remotion_still_frame_smoke(tmp_path):
     if not (REMOTION_DIR / "node_modules").exists():
         pytest.skip("remotion/node_modules not installed")

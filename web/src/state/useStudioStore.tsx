@@ -1,3 +1,6 @@
+import { createCandidateStore } from './candidateStore';
+import { createExternalStore } from './externalStore';
+import { isPublicDemo } from '../api/publicDemo';
 import {
   createContext,
   useCallback,
@@ -6,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -21,7 +25,6 @@ import {
   fetchLyricsApi,
   fetchNeteaseAudioConfigApi,
   fetchPlaylistApi,
-  fetchStatusApi,
   generateBiliQrApi,
   importNeteaseApi,
   logoutBiliApi,
@@ -46,7 +49,8 @@ import {
   type LyricLine,
   type MediaSourceMode,
   type NeteaseAudioConfig,
-  type NeteaseSongMatch,
+  type MusicSongMatch,
+  type MusicSearchProvider,
   type PlaylistConfig,
   type RackFilter,
   type ReasonMode,
@@ -68,7 +72,7 @@ import {
   splitReasonParagraphs,
   syncTimingsArray,
 } from '../utils/time';
-import { songSearchQuery, UNKNOWN_ARTIST, UNTITLED_SONG } from '../utils/songSearch';
+import { getDirectVideoUrl, songSearchQuery, UNKNOWN_ARTIST, UNTITLED_SONG } from '../utils/songSearch';
 
 const EMPTY_PLAYLIST: PlaylistConfig = {
   output_sequence_name: '',
@@ -277,8 +281,14 @@ function mergeRuntimeFields(localPl: PlaylistConfig, serverPl: PlaylistConfig): 
           nextRec[field] = matchedRec[field];
         }
       }
-      if (matched.file_path) next.file_path = matched.file_path;
-      if (matched.normalized_path) next.normalized_path = matched.normalized_path;
+      next.media_by_source = { ...next.media_by_source, ...matched.media_by_source };
+      if (matched.media_source === song.media_source) {
+        next.file_path = matched.file_path;
+        next.normalized_path = matched.normalized_path;
+      } else {
+        next.has_file = Boolean(song.has_file);
+        next.has_normalized = Boolean(song.has_normalized);
+      }
       if (matched.cover_path) next.cover_path = matched.cover_path;
       if (matched.audio_path) next.audio_path = matched.audio_path;
       if (matched.lyrics_path) next.lyrics_path = matched.lyrics_path;
@@ -351,14 +361,13 @@ export interface StudioStoreContextValue {
   readyCount: number;
   missingCount: number;
   introPageCount: number;
-  trimCurrentSec: number;
+  playback: ReturnType<typeof createExternalStore<number>>;
   trimTotalSec: number;
   isPlaying: boolean;
   trimLoopPlaying: boolean;
   setTrimLoopPlaying: (v: boolean) => void;
   lyricsLines: LyricLine[];
   loadingLyrics: boolean;
-  activeLyricIdx: number;
   showLogs: boolean;
   setShowLogs: (v: boolean | ((prev: boolean) => boolean)) => void;
   showTools: boolean;
@@ -400,7 +409,7 @@ export interface StudioStoreContextValue {
   alignLyricToCurrent: (ln: LyricLine) => void;
   refetchLyrics: () => Promise<void>;
   updateActiveSongField: <K extends keyof SongItem>(key: K, value: SongItem[K]) => void;
-  bindNeteaseSong: (match: NeteaseSongMatch, expectedSong: SongItem) => Promise<boolean>;
+  bindMusicSong: (provider: MusicSearchProvider, match: MusicSongMatch, expectedSong: SongItem) => Promise<boolean>;
   setClipVisualEffect: (value: string) => void;
   toggleVisualModifier: (modId: string) => Promise<void>;
   saveMeta: () => Promise<boolean>;
@@ -411,21 +420,17 @@ export interface StudioStoreContextValue {
   setIntroBgMode: (mode: IntroBgMode) => void;
   updateGlobalTransition: (patch: Partial<PlaylistConfig['transition']>) => void;
   saveIntroConfig: () => Promise<boolean>;
-  activePlatform: CandidatePlatform;
-  activeCandidates: CandidateItem[];
-  customQuery: string;
+  candidateStore: ReturnType<typeof createCandidateStore>;
   setCustomQuery: (q: string) => void;
-  loadingCandidates: boolean;
   sourceGalleryOpen: boolean;
   setSourceGalleryOpen: (v: boolean) => void;
   openCandidateGallery: () => void;
   setPlatform: (p: CandidatePlatform) => void;
   searchCandidates: (idx?: number) => Promise<void>;
-  lockedCandidate: CandidateItem | null;
   showCandidateGallery: boolean;
   sourceCanPlayVideo: boolean;
   setSourceMode: (mode: MediaSourceMode) => Promise<void>;
-  adoptCandidate: (cand: CandidateItem, autoDownload?: boolean) => Promise<void>;
+  adoptCandidate: (cand: Pick<CandidateItem, 'url'>, autoDownload?: boolean) => Promise<void>;
   uploadingLocal: boolean;
   uploadLocalFile: (file: File) => Promise<void>;
   downloadSingle: (idx?: number) => Promise<void>;
@@ -498,7 +503,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [mediaVersion, setMediaVersion] = useState(() => Date.now());
   const [mediaSyncPending, setMediaSyncPending] = useState(false);
 
-  const [trimCurrentSec, setTrimCurrentSec] = useState(0);
+  const [playback] = useState(() => createExternalStore(0));
+  const { getSnapshot: getPlaybackTime, set: setTrimCurrentSec } = playback;
   const [trimTotalSec, setTrimTotalSec] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [trimLoopPlaying, setTrimLoopPlaying] = useState(false);
@@ -510,10 +516,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [showTools, setShowTools] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
-  const [candidatesMap, setCandidatesMap] = useState<Record<number, CandidateItem[]>>({});
-  const [platformMap, setPlatformMap] = useState<Record<number, CandidatePlatform>>({});
-  const [customQueries, setCustomQueries] = useState<Record<number, string>>({});
-  const [loadingCandidatesMap, setLoadingCandidatesMap] = useState<Record<number, boolean>>({});
+  const [candidateStore] = useState(createCandidateStore);
   const [sourceGalleryOpen, setSourceGalleryOpen] = useState(false);
   const [undownloadedPickUrl, setUndownloadedPickUrl] = useState('');
   const [uploadingLocal, setUploadingLocal] = useState(false);
@@ -555,10 +558,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const activeIdxRef = useRef(activeIdx);
   const activeViewRef = useRef(activeView);
   const activeTabRef = useRef(activeTab);
-  const candidatesMapRef = useRef(candidatesMap);
-  const platformMapRef = useRef(platformMap);
-  const customQueriesRef = useRef(customQueries);
-  const loadingCandidatesMapRef = useRef(loadingCandidatesMap);
   const autoSearchedTokensRef = useRef<Set<symbol>>(new Set());
   const searchEpochByTokenRef = useRef<Map<symbol, number>>(new Map());
   const lyricsEpochRef = useRef(0);
@@ -572,10 +571,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   activeIdxRef.current = activeIdx;
   activeViewRef.current = activeView;
   activeTabRef.current = activeTab;
-  candidatesMapRef.current = candidatesMap;
-  platformMapRef.current = platformMap;
-  customQueriesRef.current = customQueries;
-  loadingCandidatesMapRef.current = loadingCandidatesMap;
 
   const commitPlaylist = useCallback((next: PlaylistConfig, markDirty = true) => {
     playlistRef.current = next;
@@ -682,18 +677,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const remapCandidateCaches = useCallback((indexMap: Map<number, number>) => {
-    candidatesMapRef.current = remapIndexRecordByIndexMap(candidatesMapRef.current, indexMap);
-    platformMapRef.current = remapIndexRecordByIndexMap(platformMapRef.current, indexMap);
-    customQueriesRef.current = remapIndexRecordByIndexMap(customQueriesRef.current, indexMap);
-    loadingCandidatesMapRef.current = remapIndexRecordByIndexMap(
-      loadingCandidatesMapRef.current,
-      indexMap,
-    );
-    setCandidatesMap((prev) => remapIndexRecordByIndexMap(prev, indexMap));
-    setPlatformMap((prev) => remapIndexRecordByIndexMap(prev, indexMap));
-    setCustomQueries((prev) => remapIndexRecordByIndexMap(prev, indexMap));
-    setLoadingCandidatesMap((prev) => remapIndexRecordByIndexMap(prev, indexMap));
-  }, []);
+    candidateStore.remap((record) => remapIndexRecordByIndexMap(record, indexMap));
+  }, [candidateStore]);
 
   const fetchPlaylist = useCallback(
     async (preserveIndex = true) => {
@@ -719,16 +704,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         if (!preserveIndex) {
           pendingLyricsReloadRef.current = false;
           setMediaVersion(Date.now());
-          candidatesMapRef.current = {};
-          platformMapRef.current = {};
-          customQueriesRef.current = {};
-          loadingCandidatesMapRef.current = {};
+          candidateStore.clear();
           autoSearchedTokensRef.current.clear();
           searchEpochByTokenRef.current.clear();
-          setCandidatesMap({});
-          setPlatformMap({});
-          setCustomQueries({});
-          setLoadingCandidatesMap({});
         }
         const len = (data.songs || []).length;
         let nextIdx = -1;
@@ -1012,10 +990,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const seekBy = useCallback(
     (delta: number) => {
-      const cur = videoRef.current ? videoRef.current.currentTime : trimCurrentSec;
+      const cur = videoRef.current ? videoRef.current.currentTime : getPlaybackTime();
       seekTo(cur + delta);
     },
-    [seekTo, trimCurrentSec],
+    [getPlaybackTime, seekTo],
   );
 
   const togglePlay = useCallback(() => {
@@ -1087,7 +1065,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           : trimTotalSec;
       const hasDur = Number.isFinite(durRaw) && durRaw > 0;
       const maxDur = hasDur ? Math.max(0.1, Math.round(durRaw * 10) / 10) : Infinity;
-      const cur = videoRef.current ? videoRef.current.currentTime : trimCurrentSec;
+      const cur = videoRef.current ? videoRef.current.currentTime : getPlaybackTime();
       const rawRounded = Math.max(0, Math.round((Number.isFinite(cur) ? cur : 0) * 10) / 10);
       const rounded = hasDur ? Math.min(maxDur, rawRounded) : rawRounded;
       updateActiveClip((clip) => {
@@ -1117,7 +1095,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         return { ...clip, start: fmtSec(start), end: fmtSec(end) };
       });
     },
-    [trimCurrentSec, trimTotalSec, updateActiveClip],
+    [getPlaybackTime, trimTotalSec, updateActiveClip],
   );
 
   const nudgeTrim = useCallback(
@@ -1214,12 +1192,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         const count = splitReasonParagraphs(clip.reason).length;
         const dur = Math.max(4, parseSec(clip.end) - parseSec(clip.start));
         const nextTimings = syncTimingsArray(clip.reason_timings, count, dur);
-        const rel = Math.max(0, Math.round((trimCurrentSec - parseSec(clip.start)) * 10) / 10);
+        const rel = Math.max(0, Math.round((getPlaybackTime() - parseSec(clip.start)) * 10) / 10);
         nextTimings[pIdx] = rel;
         return { ...clip, reason_timings: nextTimings };
       });
     },
-    [trimCurrentSec, updateActiveClip],
+    [getPlaybackTime, updateActiveClip],
   );
 
   const applyTrimAndSave = useCallback(async () => {
@@ -1278,7 +1256,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const alignLyricToCurrent = useCallback(
     (ln: LyricLine) => {
       const video = videoRef.current;
-      const cur = video && !video.closest('[hidden]') ? video.currentTime : trimCurrentSec;
+      const cur = video && !video.closest('[hidden]') ? video.currentTime : getPlaybackTime();
       const offset = Math.round((cur - (ln.time || 0)) * 10) / 10;
       updateSongAt(activeIdxRef.current, (song) => ({
         ...song,
@@ -1286,7 +1264,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       }));
       notify(`歌词偏移已对齐: ${offset >= 0 ? '+' : ''}${offset.toFixed(1)}s`);
     },
-    [notify, trimCurrentSec, updateSongAt],
+    [getPlaybackTime, notify, updateSongAt],
   );
 
   const refetchLyrics = useCallback(async () => {
@@ -1323,37 +1301,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
   }, [notify, notifyError, savePlaylist]);
 
-  const activeLyricIdx = useMemo(() => {
-    if (!lyricsLines.length) return -1;
-    const off = Number(activeSong?.lyrics_offset) || 0;
-    for (let i = 0; i < lyricsLines.length; i += 1) {
-      const start = (lyricsLines[i].time || 0) + off;
-      const end =
-        i + 1 < lyricsLines.length ? (lyricsLines[i + 1].time || 0) + off : start + 6;
-      if (trimCurrentSec >= start && trimCurrentSec < end) {
-        return i;
-      }
-    }
-    return -1;
-  }, [activeSong?.lyrics_offset, lyricsLines, trimCurrentSec]);
-
   const updateActiveSongField = useCallback(
     <K extends keyof SongItem>(key: K, value: SongItem[K]) => {
-      updateSongAt(activeIdxRef.current, (song) => {
-        const next: SongItem = { ...song, [key]: value };
-        if ((key === 'start' || key === 'end') && Array.isArray(song.clips) && song.clips.length > 0) {
-          const nextClips = song.clips.map((c, i) =>
-            i === 0 ? { ...c, [key]: value as string } : c,
-          );
-          next.clips = nextClips;
-        }
-        return next;
-      });
+      if (key === 'start' || key === 'end') {
+        updateActiveClip((clip) => ({ ...clip, [key]: value }));
+        return;
+      }
+      updateSongAt(activeIdxRef.current, (song) => ({ ...song, [key]: value }));
     },
-    [updateSongAt],
+    [updateActiveClip, updateSongAt],
   );
 
-  const bindNeteaseSong = useCallback(async (match: NeteaseSongMatch, expectedSong: SongItem) => {
+  const bindMusicSong = useCallback(async (provider: MusicSearchProvider, match: MusicSongMatch, expectedSong: SongItem) => {
     const idx = activeIdxRef.current;
     const song = playlistRef.current.songs[idx];
     if (activeViewRef.current !== 'song' || !song || getSongToken(song) !== getSongToken(expectedSong)) return false;
@@ -1362,12 +1321,16 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     mediaSyncEpochRef.current += 1;
     updateSongAt(idx, current => ({
       ...current,
-      netease_id: match.id,
-      title: !current.title.trim() || current.title.trim() === UNTITLED_SONG ? match.title : current.title,
-      artist: !current.artist.trim() || current.artist.trim() === UNKNOWN_ARTIST ? match.artist || current.artist : current.artist,
-      album: current.album.trim() ? current.album : match.album,
+      netease_id: provider === 'netease' ? match.id : '',
+      qq_music_id: provider === 'qq_music' ? match.id : undefined,
+      title: match.title,
+      artist: match.artist,
+      album: match.album,
+      cover_url: match.cover_url || (match.id === current.netease_id ? current.cover_url : ''),
+      cover_path: match.id === current.netease_id ? current.cover_path : '',
+      has_cover: match.id === current.netease_id && current.has_cover,
     }));
-    return savePlaylist({ successMessage: '已绑定网易云歌曲' });
+    return savePlaylist({ successMessage: '已绑定歌曲' });
   }, [savePlaylist, updateSongAt]);
 
   const setClipVisualEffect = useCallback((value: string) => {
@@ -1471,17 +1434,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const nextSongs = songs.filter((_, i) => i !== idx);
       const nextPl = { ...playlistRef.current, songs: nextSongs };
       commitPlaylist(nextPl, true);
-      candidatesMapRef.current = remapIndexRecordOnDelete(candidatesMapRef.current, idx);
-      platformMapRef.current = remapIndexRecordOnDelete(platformMapRef.current, idx);
-      customQueriesRef.current = remapIndexRecordOnDelete(customQueriesRef.current, idx);
-      loadingCandidatesMapRef.current = remapIndexRecordOnDelete(
-        loadingCandidatesMapRef.current,
-        idx,
-      );
-      setCandidatesMap((prev) => remapIndexRecordOnDelete(prev, idx));
-      setPlatformMap((prev) => remapIndexRecordOnDelete(prev, idx));
-      setCustomQueries((prev) => remapIndexRecordOnDelete(prev, idx));
-      setLoadingCandidatesMap((prev) => remapIndexRecordOnDelete(prev, idx));
+      candidateStore.remap((record) => remapIndexRecordOnDelete(record, idx));
       let nextIdx = -1;
       if (nextSongs.length > 0) {
         if (idx < prevActive) nextIdx = prevActive - 1;
@@ -1540,22 +1493,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       else if (fromIdx > nextActive && toIdx <= nextActive) nextActive += 1;
       const nextPl = { ...playlistRef.current, songs: nextSongs };
       commitPlaylist(nextPl, true);
-      candidatesMapRef.current = remapIndexRecordOnReorder(
-        candidatesMapRef.current,
-        fromIdx,
-        toIdx,
-      );
-      platformMapRef.current = remapIndexRecordOnReorder(platformMapRef.current, fromIdx, toIdx);
-      customQueriesRef.current = remapIndexRecordOnReorder(customQueriesRef.current, fromIdx, toIdx);
-      loadingCandidatesMapRef.current = remapIndexRecordOnReorder(
-        loadingCandidatesMapRef.current,
-        fromIdx,
-        toIdx,
-      );
-      setCandidatesMap((prev) => remapIndexRecordOnReorder(prev, fromIdx, toIdx));
-      setPlatformMap((prev) => remapIndexRecordOnReorder(prev, fromIdx, toIdx));
-      setCustomQueries((prev) => remapIndexRecordOnReorder(prev, fromIdx, toIdx));
-      setLoadingCandidatesMap((prev) => remapIndexRecordOnReorder(prev, fromIdx, toIdx));
+      candidateStore.remap((record) => remapIndexRecordOnReorder(record, fromIdx, toIdx));
       setActiveIdx(nextActive);
       activeIdxRef.current = nextActive;
       const ok = await savePlaylist({ silent: true, overridePlaylist: nextPl });
@@ -1564,45 +1502,30 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [commitPlaylist, notify, savePlaylist],
   );
 
-  const activePlatform: CandidatePlatform = platformMap[activeIdx] || 'all';
-  const activeCandidates: CandidateItem[] = candidatesMap[activeIdx] || [];
-  const customQuery =
-    customQueries[activeIdx] ??
-    (activeSong ? songSearchQuery(activeSong) : '');
-  const loadingCandidates = Boolean(loadingCandidatesMap[activeIdx]);
-
   const setCustomQuery = useCallback((q: string) => {
     const idx = activeIdxRef.current;
-    if (customQueriesRef.current[idx] === q) return;
-    customQueriesRef.current = { ...customQueriesRef.current, [idx]: q };
-    setCustomQueries((prev) => (prev[idx] === q ? prev : { ...prev, [idx]: q }));
-  }, []);
+    candidateStore.setEntry('queries', idx, q);
+  }, [candidateStore]);
 
   const searchCandidates = useCallback(
     async (idx = activeIdxRef.current) => {
       const song = (playlistRef.current.songs || [])[idx];
       if (!song) return;
-      const query = (customQueriesRef.current[idx] ?? songSearchQuery(song)).trim();
-      if (!query) return;
+      const query = (candidateStore.getSnapshot().queries[idx] ?? songSearchQuery(song)).trim();
+      if (!query || getDirectVideoUrl(query)) return;
       const songToken = getSongToken(song);
       autoSearchedTokensRef.current.add(songToken);
       const epoch = (searchEpochByTokenRef.current.get(songToken) || 0) + 1;
       searchEpochByTokenRef.current.set(songToken, epoch);
       setSourceGalleryOpen(true);
-      const platform = platformMapRef.current[idx] || 'all';
-      if (customQueriesRef.current[idx] !== query) {
-        customQueriesRef.current = { ...customQueriesRef.current, [idx]: query };
-        setCustomQueries((prev) => (prev[idx] === query ? prev : { ...prev, [idx]: query }));
-      }
-      loadingCandidatesMapRef.current = { ...loadingCandidatesMapRef.current, [idx]: true };
-      setLoadingCandidatesMap((prev) => (prev[idx] === true ? prev : { ...prev, [idx]: true }));
+      const platform = candidateStore.getSnapshot().platforms[idx] || 'all';
+      candidateStore.setEntry('queries', idx, query);
+      candidateStore.setEntry('loading', idx, true);
       try {
         const data = await searchCandidatesApi(query, platform, 12);
         const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
         if (currentIdx >= 0 && searchEpochByTokenRef.current.get(songToken) === epoch) {
-          const list = data.candidates || [];
-          candidatesMapRef.current = { ...candidatesMapRef.current, [currentIdx]: list };
-          setCandidatesMap((prev) => ({ ...prev, [currentIdx]: list }));
+          candidateStore.setEntry('candidates', currentIdx, data.candidates || []);
         }
       } catch {
         const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
@@ -1612,15 +1535,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       } finally {
         const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
         if (currentIdx >= 0 && searchEpochByTokenRef.current.get(songToken) === epoch) {
-          loadingCandidatesMapRef.current = {
-            ...loadingCandidatesMapRef.current,
-            [currentIdx]: false,
-          };
-          setLoadingCandidatesMap((prev) => ({ ...prev, [currentIdx]: false }));
+          candidateStore.setEntry('loading', currentIdx, false);
         }
       }
     },
-    [notifyError],
+    [candidateStore, notifyError],
   );
 
   const openCandidateGallery = useCallback(() => {
@@ -1628,27 +1547,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const idx = activeIdxRef.current;
     if (
       idx >= 0 &&
-      candidatesMapRef.current[idx] === undefined &&
-      !loadingCandidatesMapRef.current[idx]
+      candidateStore.getSnapshot().candidates[idx] === undefined &&
+      !candidateStore.getSnapshot().loading[idx]
     ) {
       searchCandidates(idx);
     }
-  }, [searchCandidates]);
+  }, [candidateStore, searchCandidates]);
 
   const setPlatform = useCallback((platform: CandidatePlatform) => {
     const idx = activeIdxRef.current;
     if (!playlistRef.current.songs[idx]) return;
-    platformMapRef.current = { ...platformMapRef.current, [idx]: platform };
-    setPlatformMap(prev => ({ ...prev, [idx]: platform }));
+    candidateStore.setEntry('platforms', idx, platform);
     setSourceGalleryOpen(true);
     void searchCandidates(idx);
-  }, [searchCandidates]);
-
-  const lockedCandidate = useMemo(() => {
-    const url = activeSong?.youtube_url;
-    if (!url) return null;
-    return activeCandidates.find((c) => c.url === url) || null;
-  }, [activeCandidates, activeSong?.youtube_url]);
+  }, [candidateStore, searchCandidates]);
 
   const showCandidateGallery = useMemo(() => {
     if (!activeSong || activeSourceMode !== 'video_url') return false;
@@ -1658,6 +1570,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const sourceCanPlayVideo = useMemo(() => {
     if (!activeSong || !activeMediaUrl) return false;
+    const downloadedUrl = activeSong.media_by_source?.video_url?.source_url;
+    if (activeSourceMode === 'video_url' && downloadedUrl && downloadedUrl !== activeSong.youtube_url) {
+      return false;
+    }
     if (
       activeSourceMode === 'video_url' &&
       undownloadedPickUrl &&
@@ -1671,12 +1587,23 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const setSourceMode = useCallback(
     async (mode: MediaSourceMode) => {
       if (mode !== 'video_url') setSourceGalleryOpen(false);
-      const next = updateSongAt(activeIdxRef.current, (song) => ({
-        ...song,
-        media_source: mode,
-      }));
+      setIsPlaying(false);
+      mediaSyncEpochRef.current += 1;
+      setMediaSyncPending(true);
+      const next = updateSongAt(activeIdxRef.current, (song) => {
+        const asset = song.media_by_source?.[mode];
+        return {
+          ...song,
+          media_source: mode,
+          file_path: asset?.file_path || '',
+          normalized_path: asset?.normalized_path || '',
+          has_file: Boolean(asset?.file_path),
+          has_normalized: Boolean(asset?.normalized_path),
+        };
+      });
+      setMediaVersion(Date.now());
       if (next) {
-        await savePlaylist({ silent: true, overridePlaylist: next });
+        await savePlaylist({ silent: true });
       }
     },
     [savePlaylist, updateSongAt],
@@ -1710,18 +1637,24 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [notify, notifyError, savePlaylist]);
 
   const adoptCandidate = useCallback(
-    async (cand: CandidateItem, autoDownload = false) => {
+    async (cand: Pick<CandidateItem, 'url'>, autoDownload = false) => {
       const idx = activeIdxRef.current;
       const prevSong = playlistRef.current.songs[idx];
       if (!prevSong) return;
       const changed = prevSong.youtube_url !== cand.url;
       if (changed) setUndownloadedPickUrl(cand.url);
       setSourceGalleryOpen(false);
-      const next = updateSongAt(idx, (song) => ({
-        ...song,
-        youtube_url: cand.url,
-        media_source: 'video_url',
-      }));
+      const next = updateSongAt(idx, (song) => {
+        const video = song.media_by_source?.video_url;
+        return {
+          ...song,
+          youtube_url: cand.url,
+          media_source: 'video_url',
+          media_by_source: changed && video && !video.source_url
+            ? { ...song.media_by_source, video_url: { ...video, source_url: song.youtube_url } }
+            : song.media_by_source,
+        };
+      });
       if (!next) return;
       const ok = await savePlaylist({ silent: true, overridePlaylist: next });
       if (!ok) return;
@@ -1766,6 +1699,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
               postUploadIdx,
               (song) => ({
                 ...song,
+                media_by_source: {
+                  ...song.media_by_source,
+                  local: { file_path: res.file_path, normalized_path: '' },
+                },
                 file_path: res.file_path,
                 normalized_path: '',
                 media_source: 'local',
@@ -1831,75 +1768,72 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
   }, [notify, notifyError, savePlaylist]);
 
-  const pollStatus = useCallback(async () => {
-    try {
-      const data = await fetchStatusApi();
-      setStatus(data);
-      const isBusy = Boolean(data.is_downloading || data.is_rendering);
-      if (wasBusyRef.current && !isBusy) {
-        setMediaVersion(Date.now());
-        setIsPlaying(false);
-        setUndownloadedPickUrl('');
-        try {
-          const serverPl = await fetchPlaylistApi();
-          if (!dirtyRef.current) {
-            const prevIdx = activeIdxRef.current;
-            const prevSongs = playlistRef.current.songs || [];
-            const nextSongs = serverPl.songs || [];
-            const prevSong = prevIdx >= 0 ? prevSongs[prevIdx] : null;
-            const indexMap = transferMatchedTokens(prevSongs, nextSongs);
-            remapCandidateCaches(indexMap);
-            committedMediaSyncEpochRef.current = mediaSyncEpochRef.current;
-            setMediaSyncPending(false);
-            pendingLyricsReloadRef.current = false;
-            playlistRef.current = serverPl;
-            setPlaylist(serverPl);
-            setDirty(false);
-            setSaveState('saved');
-            const len = nextSongs.length;
-            let nextIdx = -1;
-            if (len > 0) {
-              const mapped = indexMap.get(prevIdx);
-              if (mapped !== undefined && mapped >= 0 && mapped < len) {
-                nextIdx = mapped;
-              } else if (prevIdx >= 0) {
-                nextIdx = Math.min(prevIdx, len - 1);
-              } else {
-                nextIdx = 0;
-              }
-            }
-            const nextSong = nextIdx >= 0 ? nextSongs[nextIdx] : null;
-            const sameSongIdentity =
-              Boolean(prevSong && nextSong) &&
-              prevIdx === nextIdx &&
-              prevSong?.title === nextSong?.title &&
-              prevSong?.artist === nextSong?.artist &&
-              (prevSong?.netease_id || '') === (nextSong?.netease_id || '');
-            activeIdxRef.current = nextIdx;
-            setActiveIdx(nextIdx);
-            if (!sameSongIdentity) {
-              setActiveClipIdx(0);
-              setTrimCurrentSec(0);
-              setTrimTotalSec(0);
-              setSourceGalleryOpen(false);
-            }
-            if (nextIdx >= 0) {
-              loadLyrics(nextIdx);
+  const applyStatus = useCallback(async (data: StatusState) => {
+    setStatus(data);
+    const isBusy = Boolean(data.is_downloading || data.is_rendering);
+    const finished = wasBusyRef.current && !isBusy;
+    wasBusyRef.current = isBusy;
+    if (finished) {
+      setMediaVersion(Date.now());
+      setIsPlaying(false);
+      setUndownloadedPickUrl('');
+      try {
+        const serverPl = await fetchPlaylistApi();
+        if (!dirtyRef.current) {
+          const prevIdx = activeIdxRef.current;
+          const prevSongs = playlistRef.current.songs || [];
+          const nextSongs = serverPl.songs || [];
+          const prevSong = prevIdx >= 0 ? prevSongs[prevIdx] : null;
+          const indexMap = transferMatchedTokens(prevSongs, nextSongs);
+          remapCandidateCaches(indexMap);
+          committedMediaSyncEpochRef.current = mediaSyncEpochRef.current;
+          setMediaSyncPending(false);
+          pendingLyricsReloadRef.current = false;
+          playlistRef.current = serverPl;
+          setPlaylist(serverPl);
+          setDirty(false);
+          setSaveState('saved');
+          const len = nextSongs.length;
+          let nextIdx = -1;
+          if (len > 0) {
+            const mapped = indexMap.get(prevIdx);
+            if (mapped !== undefined && mapped >= 0 && mapped < len) {
+              nextIdx = mapped;
+            } else if (prevIdx >= 0) {
+              nextIdx = Math.min(prevIdx, len - 1);
             } else {
-              lyricsEpochRef.current += 1;
-              setLyricsLines([]);
-              setLoadingLyrics(false);
+              nextIdx = 0;
             }
-          } else {
-            const merged = mergeRuntimeFields(playlistRef.current, serverPl);
-            playlistRef.current = merged;
-            setPlaylist(merged);
           }
-        } catch {
+          const nextSong = nextIdx >= 0 ? nextSongs[nextIdx] : null;
+          const sameSongIdentity =
+            Boolean(prevSong && nextSong) &&
+            prevIdx === nextIdx &&
+            prevSong?.title === nextSong?.title &&
+            prevSong?.artist === nextSong?.artist &&
+            (prevSong?.netease_id || '') === (nextSong?.netease_id || '');
+          activeIdxRef.current = nextIdx;
+          setActiveIdx(nextIdx);
+          if (!sameSongIdentity) {
+            setActiveClipIdx(0);
+            setTrimCurrentSec(0);
+            setTrimTotalSec(0);
+            setSourceGalleryOpen(false);
+          }
+          if (nextIdx >= 0) {
+            loadLyrics(nextIdx);
+          } else {
+            lyricsEpochRef.current += 1;
+            setLyricsLines([]);
+            setLoadingLyrics(false);
+          }
+        } else {
+          const merged = mergeRuntimeFields(playlistRef.current, serverPl);
+          playlistRef.current = merged;
+          setPlaylist(merged);
         }
+      } catch {
       }
-      wasBusyRef.current = isBusy;
-    } catch {
     }
   }, [loadLyrics, remapCandidateCaches]);
 
@@ -1928,22 +1862,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       await renderRemotionApi(playlistRef.current.output_sequence_name || null);
       setShowLogs(true);
       notify('已启动 Remotion 1080p60 渲染');
-      pollStatus();
     } catch (err) {
       notifyError(err instanceof Error ? err.message : '已有任务在进行中');
     }
-  }, [dismissToast, notify, notifyError, pollStatus, savePlaylist]);
+  }, [dismissToast, notify, notifyError, savePlaylist]);
 
   const cancelRemotionRender = useCallback(async () => {
     dismissToast();
     try {
       const data = await cancelRemotionApi();
       notify(data.message || '已发送停止信号');
-      pollStatus();
     } catch (err) {
       notifyError(err instanceof Error ? err.message : '停止失败');
     }
-  }, [dismissToast, notify, notifyError, pollStatus]);
+  }, [dismissToast, notify, notifyError]);
 
   const clearLogs = useCallback(async () => {
     try {
@@ -2127,7 +2059,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
       if (currentIdx < 0) return;
       try {
-        const data = await downloadNeteaseAudioSingleApi(currentIdx, mode, quality, true);
+        const data = await downloadNeteaseAudioSingleApi(currentIdx, mode, quality, mode === 'video');
         notify(data.message || '已加入队列');
       } catch (err) {
         notifyError(err instanceof Error ? err.message : '启动失败');
@@ -2167,28 +2099,28 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const songToken = getSongToken(activeSong);
       if (
         !autoSearchedTokensRef.current.has(songToken) &&
-        candidatesMapRef.current[activeIdx] === undefined &&
-        !loadingCandidatesMapRef.current[activeIdx]
+        candidateStore.getSnapshot().candidates[activeIdx] === undefined &&
+        !candidateStore.getSnapshot().loading[activeIdx]
       ) {
         searchCandidates(activeIdx);
       }
     }
-  }, [activeIdx, activeSong, activeSourceMode, activeTab, activeView, searchCandidates]);
+  }, [activeIdx, activeSong, activeSourceMode, activeTab, activeView, candidateStore, searchCandidates]);
 
   useEffect(() => {
     fetchPlaylist(false).catch(() => {});
     fetchBiliStatus();
     fetchNeteaseAudioCfg();
-    pollStatus();
-    const timer = window.setInterval(pollStatus, 2000);
+    const events = isPublicDemo ? null : new EventSource('/api/events');
+    if (events) events.onmessage = (event) => { void applyStatus(JSON.parse(event.data)); };
     return () => {
-      window.clearInterval(timer);
+      events?.close();
       biliModalOpenRef.current = false;
       neteaseAudioEpochRef.current += 1;
       stopBiliPoll();
       clearToastTimer();
     };
-  }, [clearToastTimer, fetchBiliStatus, fetchNeteaseAudioCfg, fetchPlaylist, pollStatus, stopBiliPoll]);
+  }, [applyStatus, clearToastTimer, fetchBiliStatus, fetchNeteaseAudioCfg, fetchPlaylist, stopBiliPoll]);
 
   useEffect(() => {
     const showKeyPress = (id: string) => {
@@ -2338,14 +2270,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     readyCount,
     missingCount,
     introPageCount,
-    trimCurrentSec,
+    playback,
     trimTotalSec,
     isPlaying,
     trimLoopPlaying,
     setTrimLoopPlaying,
     lyricsLines,
     loadingLyrics,
-    activeLyricIdx,
     showLogs,
     setShowLogs,
     showTools,
@@ -2387,7 +2318,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     alignLyricToCurrent,
     refetchLyrics,
     updateActiveSongField,
-    bindNeteaseSong,
+    bindMusicSong,
     setClipVisualEffect,
     toggleVisualModifier,
     saveMeta,
@@ -2395,17 +2326,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setIntroBgMode,
     updateGlobalTransition,
     saveIntroConfig,
-    activePlatform,
-    activeCandidates,
-    customQuery,
+    candidateStore,
     setCustomQuery,
-    loadingCandidates,
     sourceGalleryOpen,
     setSourceGalleryOpen,
     openCandidateGallery,
     setPlatform,
     searchCandidates,
-    lockedCandidate,
     showCandidateGallery,
     sourceCanPlayVideo,
     setSourceMode,
@@ -2456,4 +2383,25 @@ export function useStudioStore(): StudioStoreContextValue {
     throw new Error('useStudioStore must be used inside StudioProvider');
   }
   return ctx;
+}
+
+export function usePlaybackTime(): number {
+  const { playback } = useStudioStore();
+  return useSyncExternalStore(playback.subscribe, playback.getSnapshot);
+}
+
+export function useActiveCandidates() {
+  const { activeIdx, activeSong, candidateStore } = useStudioStore();
+  const { candidates, platforms, queries, loading } = useSyncExternalStore(
+    candidateStore.subscribe,
+    candidateStore.getSnapshot,
+  );
+  const activeCandidates = candidates[activeIdx] || [];
+  return {
+    activeCandidates,
+    activePlatform: platforms[activeIdx] || 'all',
+    customQuery: queries[activeIdx] ?? (activeSong ? songSearchQuery(activeSong) : ''),
+    loadingCandidates: Boolean(loading[activeIdx]),
+    lockedCandidate: activeCandidates.find((candidate) => candidate.url === activeSong?.youtube_url) ?? null,
+  };
 }

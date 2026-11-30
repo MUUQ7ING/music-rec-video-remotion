@@ -8,12 +8,19 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib import request as urllib_request
 
 import pytest
 import uvicorn
 
 import server
+from backend import bilibili as bilibili_mod
+from backend import lyrics as lyrics_mod
+from backend import netease as netease_mod
+from backend import netease_audio as netease_audio_mod
+from backend import playlist_service
 from backend.schema import PlaylistConfig, save_playlist
+from backend.tasks import tasks
 
 
 FIXTURE_MEDIA_DIR = Path(__file__).resolve().parent / "fixtures" / "media"
@@ -93,33 +100,28 @@ def _free_port():
 
 @pytest.fixture(autouse=True)
 def _isolate_extra_server_state(seeded_playlist, monkeypatch):
-    import backend.netease_audio as na_mod
-
+    monkeypatch.setattr(netease_mod, "fetch_song_cover_url", lambda _song_id: None)
     cfg_path = seeded_playlist / "music_source_config.json"
+    real_status = netease_audio_mod.get_music_source_status
+    real_save = netease_audio_mod.save_music_source_config
     monkeypatch.setattr(
-        server,
+        netease_audio_mod,
         "get_music_source_status",
-        lambda: na_mod.get_music_source_status(config_path=cfg_path),
+        lambda: real_status(config_path=cfg_path),
     )
     monkeypatch.setattr(
-        server,
+        netease_audio_mod,
         "save_music_source_config",
-        lambda **kw: na_mod.save_music_source_config(**kw, config_path=cfg_path),
+        lambda **kw: real_save(**kw, config_path=cfg_path),
     )
-    server._remotion_studio_proc = None
-    server._remotion_render_proc = None
-    server._remotion_render_cancelled = False
+    tasks.studio_proc = None
+    tasks.render_proc = None
+    tasks.render_cancelled = False
     yield
-    server._remotion_studio_proc = None
-    server._remotion_render_proc = None
-    server._remotion_render_cancelled = False
-    with server.task_lock:
-        server.tasks_state["is_downloading"] = False
-        server.tasks_state["is_rendering"] = False
-        server.tasks_state["queue_count"] = 0
-        server.tasks_state["current_song"] = ""
-        server.tasks_state["logs"] = []
-        server.tasks_state["progress_percent"] = 0
+    tasks.studio_proc = None
+    tasks.render_proc = None
+    tasks.render_cancelled = False
+    tasks.reset()
 
 
 @pytest.fixture
@@ -205,6 +207,8 @@ def browser_page(live_server_url):
                 (req.resource_type == "media" and "/api/media/" in req.url)
                 or (req.resource_type in ("media", "fetch") and "/api/composition-media/" in req.url)
                 or (req.resource_type == "fetch" and "/api/waveform/" in req.url)
+                or (req.resource_type == "fetch" and "/api/netease/cover/" in req.url)
+                or (req.resource_type == "eventsource" and req.url == f"{live_server_url}/api/events")
             ):
                 return
             if not runtime.is_failure_allowed(req.url):
@@ -458,42 +462,91 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
         route.fulfill(json={"candidates": []})
 
     page.route("**/api/candidates?*", video_search)
+    first_cover = "https://p1.music.126.net/first.png"
+    next_cover = "https://p1.music.126.net/next.png"
+    for cover in (first_cover, next_cover):
+        page.route(cover, lambda route: route.fulfill(path=str(FIXTURE_MEDIA_DIR / "cover.png"), content_type="image/png"))
+    page.route("**/api/netease/cover/12345", lambda route: route.fulfill(json={"cover_url": first_cover}))
     page.route("**/api/netease/search?*", lambda route: route.fulfill(json={"songs": [
-        {"id": "98765", "title": "搜索结果", "artist": "其他歌手", "album": "翻唱"},
+        {"id": "98765", "title": "搜索结果", "artist": "其他歌手", "album": "翻唱", "cover_url": next_cover},
         {"id": "12345", "title": "搜索结果", "artist": "正确歌手", "album": "正式专辑"},
     ]}))
+    page.route("**/api/netease/cover/1002", lambda route: route.fulfill(json={"cover_url": first_cover}))
     _goto_studio(page, url)
-    page.get_by_test_id("add-track-btn").click()
-    expect(page.get_by_test_id("track-netease-status")).to_have_text("未绑定")
+    page.get_by_test_id("rack-song-1").click()
     page.get_by_test_id("tab-source").click()
+    assert page.get_by_test_id("source-track-panel").get_by_role("button", name="删除此曲").is_visible()
+    legacy_cover = page.get_by_test_id("source-track-details").get_by_role("img", name="Song B 封面")
+    expect(legacy_cover).to_have_attribute("src", first_cover)
+    page.wait_for_function("() => document.querySelector('img[alt=\"Song B 封面\"]')?.naturalWidth > 0")
+    video_queries.clear()
+    page.get_by_test_id("add-track-btn").click()
+    expect(page.get_by_test_id("track-netease-status")).to_have_count(0)
+    page.get_by_test_id("tab-source").click()
+    assert page.get_by_test_id("source-track-panel").evaluate("(panel) => panel === panel.parentElement.firstElementChild")
+    assert page.get_by_test_id("source-routing").evaluate("""panel => {
+      const fromSearch = panel.previousElementSibling.querySelector('.panel-legend').getBoundingClientRect();
+      const routing = panel.querySelector('.panel-legend').getBoundingClientRect();
+      return Math.abs(routing.left - fromSearch.left) < 1 &&
+        getComputedStyle(panel).borderTopWidth === '1px' &&
+        getComputedStyle(panel.nextElementSibling).borderTopWidth === '1px';
+    }""")
     video_query = page.get_by_test_id("cand-search-input")
     expect(video_query).to_have_value("")
     expect(page.get_by_test_id("cand-search-btn")).to_be_disabled()
     expect(page.get_by_test_id("cand-bay")).to_contain_text("输入关键词检索视频")
 
-    search = page.get_by_role("searchbox", name="网易云搜索关键词")
+    search = page.get_by_role("searchbox", name="音乐搜索关键词")
     expect(search).to_have_value("")
     search.fill("搜索结果 正确歌手")
     search.press("Enter")
-    expect(page.get_by_role("list", name="网易云搜索结果")).to_contain_text("正式专辑")
+    expect(page.get_by_role("list", name="音乐搜索结果")).to_contain_text("正式专辑")
     page.get_by_role("button", name="绑定 搜索结果 · 12345").click()
-    expect(page.locator(".netease-search-bay").get_by_role("status")).to_have_text("ID 12345")
+    expect(page.get_by_test_id("music-search")).to_have_count(0)
     expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    details = page.get_by_test_id("source-track-details")
+    expect(details.get_by_test_id("meta-artist-input")).to_have_value("正确歌手")
+    expect(details.get_by_role("img", name="搜索结果 封面")).to_have_attribute("src", first_cover)
     assert video_queries == []
 
     page.get_by_test_id("tab-stage").click()
-    expect(page.get_by_test_id("track-netease-status")).to_have_text("已绑定 · 12345")
+    expect(page.get_by_test_id("track-netease-status")).to_have_count(0)
     expect(page.get_by_test_id("meta-title-input")).to_have_value("搜索结果")
     expect(page.get_by_test_id("meta-artist-input")).to_have_value("正确歌手")
     expect(page.get_by_test_id("meta-album-input")).to_have_value("正式专辑")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     assert [song["netease_id"] for song in saved["songs"]] == ["1001", "1002", "12345"]
+    assert saved["songs"][-1]["cover_url"] == first_cover
 
     page.get_by_test_id("tab-source").click()
     video_query.fill("手动视频查询")
     with page.expect_response(lambda response: "/api/candidates?" in response.url):
         page.get_by_test_id("cand-search-btn").click()
     assert len(video_queries) == 1
+
+    page.route("**/api/music/resolve?*", lambda route: route.fulfill(json={
+        "provider": "qq_music",
+        "song": {"id": "QqSong01", "title": "QQ 曲目", "artist": "其他歌手", "album": "翻唱", "cover_url": next_cover},
+    }))
+    page.get_by_test_id("add-track-btn").click()
+    page.get_by_test_id("tab-source").click()
+    search.fill("https://y.qq.com/n/ryqq/songDetail/QqSong01")
+    assert page.get_by_role("button", name="解析链接").is_visible()
+    search.press("Enter")
+    page.get_by_role("button", name="绑定 QQ 曲目 · QqSong01").click()
+    expect(page.get_by_test_id("music-search")).to_have_count(0)
+    expect(details.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
+    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    saved = json.loads((seeded_playlist / "playlist.json").read_text())
+    assert saved["songs"][-1]["qq_music_id"] == "QqSong01"
+    assert saved["songs"][-1]["netease_id"] == ""
+
+    _reload_and_hydrate(page)
+    page.get_by_test_id("rack-song-3").click()
+    page.get_by_test_id("tab-stage").click()
+    expect(page.get_by_test_id("meta-artist-input")).to_have_value("其他歌手")
+    expect(page.get_by_test_id("meta-album-input")).to_have_value("翻唱")
+    expect(page.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
     runtime.assert_clean()
 
 
@@ -574,6 +627,7 @@ def test_sequence_fullscreen_toggle_matches_transport_key_size(browser_page):
     from playwright.sync_api import expect
 
     page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1470, "height": 923})
     page.goto(url)
     page.get_by_role("tab", name="Sequence Edit").click()
     page.locator(".sequence-monitor").wait_for(state="visible", timeout=5000)
@@ -587,9 +641,98 @@ def test_sequence_fullscreen_toggle_matches_transport_key_size(browser_page):
     page.wait_for_function("() => document.fullscreenElement?.classList.contains('sequence-monitor')", timeout=3000)
     expect(page.get_by_test_id("monitor-screen")).to_be_visible()
     expect(page.get_by_role("button", name="Exit video fullscreen")).to_be_visible()
+    frame = page.locator(".sequence-monitor .screen-frame").bounding_box()
+    meter = page.get_by_test_id("meter-strip").bounding_box()
+    assert frame["y"] + frame["height"] == pytest.approx(meter["y"] + meter["height"], abs=1)
     page.get_by_test_id("fullscreen-btn").click()
     page.wait_for_function("() => !document.fullscreenElement", timeout=3000)
     expect(page.get_by_role("button", name="Fullscreen video")).to_be_visible()
+    runtime.assert_clean()
+
+
+def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    tooltip = page.get_by_role("tooltip")
+
+    track_tab = page.get_by_role("tab", name="Track Edit")
+    track_tab.hover()
+    expect(tooltip).to_have_text("Track Edit")
+    expect(tooltip).to_be_visible()
+    rail = track_tab.locator("..").bounding_box()
+    assert tooltip.bounding_box()["y"] >= rail["y"] + rail["height"]
+    assert tooltip.evaluate("element => element.matches(':popover-open')")
+    page.keyboard.press("Escape")
+    expect(tooltip).to_be_hidden()
+
+    page.get_by_test_id("tab-stage").click()
+    strong = page.get_by_test_id("fx-shadow-strong")
+    strong.hover()
+    assert strong.get_attribute("title") is None
+    expect(tooltip).to_be_hidden()
+
+    page.get_by_test_id("tab-trim").click()
+    fullscreen = page.get_by_test_id("fullscreen-btn")
+    fullscreen.click()
+    page.wait_for_function("() => document.fullscreenElement")
+    page.mouse.move(0, 0)
+    fullscreen.hover()
+    expect(tooltip).to_have_text("Exit video fullscreen")
+    expect(tooltip).to_be_visible()
+    assert tooltip.evaluate("element => element.matches(':popover-open')")
+    fullscreen.click()
+    expect(tooltip).to_be_hidden()
+    runtime.assert_clean()
+
+
+def test_tactile_buttons_recess_when_pressed(browser_page):
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    key = page.get_by_test_id("batch-menu-btn")
+    track_tab = page.get_by_role("tab", name="Track Edit")
+    sequence_tab = page.get_by_role("tab", name="Sequence Edit")
+    page.add_style_tag(content=".shell * { transition: none !important; }")
+
+    def is_recessed(locator):
+        return locator.evaluate("""element => {
+            const shadow = getComputedStyle(element).boxShadow;
+            return shadow.includes('inset') &&
+                shadow.split(/,(?![^()]*\\))/).every(layer => layer.includes('inset'));
+        }""")
+
+    for theme in ("light", "dark"):
+        if theme == "dark":
+            page.get_by_test_id("theme-toggle").click()
+        assert not is_recessed(key)
+        key.hover()
+        raised_y = key.bounding_box()["y"]
+        page.mouse.down()
+        assert is_recessed(key)
+        assert key.bounding_box()["y"] > raised_y
+        page.mouse.move(0, 0)
+        page.mouse.up()
+        assert not is_recessed(key)
+
+        sequence_tab.click()
+        assert sequence_tab.get_attribute("aria-selected") == "true"
+        assert not is_recessed(sequence_tab)
+        assert sequence_tab.evaluate("""tab => {
+            const light = getComputedStyle(tab.lastElementChild);
+            const style = getComputedStyle(tab);
+            const palette = document.createElement('span');
+            palette.style.color = 'var(--ink)';
+            palette.style.backgroundColor = 'var(--selection-signal)';
+            tab.append(palette);
+            const expected = getComputedStyle(palette);
+            const matches = style.backgroundColor === expected.color &&
+                light.backgroundColor === expected.backgroundColor;
+            palette.remove();
+            return matches && light.position === 'absolute' && light.top === '3px' && light.right === '3px';
+        }""")
+        track_tab.click()
+
     runtime.assert_clean()
 
 
@@ -602,6 +745,7 @@ def test_theme_persistence_and_shell_navigation(browser_page):
     assert "MRV–02" in page.get_by_test_id("brand-plate").inner_text()
     assert page.locator(".topbar").get_by_test_id("spec-pill").count() == 0
     grip = page.get_by_role("button", name="Resize workstation")
+    assert grip.evaluate("element => getComputedStyle(element).backgroundImage") == "none"
     grip_box = grip.bounding_box()
     x, y = grip_box["x"] + grip_box["width"] / 2, grip_box["y"] + grip_box["height"] / 2
     page.mouse.move(x, y)
@@ -834,20 +978,36 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     _goto_studio(page, url)
     page.get_by_test_id("add-clip-btn").click()
     page.get_by_test_id("tab-stage").click()
+    start = page.get_by_test_id("meta-start-input")
+    end = page.get_by_test_id("meta-end-input")
+    assert start.evaluate("""input => {
+      const fields = [...input.closest('.field-grid-3').querySelectorAll('label')];
+      return fields.length === 3 && fields.every(field =>
+        Math.abs(field.getBoundingClientRect().top - fields[0].getBoundingClientRect().top) < 1
+      );
+    }""")
+    start.fill("0:02.2")
+    end.fill("0:03.3")
     effect = page.get_by_test_id("fx-visual-select")
     effect.select_option("cyber_hud")
     expected = effect.input_value()
     page.get_by_test_id("fx-mod-beat_pulse").click()
     page.get_by_test_id("clip-pill-0").click()
+    assert start.input_value() == "0:01.0"
+    assert end.input_value() == "0:05.0"
     assert effect.input_value() == "inherit"
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "false"
     page.get_by_test_id("clip-pill-1").click()
+    assert start.input_value() == "0:02.2"
+    assert end.input_value() == "0:03.3"
     assert effect.input_value() == expected
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "true"
     page.get_by_test_id("meta-save-btn").click()
     _expect_contains(page.get_by_test_id("save-chip"), "SAVED")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     first, second = saved["songs"][0]["clips"]
+    assert (first["start"], first["end"]) == ("0:01.0", "0:05.0")
+    assert (second["start"], second["end"]) == ("0:02.2", "0:03.3")
     assert not first.get("visual_effect")
     assert second["visual_effect"] == expected
     assert second["visual_modifiers"] == ["beat_pulse"]
@@ -1197,7 +1357,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     assert page.get_by_test_id("reason-textarea").is_visible()
     assert page.get_by_test_id("io-in-box").locator(".io-readout").inner_text() == before_in
     assert page.get_by_test_id("io-out-box").locator(".io-readout").inner_text() == before_out
-    page.get_by_test_id("brand-plate").click()
+    page.get_by_test_id("reason-textarea").blur()
 
     page.evaluate(
         """(t) => {
@@ -1261,6 +1421,117 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     runtime.assert_clean()
 
 
+def test_source_audio_and_lyrics_action_hides_after_sync(browser_page, seeded_playlist, monkeypatch):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    playlist_path = seeded_playlist / "playlist.json"
+    playlist = json.loads(playlist_path.read_text(encoding="utf-8"))
+    playlist["songs"][0]["lyrics_path"] = ""
+    playlist_path.write_text(json.dumps(playlist), encoding="utf-8")
+
+    def sync_lyrics(song, base_dir, **_kwargs):
+        song.lyrics_path = "lyrics/song_a.json"
+        return base_dir / song.lyrics_path
+
+    monkeypatch.setattr(lyrics_mod, "fetch_and_save_lyrics", sync_lyrics)
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-source").click()
+    media = page.get_by_test_id("source-media-status")
+    expect(media.get_by_text("NOT DOWNLOADED")).to_have_count(1)
+    assert media.get_by_role("button", name="同步歌词", exact=True).count() == 0
+    action = media.get_by_role("button", name="下载音频和歌词", exact=True)
+    with page.expect_response(lambda response: "/api/netease_audio/download_single" in response.url and response.ok):
+        action.click()
+    expect(action).to_have_count(0)
+    expect(media.get_by_text("READY", exact=True)).to_have_count(1)
+    runtime.assert_clean()
+
+
+def test_source_can_synthesize_cover_video_without_a_preview(browser_page, seeded_playlist, monkeypatch):
+    from playwright.sync_api import expect
+    from backend import preprocess
+
+    page, url, runtime = browser_page
+    synthesized = "raw/song_a_cover.mp4"
+
+    def synthesize(*, song, base_dir, mode, **_kwargs):
+        assert mode == "video"
+        shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", base_dir / synthesized)
+        song.file_path = synthesized
+        return {"quality": "flac"}
+
+    monkeypatch.setattr(netease_audio_mod, "download_netease_for_song", synthesize)
+    monkeypatch.setattr(preprocess, "preprocess_song", lambda *_args, **_kwargs: (False, False))
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-source").click()
+    page.get_by_test_id("source-mode-netease_cover").click()
+    expect(page.get_by_test_id("cand-bay")).to_have_count(0)
+    action = page.get_by_role("button", name="合成 1080P 封面视频", exact=True)
+    expect(action).to_have_count(1)
+    with page.expect_response(lambda r: "/api/netease_audio/download_single" in r.url and r.ok):
+        action.click()
+    expect(page.get_by_test_id("source-media-status")).to_contain_text(synthesized)
+    expect(page.get_by_text("Source Actions", exact=True)).to_have_count(0)
+    expect(page.get_by_test_id("cand-bay")).to_have_count(0)
+    assert (seeded_playlist / synthesized).is_file()
+    page.get_by_test_id("source-mode-video_url").click()
+    expect(page.get_by_test_id("source-media-status")).to_contain_text("raw/song_a.mp4")
+    expect(page.get_by_test_id("cand-bay").locator("video")).to_be_visible()
+    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+
+    page.get_by_test_id("source-mode-local").click()
+    page.get_by_test_id("local-upload-input").set_input_files(str(FIXTURE_MEDIA_DIR / "color-video.mp4"))
+    expect(page.get_by_test_id("source-media-status")).to_contain_text("_local.mp4")
+    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+
+    page.get_by_test_id("source-mode-netease_cover").click()
+    expect(page.get_by_test_id("source-media-status")).to_contain_text(synthesized)
+    expect(action).to_have_count(0)
+    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    page.get_by_test_id("tab-trim").click()
+    expect(page.get_by_test_id("monitor-screen").locator("video")).to_have_attribute(
+        "src", re.compile(r"/api/media/0\?")
+    )
+    runtime.assert_clean()
+
+
+def test_source_can_download_a_direct_url_from_candidate_panel(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    queued = []
+    page.route(
+        "**/api/download_single",
+        lambda route: (queued.append(route.request.post_data_json), route.fulfill(json={"status": "queued"})),
+    )
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-source").click()
+    candidates = page.get_by_test_id("cand-bay")
+    assert page.get_by_text("Source Actions", exact=True).count() == 0
+    direct_url = candidates.get_by_role("textbox", name="视频检索关键词或链接")
+    submit = candidates.get_by_test_id("cand-search-btn")
+    expect(submit).to_have_accessible_name("检索")
+    expect(submit).to_have_text("")
+    expect(submit.locator("svg")).to_have_count(1)
+    search_size = submit.bounding_box()
+    new_url = "https://youtu.be/NewVideo001"
+    direct_url.fill(new_url)
+    expect(submit).to_have_accessible_name("下载链接视频")
+    expect(submit).to_have_text("")
+    expect(submit.locator("svg")).to_have_count(1)
+    download_size = submit.bounding_box()
+    assert download_size["width"] == pytest.approx(search_size["width"])
+    assert download_size["height"] == pytest.approx(search_size["height"])
+    assert download_size["height"] == pytest.approx(candidates.get_by_test_id("cand-switch-btn").bounding_box()["height"])
+    with page.expect_response(lambda response: "/api/download_single" in response.url and response.ok):
+        direct_url.press("Enter")
+    assert queued[0]["index"] == 0
+    playlist = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
+    assert playlist["songs"][0]["youtube_url"] == new_url
+    runtime.assert_clean()
+
+
 def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist):
     page, url, runtime = browser_page
     candidates_payload = {
@@ -1308,6 +1579,12 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("tab-source").click()
     page.get_by_test_id("cand-bay").wait_for(state="visible", timeout=5000)
     page.get_by_test_id("source-bay").wait_for(state="visible", timeout=5000)
+    assert page.get_by_text("Source Actions", exact=True).count() == 0
+    media_status = page.get_by_test_id("source-media-status")
+    for item in ("AUDIO", "LYRICS", "RAW MV", "NORM"):
+        assert media_status.get_by_text(item, exact=True).is_visible()
+    assert page.get_by_text("LOCAL STATUS", exact=True).count() == 0
+    assert page.get_by_role("button", name="音源配置", exact=True).count() == 0
     cand_box = page.get_by_test_id("cand-bay").bounding_box()
     src_box = page.get_by_test_id("source-bay").bounding_box()
     assert cand_box is not None and src_box is not None and src_box["y"] > cand_box["y"]
@@ -1320,29 +1597,27 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("cand-card-0").click()
 
     page.get_by_test_id("locked-source-stage").wait_for(state="visible", timeout=5000)
-    download_video = page.get_by_role("button", name="↓ 下载视频", exact=True)
+    download_video = page.get_by_role("button", name="下载视频", exact=True)
     assert download_video.count() == 1
-    assert page.get_by_test_id("locked-source-stage").get_by_role("button", name="↓ 下载视频", exact=True).is_visible()
+    assert page.get_by_test_id("locked-source-stage").get_by_role("button", name="下载视频", exact=True).is_visible()
     ext_link = page.get_by_test_id("cand-bay").locator("a[target='_blank']").first
     assert ext_link.get_attribute("href") == "https://www.bilibili.com/video/BV1abc"
     _assert_no_layout_overflow(
         page,
-        required_testids=("source-mode-video_url", "source-mode-netease_cover", "source-mode-local", "cand-switch-btn"),
+        required_testids=("source-mode-video_url", "source-mode-local", "cand-switch-btn"),
     )
     _maybe_shot(page, "day_source_focus")
 
     page.get_by_test_id("cand-switch-btn").click()
     page.get_by_test_id("cand-card-0").wait_for(state="visible", timeout=3000)
 
-    page.get_by_test_id("source-mode-netease_cover").click()
-    page.get_by_test_id("netease-synth-card").wait_for(state="visible", timeout=5000)
-    _assert_no_layout_overflow(page, required_testids=("netease-synth-card", "source-mode-netease_cover"))
-    _maybe_shot(page, "day_source_netease")
-
     with page.expect_response(
         lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200
     ):
         page.get_by_test_id("source-mode-local").click()
+    assert page.get_by_text("Source Actions", exact=True).count() == 0
+    assert page.get_by_test_id("music-search").count() == 0
+    assert page.get_by_test_id("local-upload-input").count() == 1
     with page.expect_response(
         lambda r: "/api/upload_media/0" in r.url and r.status == 200
     ):
@@ -1356,6 +1631,8 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     uploaded = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
     assert uploaded["songs"][0]["media_source"] == "local"
     assert "_local.mp4" in uploaded["songs"][0]["file_path"]
+    with page.expect_file_chooser():
+        page.get_by_role("button", name="更换视频").click()
 
     page.get_by_test_id("tab-stage").click()
     page.get_by_test_id("meta-title-input").wait_for(state="visible", timeout=5000)
@@ -1444,6 +1721,12 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     menu.wait_for(state="visible", timeout=3000)
     menu.get_by_role("button", name=re.compile(r"导入网易云|网易云歌单")).click()
     _assert_modal_unobstructed(page, "modal-netease-import", ("modal-close-btn",))
+    import_dialog = page.get_by_test_id("modal-netease-import")
+    for name in ("每个歌单建成独立项目", "追加到现有列表"):
+        switch = import_dialog.get_by_role("switch", name=name)
+        switch.hover()
+        assert switch.get_attribute("title") is None
+        assert import_dialog.evaluate("(dialog) => dialog.scrollWidth <= dialog.clientWidth")
     modal_input = page.get_by_test_id("modal-netease-import").locator("input").first
     modal_input.wait_for(state="visible", timeout=3000)
     modal_input.click()
@@ -1473,7 +1756,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.keyboard.press("Escape")
     menu.wait_for(state="hidden", timeout=3000)
 
-    server.log_task("E2E console test log")
+    tasks.log("E2E console test log")
     page.locator(".topbar").get_by_test_id("console-toggle-btn").click()
     page.get_by_test_id("console-drawer").wait_for(state="visible", timeout=3000)
     page.wait_for_function(
@@ -1491,7 +1774,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         timeout=3000,
     )
     assert page.get_by_test_id("console-clear-btn").count() == 0
-    assert server.tasks_state["logs"] == []
+    assert tasks.snapshot()["logs"] == []
     page.keyboard.press("Escape")
     page.get_by_test_id("console-drawer").wait_for(state="hidden")
 
@@ -1637,35 +1920,12 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
     assert page.get_by_test_id("reason-textarea").input_value() == "Pending Export Gate Copy"
     _expect_exact(page.get_by_test_id("io-out-box").locator(".io-readout"), "0:04.9")
 
-    status_step = {"n": 0}
-
-    def _poll_transition(route):
-        status_step["n"] += 1
-        busy = status_step["n"] == 1
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(
-                {
-                    "is_downloading": busy,
-                    "is_rendering": False,
-                    "queue_count": 0,
-                    "current_song": "Song A" if busy else "",
-                    "logs": ["[12:00:00] background step"],
-                    "progress_percent": 50 if busy else 100,
-                }
-            ),
-        )
-
-    page.route("**/api/status", _poll_transition)
-    deadline = time.time() + 6.0
-    while status_step["n"] < 2 and time.time() < deadline:
-        page.wait_for_timeout(150)
-    assert status_step["n"] >= 2, status_step
+    _push_task_status(is_downloading=True, current_song="Song A", progress_percent=50)
+    tasks.log("background step")
+    _push_task_status(is_downloading=False, current_song="", progress_percent=100)
     page.wait_for_timeout(200)
     assert page.get_by_test_id("reason-textarea").input_value() == "Pending Export Gate Copy"
     _expect_exact(page.get_by_test_id("io-out-box").locator(".io-readout"), "0:04.9")
-    page.unroute("**/api/status")
     page.unroute("**/api/remotion/render")
 
     page.route(
@@ -1739,6 +1999,37 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
     assert persisted["songs"][0]["start"] == "0:01.1"
     assert persisted["songs"][0]["end"] == "0:04.9"
     runtime.assert_clean()
+
+
+def _push_task_status(**state):
+    with tasks.lock:
+        tasks.state.update(state)
+        tasks.publish()
+
+
+def test_status_stream_delivers_updates_and_refreshes_snapshot_on_reconnect(live_server_url):
+    def read_status(lines):
+        for line in lines:
+            if line.startswith(b"data: "):
+                return json.loads(line.removeprefix(b"data: "))
+        pytest.fail("Status stream ended before sending a snapshot")
+
+    with urllib_request.urlopen(f"{live_server_url}/api/events", timeout=2) as response:
+        assert response.headers["Content-Type"].startswith("text/event-stream")
+        lines = response
+        assert not read_status(lines)["is_downloading"]
+        _push_task_status(is_downloading=True, queue_count=1)
+        assert read_status(lines)["queue_count"] == 1
+        tasks.log("stream update")
+        assert read_status(lines)["logs"][-1].endswith("stream update")
+
+    tasks.clear_logs()
+    _push_task_status(is_downloading=False, queue_count=0, progress_percent=100)
+    with urllib_request.urlopen(f"{live_server_url}/api/events", timeout=2) as response:
+        status = read_status(response)
+        assert not status["is_downloading"]
+        assert status["progress_percent"] == 100
+        assert status["logs"] == []
 
 
 def test_studio_export_cancel_controlled_api_flows(browser_page):
@@ -1843,83 +2134,37 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
 
     def _mock_render_start(route):
         render_payloads.append(route.request.post_data_json)
+        _push_task_status(is_rendering=True, current_song="Song A", progress_percent=35)
+        tasks.log("Rendered 35%")
         route.fulfill(
             status=200,
             content_type="application/json",
             body=json.dumps({"status": "started", "message": "已在后台启动 Remotion 全片渲染"}),
         )
 
-    poll_state = {"step": 0}
-
-    def _mock_render_status(route):
-        poll_state["step"] += 1
-        step = poll_state["step"]
-        if step <= 2:
-            body = {
-                "is_downloading": False,
-                "is_rendering": True,
-                "queue_count": 0,
-                "current_song": "Song A",
-                "logs": ["[12:00:01] Rendered 35%"],
-                "progress_percent": 35,
-            }
-        elif step <= 4:
-            body = {
-                "is_downloading": False,
-                "is_rendering": True,
-                "queue_count": 0,
-                "current_song": "Song A",
-                "logs": ["[12:00:01] Rendered 35%", "[12:00:02] Rendered 75%"],
-                "progress_percent": 75,
-            }
-        else:
-            body = {
-                "is_downloading": False,
-                "is_rendering": False,
-                "queue_count": 0,
-                "current_song": "",
-                "logs": [
-                    "[12:00:01] Rendered 35%",
-                    "[12:00:02] Rendered 75%",
-                    "[12:00:03] Export complete",
-                ],
-                "progress_percent": 100,
-            }
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-
     page.route("**/api/remotion/render", _mock_render_start)
-    page.route("**/api/status", _mock_render_status)
     page.get_by_test_id("export-btn").click()
     page.get_by_test_id("cancel-render-btn").wait_for(state="visible", timeout=5000)
+    tasks.set_progress(progress_percent=75)
+    tasks.log("Rendered 75%")
     page.wait_for_function(
         "() => (document.querySelector('[data-testid=\"console-drawer\"]')?.innerText || document.querySelector('[data-testid=\"console-latest-msg\"]')?.innerText || '').includes('Rendered 75%')",
         timeout=8000,
     )
+    _push_task_status(is_rendering=False, current_song="", progress_percent=100)
     page.wait_for_function(
         "() => Boolean(document.querySelector('[data-testid=\"export-btn\"]'))",
         timeout=8000,
     )
     assert len(render_payloads) == 1
     assert isinstance(render_payloads[0], dict)
-    page.unroute("**/api/status")
     page.unroute("**/api/remotion/render")
 
-    cancel_state = {"active": True, "calls": 0}
-
-    def _mock_cancel_status(route):
-        body = {
-            "is_downloading": False,
-            "is_rendering": cancel_state["active"],
-            "queue_count": 0,
-            "current_song": "Song A" if cancel_state["active"] else "",
-            "logs": ["[12:01:00] Rendering frame 40"] if cancel_state["active"] else ["[12:01:02] Cancelled"],
-            "progress_percent": 40 if cancel_state["active"] else 0,
-        }
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    cancel_state = {"calls": 0}
 
     def _mock_cancel_post(route):
         cancel_state["calls"] += 1
-        cancel_state["active"] = False
+        _push_task_status(is_rendering=False, current_song="", progress_percent=0)
         route.fulfill(
             status=200,
             content_type="application/json",
@@ -1927,7 +2172,6 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
         )
 
     page.route("**/api/remotion/render", _mock_render_start)
-    page.route("**/api/status", _mock_cancel_status)
     page.route("**/api/remotion/cancel", _mock_cancel_post)
 
     page.get_by_test_id("export-btn").click()
@@ -1941,7 +2185,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
 
 def test_multi_viewport_layout_and_long_log_operability(browser_page):
     page, url, runtime = browser_page
-    server.log_task(
+    tasks.log(
         "nothing in those days, nothingness was still there, samebeam page 1: "
         + "Unable to download API page: HTTPSConnectionPool(host='www.youtube.com', port=443): " * 5
     )
@@ -2064,7 +2308,6 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
             page,
             required_testids=(
                 "source-mode-video_url",
-                "source-mode-netease_cover",
                 "source-mode-local",
                 "cand-search-input",
                 "cand-search-btn",
@@ -2145,10 +2388,10 @@ def test_bili_cancel_race_and_netease_audio_modal_toast(browser_page, monkeypatc
             return {"qrcode_key": "qr_race_1", "url": "https://example.invalid/qr1"}
         return {"qrcode_key": "qr_race_2", "url": "https://example.invalid/qr2"}
 
-    monkeypatch.setattr(server, "get_bilibili_login_status", _mock_bili_status)
-    monkeypatch.setattr(server, "generate_bilibili_qr", _mock_bili_qr)
+    monkeypatch.setattr(bilibili_mod, "get_bilibili_login_status", _mock_bili_status)
+    monkeypatch.setattr(bilibili_mod, "generate_bilibili_qr", _mock_bili_qr)
     monkeypatch.setattr(
-        server,
+        bilibili_mod,
         "poll_bilibili_qr",
         lambda *args, **kwargs: {"status": "waiting", "message": "waiting"},
     )
@@ -2232,17 +2475,17 @@ def test_bili_cancel_race_and_netease_audio_modal_toast(browser_page, monkeypatc
     runtime.assert_clean()
 
 
-def test_track_rack_drag_reorder_media_sync_and_poll_shrink(browser_page, seeded_playlist, monkeypatch):
+def test_track_rack_drag_reorder_media_sync_and_status_shrink(browser_page, seeded_playlist, monkeypatch):
     page, url, runtime = browser_page
     _seed_sync_lyrics_media(seeded_playlist)
 
-    orig_save = server.save_playlist
+    orig_save = playlist_service.save_playlist
 
     def _delayed_save(pl, *args, **kwargs):
         time.sleep(0.25)
         return orig_save(pl, *args, **kwargs)
 
-    monkeypatch.setattr(server, "save_playlist", _delayed_save)
+    monkeypatch.setattr(playlist_service, "save_playlist", _delayed_save)
     media_responses = []
     page.on(
         "response",
@@ -2338,31 +2581,10 @@ def test_track_rack_drag_reorder_media_sync_and_poll_shrink(browser_page, seeded
 
     page.get_by_test_id("rack-song-1").click()
     _expect_contains(page.get_by_test_id("deck-title"), "Song A")
-    poll_step = {"n": 0}
-
-    def _shrink_status(route):
-        poll_step["n"] += 1
-        busy = poll_step["n"] == 1
-        route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps(
-                {
-                    "is_downloading": busy,
-                    "is_rendering": False,
-                    "queue_count": 0,
-                    "current_song": "Song B" if busy else "",
-                    "logs": [],
-                    "progress_percent": 50 if busy else 100,
-                }
-            ),
-        )
-
     shrunk_pl = PlaylistConfig(
         output_sequence_name="Shrunk",
         songs=[persisted["songs"][0]],
     ).model_dump()
-    page.route("**/api/status", _shrink_status)
     page.route(
         "**/api/playlist",
         lambda route: route.fulfill(
@@ -2373,9 +2595,8 @@ def test_track_rack_drag_reorder_media_sync_and_poll_shrink(browser_page, seeded
         if route.request.method == "GET"
         else route.continue_(),
     )
-    deadline = time.time() + 6.0
-    while poll_step["n"] < 2 and time.time() < deadline:
-        page.wait_for_timeout(150)
+    _push_task_status(is_downloading=True, current_song="Song B", progress_percent=50)
+    _push_task_status(is_downloading=False, current_song="", progress_percent=100)
     page.wait_for_function(
         "() => document.querySelectorAll('[data-testid^=\"rack-song-\"]').length === 1",
         timeout=5000,
@@ -2383,7 +2604,6 @@ def test_track_rack_drag_reorder_media_sync_and_poll_shrink(browser_page, seeded
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
     _expect_contains(page.get_by_test_id("deck-title"), "Song B")
     page.unroute("**/api/playlist")
-    page.unroute("**/api/status")
     runtime.assert_clean()
 
 
@@ -2666,7 +2886,7 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
         song.lyrics_path = f"lyrics/{song.title}.json"
         return target
 
-    monkeypatch.setattr(server, "fetch_and_save_lyrics", _mock_fetch_lyrics)
+    monkeypatch.setattr(lyrics_mod, "fetch_and_save_lyrics", _mock_fetch_lyrics)
 
     _goto_studio(page, url)
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
@@ -2744,13 +2964,14 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
     pl_pos = next(i for i, u in enumerate(post_paths) if "/api/playlist" in u)
     up_pos = next(i for i, u in enumerate(post_paths) if "/api/upload_media/1" in u)
     assert pl_pos < up_pos, post_paths
-    assert (seeded_playlist / "raw" / "Artist_A_Song_A_local.mp4").is_file()
-    assert not (seeded_playlist / "raw" / "Artist_B_Song_B_local.mp4").exists()
 
     persisted = json.loads(pl_path.read_text(encoding="utf-8"))
     assert [s["title"] for s in persisted["songs"]] == ["Song B", "Song A"]
     assert persisted["songs"][0]["file_path"] == "raw/song_b.mp4"
-    assert persisted["songs"][1]["file_path"] == "raw/Artist_A_Song_A_local.mp4"
+    uploaded = persisted["songs"][1]["file_path"]
+    assert re.fullmatch(r"raw/Artist_A_Song_A--[0-9a-f]{12}_local\.mp4", uploaded)
+    assert (seeded_playlist / uploaded).is_file()
+    assert not list((seeded_playlist / "raw").glob("Artist_B_Song_B*_local.mp4"))
 
     page.route(
         "**/api/playlist",
@@ -2828,7 +3049,7 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
         song.lyrics_path = f"lyrics/{target.name}"
         return target
 
-    monkeypatch.setattr(server, "fetch_and_save_lyrics", _mock_fetch_lyrics)
+    monkeypatch.setattr(lyrics_mod, "fetch_and_save_lyrics", _mock_fetch_lyrics)
 
     _goto_studio(page, url)
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
@@ -2966,6 +3187,31 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
     runtime.assert_clean()
 
 
+def test_monitor_headers_align_with_inspector_in_both_edit_modes(browser_page):
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+
+    def vertical_center(box):
+        return box["y"] + box["height"] / 2
+
+    monitor = page.locator(".monitor-module-header")
+    track_screen = page.locator(".monitor-col .screen-stage")
+    track_screen.wait_for()
+    for tab in ("trim", "source", "stage"):
+        page.get_by_test_id(f"tab-{tab}").click()
+        right = page.locator(".side-stack .panel-head").first
+        assert vertical_center(monitor.bounding_box()) == pytest.approx(vertical_center(right.bounding_box()), abs=2)
+    assert track_screen.bounding_box()["height"] > 220
+
+    page.get_by_role("tab", name="Sequence Edit").click()
+    sequence = page.locator(".sequence-monitor .screen-stage")
+    sequence.wait_for()
+    right = page.locator(".full-inspector .panel-head").first
+    assert vertical_center(monitor.bounding_box()) == pytest.approx(vertical_center(right.bounding_box()), abs=2)
+    assert sequence.bounding_box()["height"] > 160
+    runtime.assert_clean()
+
+
 def test_sequence_editor_column_can_be_resized(browser_page):
     page, url, runtime = browser_page
     page.goto(url)
@@ -3042,6 +3288,26 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
       const clip = panel.querySelector('.sequence-clip');
       return Boolean(details.compareDocumentPosition(effects) & Node.DOCUMENT_POSITION_FOLLOWING)
         && Boolean(effects.compareDocumentPosition(clip) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }""")
+    assert inspector.evaluate("""panel => {
+      const details = panel.querySelector('.track-details-drawer .panel-legend');
+      const fx = panel.querySelector('.fx-bank').closest('.panel-box');
+      const assets = panel.querySelector('.asset-diagnostics');
+      const left = details.getBoundingClientRect().left;
+      return [fx, assets].every(section =>
+        Math.abs(section.querySelector('.panel-legend').getBoundingClientRect().left - left) < 1 &&
+        getComputedStyle(section).borderTopWidth === '1px'
+      );
+    }""")
+    subtitle_controls = inspector.locator(".fx-block").filter(has_text="SUBTITLES & CONTRAST")
+    assert subtitle_controls.locator(".fx-control-label").all_text_contents() == ["BILINGUAL LYRICS", "TEXT SHADOW"]
+    assert subtitle_controls.get_by_role("switch", name="Bilingual lyrics").count() == 1
+    assert subtitle_controls.evaluate("""section => {
+      const heading = getComputedStyle(section.querySelector('.fx-block-title'));
+      return Array.from(section.querySelectorAll('.fx-control-label')).every(label => {
+        const style = getComputedStyle(label);
+        return ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'].every(key => style[key] === heading[key]);
+      });
     }""")
     album = inspector.get_by_label("ALBUM", exact=True)
     assert album.evaluate("""input => {

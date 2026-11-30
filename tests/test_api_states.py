@@ -1,7 +1,7 @@
 import shutil
 import json
 import os
-import shutil
+import re
 import threading
 import time
 from html.parser import HTMLParser
@@ -9,9 +9,21 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
+from fastapi.testclient import TestClient
 
+import backend.analyze_visuals as visuals_mod
+import backend.download as download_mod
+import backend.lyrics as lyrics_mod
 import backend.netease as netease_mod
+import backend.netease_audio as netease_audio_mod
+import backend.pipeline as pipeline
+import backend.playlist_service as playlist_service
+import backend.preprocess as preprocess_mod
+import backend.remotion_runner as remotion_runner
+import backend.schema as schema_mod
 import server
+from backend.settings import settings
+from backend.tasks import tasks
 from backend.schema import RUNTIME_SONG_FIELDS
 
 
@@ -50,7 +62,7 @@ def test_static_assets_and_root_served(client):
         local_assets.append(asset_url)
 
     assert len(local_assets) >= 1
-    dist_built = Path(server.WEB_DIR, "dist", "index.html").is_file()
+    dist_built = Path(settings.web_dir, "dist", "index.html").is_file()
     if dist_built:
         static_assets = [u for u in local_assets if u.startswith("/static/")]
         assert len(static_assets) >= 1
@@ -74,7 +86,7 @@ def test_web_dir_fallback_and_dist_switching(client, tmp_path, monkeypatch):
     web_root.mkdir()
     (web_root / "index.html").write_text("<html>legacy-index</html>", encoding="utf-8")
     (web_root / "legacy.js").write_text("console.log('legacy');", encoding="utf-8")
-    monkeypatch.setattr(server, "WEB_DIR", str(web_root))
+    monkeypatch.setattr(settings, "web_dir", web_root)
 
     r_root_legacy = client.get("/")
     assert r_root_legacy.status_code == 200
@@ -103,6 +115,36 @@ def test_web_dir_fallback_and_dist_switching(client, tmp_path, monkeypatch):
 
     r_traversal = client.get("/static/%2e%2e/legacy.js")
     assert r_traversal.status_code == 404
+
+
+def test_lan_mode_requires_session_and_restricts_hosts_and_origins(isolated_env, monkeypatch):
+    monkeypatch.setenv("MRV_LAN_HOST", "192.168.1.20")
+    monkeypatch.setattr(settings, "allowed_origins", ("http://editor.local",))
+    app = server.create_app()
+    with TestClient(app, base_url="http://192.168.1.20") as lan:
+        assert lan.get("/api/playlist").status_code == 401
+        assert lan.post("/api/logs/clear").status_code == 401
+        assert lan.get("/api/status", headers={"Host": "unknown.local"}).status_code == 400
+
+        bootstrap = lan.get(app.state.lan_url, follow_redirects=False)
+        assert bootstrap.status_code == 303
+        assert bootstrap.headers["location"] == "/"
+        assert "HttpOnly" in bootstrap.headers["set-cookie"]
+
+        assert lan.get("/api/playlist").status_code == 200
+        assert lan.post("/api/logs/clear", headers={"Origin": "http://192.168.1.20"}).status_code == 200
+        allowed = lan.post("/api/logs/clear", headers={"Origin": "http://editor.local"})
+        assert allowed.status_code == 200
+        assert allowed.headers["access-control-allow-origin"] == "http://editor.local"
+        assert lan.post("/api/logs/clear", headers={"Origin": "https://unknown.local"}).status_code == 403
+
+
+def test_loopback_rejects_cross_origin_remote_clients_and_untrusted_host(client):
+    assert client.post("/api/logs/clear").status_code == 200
+    assert client.post("/api/logs/clear", headers={"Origin": "https://unknown.local"}).status_code == 403
+    assert client.get("/api/status", headers={"Host": "unknown.local"}).status_code == 400
+    with TestClient(server.app, base_url="http://127.0.0.1", client=("192.168.1.21", 50000)) as remote:
+        assert remote.get("/api/status").status_code == 403
 
 
 def test_playlist_runtime_flags_and_roundtrip(client):
@@ -167,6 +209,25 @@ def test_media_and_audio_streaming_states(client):
     assert client.get("/api/audio/99").status_code == 404
 
 
+def test_music_links_choose_provider_from_url_and_reject_unknown_hosts(client, monkeypatch):
+    from backend import qq_music
+
+    calls = []
+
+    def details(provider, song_id):
+        calls.append((provider, song_id))
+        return {"id": song_id, "title": "Song", "artist": "Artist", "album": "Album"}
+
+    monkeypatch.setattr(netease_mod, "get_song", lambda song_id: details("netease", song_id))
+    monkeypatch.setattr(qq_music, "get_song", lambda song_id: details("qq_music", song_id))
+    endpoint = "/api/music/resolve"
+    assert client.get(endpoint, params={"url": "https://music.163.com/#/song?id=3361165844"}).json()["provider"] == "netease"
+    assert client.get(endpoint, params={"url": "https://y.qq.com/n/ryqq/songDetail/QQSong01"}).json()["provider"] == "qq_music"
+    assert client.get(endpoint, params={"url": "https://music.163.com.evil.example/song?id=1"}).status_code == 422
+    assert client.get(endpoint, params={"url": "https://music.163.com/#/playlist?id=1"}).status_code == 422
+    assert calls == [("netease", "3361165844"), ("qq_music", "QQSong01")]
+
+
 def test_netease_song_search(client, monkeypatch):
     calls = []
 
@@ -176,14 +237,14 @@ def test_netease_song_search(client, monkeypatch):
         response.status_code = 200
         if data["s"] == "暂不可用":
             payload = {"code": 503}
-        elif data["s"] == "无结果":
+        elif data["s"] in ("无结果", "wu jie guo"):
             payload = {"code": 200, "result": {}}
         else:
             track = {
                 "id": 9007199254740993,
                 "name": "曲名",
                 "artists": [{"name": "歌手甲"}, {"name": "歌手乙"}],
-                "album": {"name": "专辑"},
+                "album": {"name": "专辑", "picUrl": "https://p1.music.126.net/cover.jpg"},
             }
             payload = {"code": 200, "result": {"songs": [track, track, {"name": "无 ID"}]}}
             if data["s"] == "曲名 歌手甲":
@@ -208,7 +269,8 @@ def test_netease_song_search(client, monkeypatch):
     response = client.get(endpoint, params={"query": " 曲名 歌手甲 "})
     assert response.json() == {"songs": [
         {"id": "10086", "title": "曲名", "artist": "歌手甲", "album": "原版专辑"},
-        {"id": "9007199254740993", "title": "曲名", "artist": "歌手甲 / 歌手乙", "album": "专辑"},
+        {"id": "9007199254740993", "title": "曲名", "artist": "歌手甲 / 歌手乙", "album": "专辑",
+         "cover_url": "https://p1.music.126.net/cover.jpg"},
         {"id": "186016", "title": "曲名 (翻唱版)", "artist": "翻唱歌手", "album": ""},
     ]}
     assert calls[0]["s"] == "曲名 歌手甲"
@@ -225,6 +287,44 @@ def test_netease_search_ranks_title_and_artist_matches(monkeypatch):
         {"id": 4, "name": "其他歌曲", "artists": [{"name": "歌手甲"}]},
     ])
     assert [song["id"] for song in netease_mod.search_netease_songs("曲名 歌手甲")] == ["3", "2", "4", "1"]
+
+
+def test_fuzzy_music_search_uses_fallbacks_and_artist_matches():
+    from backend import music_search
+
+    tracks = [
+        {"id": "wrong", "title": "晴夭", "artist": "蜂溪瑰", "album": ""},
+        {"id": "live", "title": "晴天 (Live)", "artist": "周杰伦", "album": ""},
+        {"id": "right", "title": "晴天", "artist": "周杰伦", "album": "叶惠美"},
+        {"id": "unrelated", "title": "海盗", "artist": "蔡依林 / 周杰伦", "album": ""},
+    ]
+    calls = []
+
+    def lookup(query, limit):
+        calls.append((query, limit))
+        return tracks if query == "周杰伦" else [tracks[0]]
+
+    ranked = music_search.search("晴夭 周杰倫", lookup)
+    assert ranked[0]["id"] == "right"
+    assert calls == [("晴夭 周杰倫", 30), ("晴夭 周杰伦", 30), ("周杰伦", 30)]
+
+
+@pytest.mark.parametrize(("query", "winner"), [
+    ("晴天 周杰倫", "studio"),
+    ("qing tian zhou jie lun", "studio"),
+    ("周杰伦 晴天 Live", "live"),
+    ("周杰伦 晴天 现场", "live"),
+])
+def test_fuzzy_music_search_handles_script_pinyin_and_explicit_versions(query, winner):
+    from backend import music_search
+
+    tracks = [
+        {"id": "live", "title": "晴天 (Live)", "artist": "周杰伦", "album": ""},
+        {"id": "studio", "title": "晴天", "artist": "周杰伦", "album": "叶惠美"},
+        {"id": "cover", "title": "晴天 (翻唱)", "artist": "其他歌手", "album": ""},
+    ]
+    ranked = music_search.search(query, lambda *_: tracks)
+    assert ranked[0]["id"] == winner
 
 
 def test_preview_waveform_follows_normalized_media_and_handles_missing(client, seeded_playlist):
@@ -282,21 +382,50 @@ def test_lyrics_read_and_missing_fallback(client):
     assert client.get("/api/lyrics/99").status_code == 404
 
 
+def test_download_progress_hook_reports_fragments_and_throttles(monkeypatch):
+    times = iter((0, 1, 2, 3))
+    monkeypatch.setattr(download_mod.time, "monotonic", lambda: next(times))
+    logs, percents = [], []
+    hook = download_mod.download_progress_hook(logs.append, percents.append)
+    for fragment in (1, 2, 4):
+        hook({"status": "downloading", "fragment_index": fragment, "fragment_count": 10})
+    hook({"status": "finished"})
+    assert percents == [10, 40, 100]
+    assert all(f"{value}%" in log for value, log in zip(percents, logs))
+
+
 def test_resolve_song_index_survives_reorder_and_deletion():
     songs = [
         {"netease_id": "101", "title": "Alpha", "artist": "A"},
         {"netease_id": "202", "title": "Beta", "artist": "B"},
         {"netease_id": "", "title": "Gamma", "artist": "C"},
     ]
-    key_beta = server._make_song_key(songs[1])
-    key_gamma = server._make_song_key(songs[2])
+    key_beta = playlist_service.make_song_key(songs[1])
+    key_gamma = playlist_service.make_song_key(songs[2])
 
     reordered = [songs[2], songs[0], songs[1]]
-    assert server._resolve_song_index(reordered, 1, key_beta) == 2
-    assert server._resolve_song_index(reordered, 2, key_gamma) == 0
+    assert playlist_service.resolve_song_index(reordered, 1, key_beta) == 2
+    assert playlist_service.resolve_song_index(reordered, 2, key_gamma) == 0
 
     deleted = [songs[0], songs[2]]
-    assert server._resolve_song_index(deleted, 1, key_beta) is None
+    assert playlist_service.resolve_song_index(deleted, 1, key_beta) is None
+
+
+def test_single_download_queue_waits_for_exclusive_batch():
+    from backend.tasks import TaskManager
+
+    manager = TaskManager()
+    release = threading.Event()
+    completed = threading.Event()
+    assert manager.start_exclusive(release.wait, args=(3,), label="batch")
+    try:
+        assert manager.enqueue("single", completed.set) == 1
+        assert not completed.wait(timeout=0.1)
+    finally:
+        release.set()
+    assert completed.wait(timeout=3)
+    manager._queue.join()
+    assert not manager.busy()
 
 
 def test_exclusive_task_mutex_blocks_concurrent_and_recovers_on_error(client):
@@ -306,7 +435,7 @@ def test_exclusive_task_mutex_blocks_concurrent_and_recovers_on_error(client):
         gate.wait(timeout=2)
         raise RuntimeError("boom")
 
-    started = server._start_exclusive_task(failing_worker, label="test-busy", flag="is_rendering")
+    started = tasks.start_exclusive(failing_worker, label="test-busy", flag="is_rendering")
     assert started is True
 
     r_dl = client.post("/api/download_all", json={"force": False})
@@ -341,7 +470,7 @@ def test_exclusive_task_mutex_blocks_concurrent_and_recovers_on_error(client):
 
 
 def test_logs_clear_and_status_endpoint(client):
-    server.log_task("hello-test-log")
+    tasks.log("hello-test-log")
     st = client.get("/api/status").json()
     assert any("hello-test-log" in line for line in st["logs"])
 
@@ -351,10 +480,19 @@ def test_logs_clear_and_status_endpoint(client):
 
 
 def test_netease_audio_script_parsing_and_invalid_script(client, monkeypatch, isolated_env):
-    import backend.netease_audio as na_mod
     cfg_file = isolated_env / "music_source_config.json"
-    monkeypatch.setattr(server, "save_music_source_config", lambda **kw: na_mod.save_music_source_config(**kw, config_path=cfg_file))
-    monkeypatch.setattr(server, "get_music_source_status", lambda: na_mod.get_music_source_status(config_path=cfg_file))
+    real_save = netease_audio_mod.save_music_source_config
+    real_status = netease_audio_mod.get_music_source_status
+    monkeypatch.setattr(
+        netease_audio_mod,
+        "save_music_source_config",
+        lambda **kw: real_save(**kw, config_path=cfg_file),
+    )
+    monkeypatch.setattr(
+        netease_audio_mod,
+        "get_music_source_status",
+        lambda: real_status(config_path=cfg_file),
+    )
 
     r_bad = client.post("/api/netease_audio/config", json={"script_text": "const x = 1;"})
     assert r_bad.status_code == 400
@@ -388,18 +526,18 @@ def test_remotion_studio_missing_dir_returns_404(client, isolated_env):
 
 def test_remotion_studio_already_running_returns_200(client, isolated_env, monkeypatch):
     (isolated_env / "remotion").mkdir()
-    monkeypatch.setattr(server, "_is_port_open", lambda port: True)
+    monkeypatch.setattr(remotion_runner, "is_port_open", lambda port: True)
 
     r = client.post("/api/remotion/studio")
     assert r.status_code == 200
-    assert r.json() == {"status": "running", "url": f"http://127.0.0.1:{server.STUDIO_PORT}"}
+    assert r.json() == {"status": "running", "url": f"http://127.0.0.1:{settings.studio_port}"}
 
 
 def test_remotion_studio_start_success_and_closes_log_handle(client, isolated_env, monkeypatch):
     (isolated_env / "remotion").mkdir()
     port_states = iter([False, False, True])
-    monkeypatch.setattr(server, "_is_port_open", lambda port: next(port_states, True))
-    monkeypatch.setattr(server.time, "sleep", lambda _sec: None)
+    monkeypatch.setattr(remotion_runner, "is_port_open", lambda port: next(port_states, True))
+    monkeypatch.setattr(remotion_runner.time, "sleep", lambda _sec: None)
 
     captured = {}
 
@@ -411,11 +549,11 @@ def test_remotion_studio_start_success_and_closes_log_handle(client, isolated_en
         captured["handle"] = kwargs.get("stdout")
         return FakeProc()
 
-    monkeypatch.setattr(server.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(remotion_runner.subprocess, "Popen", fake_popen)
 
     r = client.post("/api/remotion/studio")
     assert r.status_code == 200
-    assert r.json() == {"status": "started", "url": f"http://127.0.0.1:{server.STUDIO_PORT}"}
+    assert r.json() == {"status": "started", "url": f"http://127.0.0.1:{settings.studio_port}"}
     assert captured["handle"] is not None
     assert captured["handle"].closed is True
     assert (isolated_env / "remotion" / "studio.log").is_file()
@@ -423,13 +561,13 @@ def test_remotion_studio_start_success_and_closes_log_handle(client, isolated_en
 
 def test_remotion_studio_popen_error_crash_and_timeout_close_log_handle(client, isolated_env, monkeypatch):
     (isolated_env / "remotion").mkdir()
-    monkeypatch.setattr(server, "_is_port_open", lambda port: False)
-    monkeypatch.setattr(server.time, "sleep", lambda _sec: None)
+    monkeypatch.setattr(remotion_runner, "is_port_open", lambda port: False)
+    monkeypatch.setattr(remotion_runner.time, "sleep", lambda _sec: None)
 
     def raise_popen(cmd, **kwargs):
         raise OSError("npx unavailable")
 
-    monkeypatch.setattr(server.subprocess, "Popen", raise_popen)
+    monkeypatch.setattr(remotion_runner.subprocess, "Popen", raise_popen)
     r_err = client.post("/api/remotion/studio")
     assert r_err.status_code == 500
     err_body = r_err.json()
@@ -447,8 +585,8 @@ def test_remotion_studio_popen_error_crash_and_timeout_close_log_handle(client, 
         captured_crash["handle"] = kwargs.get("stdout")
         return CrashProc()
 
-    monkeypatch.setattr(server, "_remotion_studio_proc", None)
-    monkeypatch.setattr(server.subprocess, "Popen", crash_popen)
+    monkeypatch.setattr(tasks, "studio_proc", None)
+    monkeypatch.setattr(remotion_runner.subprocess, "Popen", crash_popen)
     r_crash = client.post("/api/remotion/studio")
     assert r_crash.status_code == 500
     crash_body = r_crash.json()
@@ -466,8 +604,8 @@ def test_remotion_studio_popen_error_crash_and_timeout_close_log_handle(client, 
         captured_timeout["handle"] = kwargs.get("stdout")
         return SlowProc()
 
-    monkeypatch.setattr(server, "_remotion_studio_proc", None)
-    monkeypatch.setattr(server.subprocess, "Popen", timeout_popen)
+    monkeypatch.setattr(tasks, "studio_proc", None)
+    monkeypatch.setattr(remotion_runner.subprocess, "Popen", timeout_popen)
     r_timeout = client.post("/api/remotion/studio")
     assert r_timeout.status_code == 504
     timeout_body = r_timeout.json()
@@ -491,12 +629,12 @@ def test_remotion_render_progress_busy_and_completion(client, seeded_playlist, m
             self.stdout = self._iter_lines()
 
         def _iter_lines(self):
-            yield "Rendered 2/4\n"
+            yield 'MRV_PROGRESS {"percent":50,"renderedFrames":2,"totalFrames":4}\n'
             mid_evt.set()
             finish_evt.wait(timeout=3.0)
             self._out_path.parent.mkdir(parents=True, exist_ok=True)
             self._out_path.write_bytes(b"fake-mp4-content")
-            yield "Rendered 4/4\n"
+            yield 'MRV_PROGRESS {"percent":99,"renderedFrames":4,"totalFrames":4}\n'
 
         def poll(self):
             return 0 if self._done else None
@@ -506,11 +644,13 @@ def test_remotion_render_progress_busy_and_completion(client, seeded_playlist, m
             return 0
 
     def fake_popen(cmd, **kwargs):
-        out_path = Path(cmd[5])
+        out_path = Path(cmd[2])
+        captured["props"] = json.loads(Path(cmd[3]).read_text(encoding="utf-8"))
+        assert Path(cmd[5]).is_relative_to(seeded_playlist)
         captured["out_path"] = out_path
         return FakeRenderProc(out_path)
 
-    monkeypatch.setattr(server.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(remotion_runner.subprocess, "Popen", fake_popen)
 
     r_start = client.post("/api/remotion/render", json={"output_name": "smoke_out"})
     assert r_start.status_code == 200
@@ -546,6 +686,7 @@ def test_remotion_render_progress_busy_and_completion(client, seeded_playlist, m
     assert st["is_rendering"] is False
     assert st["progress_percent"] == 100
     assert captured["out_path"].is_file()
+    assert captured["props"]["playlist"]["songs"][0]["title"] == "Song A"
 
 
 def test_remotion_render_cancel_active_and_idle(client, seeded_playlist, monkeypatch):
@@ -560,7 +701,7 @@ def test_remotion_render_cancel_active_and_idle(client, seeded_playlist, monkeyp
             self.stdout = self._iter_lines()
 
         def _iter_lines(self):
-            yield "Rendered 1/10\n"
+            yield 'MRV_PROGRESS {"percent":10,"renderedFrames":1,"totalFrames":10}\n'
             started_evt.set()
             stop_evt.wait(timeout=3.0)
 
@@ -584,7 +725,7 @@ def test_remotion_render_cancel_active_and_idle(client, seeded_playlist, monkeyp
         proc_holder["proc"] = proc
         return proc
 
-    monkeypatch.setattr(server.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(remotion_runner.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(os, "killpg", lambda pid, sig: proc_holder["proc"].terminate())
 
     r_start = client.post("/api/remotion/render", json={})
@@ -592,9 +733,9 @@ def test_remotion_render_cancel_active_and_idle(client, seeded_playlist, monkeyp
     assert started_evt.wait(timeout=3.0)
 
     deadline = time.time() + 3.0
-    while time.time() < deadline and server._remotion_render_proc is None:
+    while time.time() < deadline and tasks.render_proc is None:
         time.sleep(0.02)
-    assert server._remotion_render_proc is not None
+    assert tasks.render_proc is not None
 
     r_cancel = client.post("/api/remotion/cancel")
     assert r_cancel.status_code == 200
@@ -637,7 +778,7 @@ def test_post_playlist_validation_failure_and_write_error_preserve_disk_file(cli
     def fail_save(_model, _path):
         raise OSError("disk full")
 
-    monkeypatch.setattr(server, "save_playlist_model", fail_save)
+    monkeypatch.setattr(schema_mod, "save_playlist", fail_save)
     valid_payload = json.loads(orig_bytes.decode("utf-8"))
     valid_payload["output_sequence_name"] = "Should Not Persist"
     r_err = client.post("/api/playlist", json={"data": valid_payload})
@@ -655,7 +796,7 @@ def test_multiple_imported_playlists_keep_independent_projects(client, seeded_pl
         save_playlist({"output_sequence_name": url, "songs": [{"title": f"Track {url}", "artist": "Artist"}]}, output_path)
         return 1, url
 
-    monkeypatch.setattr(server, "import_netease_playlist", import_fixture)
+    monkeypatch.setattr(netease_mod, "import_netease_playlist", import_fixture)
     result = client.post("/api/projects/import", json={"urls": ["101", "102"], "limit": 3})
     assert result.status_code == 200, result.text
     catalog = client.get("/api/projects").json()
@@ -770,21 +911,21 @@ def test_batch_builds_cover_video_even_when_an_mv_already_exists(seeded_playlist
         return {"quality": "flac"}
 
     def normalize(song, root, **kwargs):
-        name = server.normalized_video_name(song)
+        name = preprocess_mod.normalized_video_name(song)
         song.normalized_path = f"processed/{name}"
         shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", root / song.normalized_path)
         return False, True
 
-    monkeypatch.setattr(server, "download_netease_for_song", synthesize)
-    monkeypatch.setattr(server, "preprocess_song", normalize)
-    server._worker_download_all(force=False, quality="1080")
+    monkeypatch.setattr(netease_audio_mod, "download_netease_for_song", synthesize)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", normalize)
+    pipeline.worker_download_all(force=False, quality="1080")
     saved = load_playlist(path).songs[0]
     assert saved.file_path.endswith("_cover.mp4")
     assert saved.normalized_path.endswith("_cover_norm.mp4")
     assert (seeded_playlist / "raw" / "song_a.mp4").exists()
 
     (seeded_playlist / saved.file_path).unlink()
-    server._worker_download_all(force=False, quality="1080")
+    pipeline.worker_download_all(force=False, quality="1080")
     assert calls == [("video", False)]
 
 
@@ -798,10 +939,8 @@ def test_worker_download_all_preserves_prior_songs_and_uses_server_base_dir(tmp_
     wrong_raw = wrong_base / "raw"
     wrong_raw.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setattr(server, "BASE_DIR", str(tmp_path))
-    monkeypatch.setattr(server, "BASE_PATH", tmp_path)
-    monkeypatch.setattr(server, "PLAYLIST_FILE", str(tmp_path / "playlist.json"))
-    monkeypatch.setattr(server, "RAW_DIR", str(wrong_raw))
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "playlist_file", tmp_path / "playlist.json")
     monkeypatch.setattr(dl_mod, "BASE_DIR", str(wrong_base))
     monkeypatch.setattr(dl_mod, "RAW_DIR", str(wrong_raw))
 
@@ -836,9 +975,9 @@ def test_worker_download_all_preserves_prior_songs_and_uses_server_base_dir(tmp_
 
     downloaded_paths = []
 
-    def fake_download_mv(url, out_path, quality="1080", log_fn=None):
+    def fake_download_mv(url, out_path, quality="1080", log_fn=None, progress_fn=None):
         downloaded_paths.append(Path(out_path))
-        assert Path(out_path).parent == tmp_path / "raw"
+        assert Path(out_path).parent.parent == tmp_path / "raw"
         shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", out_path)
         return True
 
@@ -849,20 +988,117 @@ def test_worker_download_all_preserves_prior_songs_and_uses_server_base_dir(tmp_
         song.normalized_path = f"processed/{norm_name}"
         return False, True
 
-    monkeypatch.setattr(server, "download_mv", fake_download_mv)
-    monkeypatch.setattr(server, "preprocess_song", fake_preprocess_song)
+    monkeypatch.setattr(download_mod, "download_mv", fake_download_mv)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", fake_preprocess_song)
 
-    server._worker_download_all(force=False, quality="1080")
+    pipeline.worker_download_all(force=False, quality="1080")
 
     assert len(downloaded_paths) == 1
-    assert downloaded_paths[0].name == "Artist_One_Song_One.mp4"
+    assert re.fullmatch(r"Artist_One_Song_One--[0-9a-f]{12}\.mp4", downloaded_paths[0].name)
 
     saved = load_playlist(tmp_path / "playlist.json")
     assert saved.songs[0].normalized_path == "processed/Artist_Zero_Song_Zero_norm.mp4"
     assert saved.songs[0].cover_path == "covers/s0.png"
-    assert saved.songs[1].file_path == "raw/Artist_One_Song_One.mp4"
+    assert saved.songs[1].file_path == f"raw/{downloaded_paths[0].name}"
     assert saved.songs[1].normalized_path == "processed/Artist_One_Song_One_norm.mp4"
     assert saved.songs[1].cover_path == "covers/s1.png"
+
+
+def test_batch_download_bounds_media_work_and_keeps_same_name_sources_separate(isolated_env, monkeypatch):
+    tracks = [
+        schema_mod.SongItem(title="Same title", artist="Same artist", youtube_url=f"https://youtu.be/{idx:011d}")
+        for idx in range(10)
+    ]
+    playlist = schema_mod.PlaylistConfig(songs=tracks)
+    schema_mod.save_playlist(playlist, settings.playlist_file)
+    guard = threading.Lock()
+    active = 0
+    peak = 0
+
+    def occupy_media():
+        nonlocal active, peak
+        with guard:
+            active += 1
+            peak = max(active, peak)
+        time.sleep(0.035)
+        with guard:
+            active -= 1
+
+    def download(url, out_path, **kwargs):
+        occupy_media()
+        Path(out_path).write_text(url, encoding="utf-8")
+        return True
+
+    def preprocess(song, root, **kwargs):
+        occupy_media()
+        relative = "processed/" + preprocess_mod.normalized_video_name(song)
+        (root / relative).write_bytes((root / song.file_path).read_bytes())
+        song.normalized_path = relative
+        return False, True
+
+    monkeypatch.setattr(download_mod, "download_mv", download)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", preprocess)
+
+    timings = []
+    for workers in (1, 3):
+        monkeypatch.setattr(settings, "batch_download_workers", workers)
+        peak = 0
+        start = time.monotonic()
+        pipeline.worker_download_all(force=True, quality="1080")
+        timings.append(time.monotonic() - start)
+        assert peak == min(workers, settings.batch_media_limit)
+
+    saved = schema_mod.load_playlist(settings.playlist_file)
+    assert len({song.file_path for song in saved.songs}) == len(tracks)
+    assert len({song.normalized_path for song in saved.songs}) == len(tracks)
+    for song in saved.songs:
+        assert (isolated_env / song.normalized_path).read_text(encoding="utf-8") == song.youtube_url
+    assert timings[1] < timings[0]
+    print(f"10-track simulated media workload: {timings[0]:.2f}s serial, {timings[1]:.2f}s parallel")
+
+
+@pytest.mark.parametrize("succeeds,shared", [(True, False), (False, False), (True, True)])
+def test_mv_replacement_cleans_only_unreferenced_previous_mv(seeded_playlist, monkeypatch, succeeds, shared):
+    playlist = schema_mod.load_playlist(settings.playlist_file)
+    song = playlist.songs[0]
+    old_raw = seeded_playlist / song.file_path
+    old_norm = seeded_playlist / song.normalized_path
+    cover_raw = seeded_playlist / "raw" / "song_a_cover.mp4"
+    cover_norm = seeded_playlist / "processed" / "song_a_cover_norm.mp4"
+    for path in (cover_raw, cover_norm):
+        shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", path)
+    if shared:
+        project = playlist_service.project_path("a" * 32)
+        song.file_path = str(old_raw)
+        song.normalized_path = str(old_norm)
+        schema_mod.save_playlist(playlist, project)
+        song.file_path = old_raw.relative_to(seeded_playlist).as_posix()
+        song.normalized_path = old_norm.relative_to(seeded_playlist).as_posix()
+    song.media_by_source = {
+        "netease_cover": schema_mod.SourceMedia(
+            file_path="raw/song_a_cover.mp4", normalized_path="processed/song_a_cover_norm.mp4"
+        ),
+    }
+    song.youtube_url = "https://youtu.be/NewVideo001"
+    schema_mod.save_playlist(playlist, settings.playlist_file)
+
+    def download(_url, path, **_kwargs):
+        if succeeds:
+            shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", path)
+        return succeeds
+
+    monkeypatch.setattr(download_mod, "download_mv", download)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", lambda *_args, **_kwargs: (False, False))
+    pipeline.worker_download_single(0, force=True, quality="1080")
+
+    assert old_raw.is_file() == (not succeeds or shared)
+    assert old_norm.is_file() == (not succeeds or shared)
+    assert cover_raw.is_file() and cover_norm.is_file()
+    if succeeds:
+        updated = schema_mod.load_playlist(settings.playlist_file).songs[0]
+        assert (seeded_playlist / updated.file_path).is_file()
+        assert updated.file_path != old_raw.relative_to(seeded_playlist).as_posix()
+        assert updated.media_by_source["video_url"].source_url == song.youtube_url
 
 
 def test_worker_download_single_preserves_concurrent_playlist_edits(tmp_path, monkeypatch):
@@ -875,10 +1111,8 @@ def test_worker_download_single_preserves_concurrent_playlist_edits(tmp_path, mo
     wrong_raw = wrong_base / "raw"
     wrong_raw.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setattr(server, "BASE_DIR", str(tmp_path))
-    monkeypatch.setattr(server, "BASE_PATH", tmp_path)
-    monkeypatch.setattr(server, "PLAYLIST_FILE", str(tmp_path / "playlist.json"))
-    monkeypatch.setattr(server, "RAW_DIR", str(wrong_raw))
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "playlist_file", tmp_path / "playlist.json")
     monkeypatch.setattr(dl_mod, "BASE_DIR", str(wrong_base))
     monkeypatch.setattr(dl_mod, "RAW_DIR", str(wrong_raw))
 
@@ -898,8 +1132,8 @@ def test_worker_download_single_preserves_concurrent_playlist_edits(tmp_path, mo
     )
     save_playlist(pl, tmp_path / "playlist.json")
 
-    def fake_download_mv(url, out_path, quality="1080", log_fn=None):
-        assert Path(out_path).parent == tmp_path / "raw"
+    def fake_download_mv(url, out_path, quality="1080", log_fn=None, progress_fn=None):
+        assert Path(out_path).parent.parent == tmp_path / "raw"
         shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", out_path)
         concurrent = load_playlist(tmp_path / "playlist.json")
         concurrent.output_sequence_name = "Concurrent Edit"
@@ -913,20 +1147,20 @@ def test_worker_download_single_preserves_concurrent_playlist_edits(tmp_path, mo
         song.normalized_path = f"processed/{norm_name}"
         return False, True
 
-    monkeypatch.setattr(server, "download_mv", fake_download_mv)
-    monkeypatch.setattr(server, "preprocess_song", fake_preprocess_song)
+    monkeypatch.setattr(download_mod, "download_mv", fake_download_mv)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", fake_preprocess_song)
 
-    key = server._make_song_key(pl.songs[0])
-    server._worker_download_single(0, force=True, quality="1080", song_key=key)
+    key = playlist_service.make_song_key(pl.songs[0])
+    pipeline.worker_download_single(0, force=True, quality="1080", song_key=key)
 
     saved = load_playlist(tmp_path / "playlist.json")
     assert saved.output_sequence_name == "Concurrent Edit"
     assert saved.songs[0].reason == "Edited while downloading"
-    assert saved.songs[0].file_path == "raw/Artist_Single_Title_Single.mp4"
+    assert re.fullmatch(r"raw/Artist_Single_Title_Single--[0-9a-f]{12}\.mp4", saved.songs[0].file_path)
     assert saved.songs[0].normalized_path == "processed/Artist_Single_Title_Single_norm.mp4"
 
 
-def test_upload_media_unlinks_stale_norm_so_preprocess_renormalizes(client, isolated_env):
+def test_upload_media_uses_new_normalized_path_and_preserves_legacy_file(client, isolated_env):
     from backend.download import slug
     from backend.schema import PlaylistConfig, SongItem, save_playlist
 
@@ -958,22 +1192,24 @@ def test_upload_media_unlinks_stale_norm_so_preprocess_renormalizes(client, isol
         files={"file": ("new_local.mp4", new_video_bytes, "video/mp4")},
     )
     assert r_up.status_code == 200
-    assert r_up.json()["file_path"] == f"raw/{song_slug}_local.mp4"
-    assert stale_norm.exists() is False
+    uploaded = r_up.json()["file_path"]
+    assert re.fullmatch(rf"raw/{song_slug}--[0-9a-f]{{12}}_local\.mp4", uploaded)
+    assert stale_norm.read_bytes() == b"OLD_STALE_NORM_BYTES"
+    fresh_norm = f"processed/{Path(uploaded).stem}_norm.mp4"
+    assert not (isolated_env / fresh_norm).exists()
     assert list((isolated_env / "raw").glob(".*.tmp")) == []
 
     r_media = client.get("/api/media/0")
     assert r_media.status_code == 200
     assert r_media.headers.get("cache-control") == "no-store"
 
-    server._worker_preprocess(force=False)
+    pipeline.worker_preprocess(force=False)
 
-    assert stale_norm.is_file() is True
-    norm_bytes = stale_norm.read_bytes()
+    norm_bytes = (isolated_env / fresh_norm).read_bytes()
     assert norm_bytes != b"OLD_STALE_NORM_BYTES"
     assert b"ftyp" in norm_bytes[:32]
     s0 = client.get("/api/playlist").json()["songs"][0]
-    assert s0["normalized_path"] == f"processed/{song_slug}_norm.mp4"
+    assert s0["normalized_path"] == fresh_norm
     assert s0["has_normalized"] is True
 
 
@@ -1000,7 +1236,7 @@ def test_worker_netease_audio_batch_preserves_prior_normalized_path_and_edits(is
     )
     save_playlist(pl, isolated_env / "playlist.json")
 
-    monkeypatch.setattr(server.time, "sleep", lambda _sec: None)
+    monkeypatch.setattr(remotion_runner.time, "sleep", lambda _sec: None)
 
     def fake_download_netease(song, base_dir, mode="video", quality=None, force=True, width=1920, height=1080, fps=30, log_fn=None):
         s_slug = slug(song.title, song.artist)
@@ -1025,10 +1261,10 @@ def test_worker_netease_audio_batch_preserves_prior_normalized_path_and_edits(is
         song.normalized_path = norm_rel
         return False, True
 
-    monkeypatch.setattr(server, "download_netease_for_song", fake_download_netease)
-    monkeypatch.setattr(server, "preprocess_song", fake_preprocess_song)
+    monkeypatch.setattr(netease_audio_mod, "download_netease_for_song", fake_download_netease)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", fake_preprocess_song)
 
-    server._worker_netease_audio_batch(mode="video", quality="flac", force=False, missing_only=False)
+    pipeline.worker_netease_audio_batch(mode="video", quality="flac", force=False, missing_only=False)
 
     saved = load_playlist(isolated_env / "playlist.json")
     assert saved.output_sequence_name == "Edited During Batch"
@@ -1039,6 +1275,38 @@ def test_worker_netease_audio_batch_preserves_prior_normalized_path_and_edits(is
     assert saved.songs[0].normalized_path == f"processed/{slug('Track Zero', 'Art Zero')}_norm.mp4"
     assert saved.songs[1].file_path == f"raw/{slug('Track One', 'Art One')}.mp4"
     assert saved.songs[1].normalized_path == f"processed/{slug('Track One', 'Art One')}_norm.mp4"
+
+
+@pytest.mark.parametrize("recover_existing,lyrics_fail", [(False, False), (True, False), (False, True)])
+def test_single_audio_download_syncs_lyrics_independently(seeded_playlist, monkeypatch, recover_existing, lyrics_fail):
+    initial = schema_mod.load_playlist(settings.playlist_file)
+    song = initial.songs[0]
+    song.lyrics_path = ""
+    if not recover_existing:
+        song.audio_path = ""
+    schema_mod.save_playlist(initial, settings.playlist_file)
+    downloads = []
+
+    def download(*, song, **_kwargs):
+        downloads.append(song.netease_id)
+        song.audio_path = "audio/song_a.mp3"
+        return {"quality": "flac"}
+
+    def lyrics(song, project_root, **_kwargs):
+        assert song.netease_id == "1001"
+        if lyrics_fail:
+            raise RuntimeError("lyrics unavailable")
+        song.lyrics_path = "lyrics/song_a.json"
+        return project_root / song.lyrics_path
+
+    monkeypatch.setattr(netease_audio_mod, "download_netease_for_song", download)
+    monkeypatch.setattr(lyrics_mod, "fetch_and_save_lyrics", lyrics)
+    pipeline.worker_netease_audio_single(0, mode="audio", quality="flac", force=False)
+
+    saved = schema_mod.load_playlist(settings.playlist_file).songs[0]
+    assert downloads == ([] if recover_existing else ["1001"])
+    assert saved.audio_path == "audio/song_a.mp3"
+    assert saved.lyrics_path == ("" if lyrics_fail else "lyrics/song_a.json")
 
 
 def test_worker_netease_audio_single_preserves_edits_and_reresolves_on_reorder(isolated_env, monkeypatch):
@@ -1094,11 +1362,11 @@ def test_worker_netease_audio_single_preserves_edits_and_reresolves_on_reorder(i
         save_playlist(concurrent, isolated_env / "playlist.json")
         return False, True
 
-    monkeypatch.setattr(server, "download_netease_for_song", fake_download_netease)
-    monkeypatch.setattr(server, "preprocess_song", fake_preprocess_song)
+    monkeypatch.setattr(netease_audio_mod, "download_netease_for_song", fake_download_netease)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", fake_preprocess_song)
 
-    key = server._make_song_key(pl.songs[1])
-    server._worker_netease_audio_single(1, mode="video", quality="flac", force=True, song_key=key)
+    key = playlist_service.make_song_key(pl.songs[1])
+    pipeline.worker_netease_audio_single(1, mode="video", quality="flac", force=True, song_key=key)
 
     assert preprocessed_titles == ["Song Target"]
     saved = load_playlist(isolated_env / "playlist.json")
@@ -1137,9 +1405,9 @@ def test_worker_preprocess_preserves_concurrent_playlist_edits(isolated_env, mon
             save_playlist(concurrent, isolated_env / "playlist.json")
         return True, True
 
-    monkeypatch.setattr(server, "preprocess_song", fake_preprocess_song)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", fake_preprocess_song)
 
-    server._worker_preprocess(force=False)
+    pipeline.worker_preprocess(force=False)
 
     saved = load_playlist(isolated_env / "playlist.json")
     assert saved.output_sequence_name == "Concurrent Prep Seq"
@@ -1181,10 +1449,10 @@ def test_worker_analyze_visuals_preserves_concurrent_playlist_edits(isolated_env
             save_playlist(concurrent, isolated_env / "playlist.json")
         return {"title": song.title, "bright": bright, "is_static": False, "mad": 5.0}
 
-    monkeypatch.setattr(server, "fetch_and_save_lyrics", fake_fetch_lyrics)
-    monkeypatch.setattr(server, "analyze_song_visuals", fake_analyze_visuals)
+    monkeypatch.setattr(lyrics_mod, "fetch_and_save_lyrics", fake_fetch_lyrics)
+    monkeypatch.setattr(visuals_mod, "analyze_song_visuals", fake_analyze_visuals)
 
-    server._worker_analyze_visuals()
+    pipeline.worker_analyze_visuals()
 
     saved = load_playlist(isolated_env / "playlist.json")
     assert saved.output_sequence_name == "Concurrent Visual Seq"

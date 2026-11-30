@@ -13,7 +13,7 @@ import { TapeScrubber } from '../components/TapeScrubber';
 import type { PlayerRef } from '@remotion/player';
 import { SafeImage } from '../components/ui/SafeImage';
 import { TactileButton } from '../components/ui/TactileButton';
-import { useStudioStore } from '../state/useStudioStore';
+import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { releaseMeterGraph } from '../utils/audioMeter';
 import { coverSrc, fmtSec, parseSec } from '../utils/time';
 
@@ -31,7 +31,6 @@ export function MonitorTrimView() {
     seekTo,
     onFxTimeUpdate,
     activeMediaUrl,
-    trimCurrentSec,
     trimTotalSec,
     videoRef,
     switchTrimClip,
@@ -43,6 +42,7 @@ export function MonitorTrimView() {
     setActiveTab,
     downloadSingle,
   } = useStudioStore();
+  const trimCurrentSec = usePlaybackTime();
 
   const [showEffect, setShowEffect] = useState(isPublicDemo);
   const [effectPlaying, setEffectPlaying] = useState(false);

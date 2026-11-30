@@ -1,0 +1,78 @@
+import { useEffect, useRef } from 'react';
+
+export function ControlTooltip() {
+  const tooltipRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const tooltip = tooltipRef.current;
+    if (!tooltip?.showPopover) return;
+    let current: HTMLElement | undefined;
+
+    const close = () => {
+      if (!current) return;
+      current = undefined;
+      tooltip.hidePopover();
+    };
+
+    const open = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return;
+      const control = target.closest<HTMLElement>('button');
+      const label = control?.dataset.controlTooltip
+        ?? control?.querySelector<HTMLElement>('[data-control-tooltip]')?.dataset.controlTooltip;
+      if (!control || !label) {
+        close();
+        return;
+      }
+      if (control === current && tooltip.textContent === label) return;
+
+      current = control;
+      tooltip.textContent = label;
+      tooltip.showPopover();
+      const rect = control.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = tooltip;
+      const gap = 6;
+      const edge = 8;
+      const below = rect.bottom + gap;
+      const top = below + height <= window.innerHeight - edge
+        ? below
+        : Math.max(edge, rect.top - height - gap);
+      const left = Math.min(
+        Math.max(edge, rect.left + (rect.width - width) / 2),
+        Math.max(edge, window.innerWidth - width - edge),
+      );
+      tooltip.style.top = `${top}px`;
+      tooltip.style.left = `${left}px`;
+    };
+
+    const leave = (event: PointerEvent | FocusEvent) => {
+      if (current?.contains(event.target as Node) && !current.contains(event.relatedTarget as Node)) close();
+    };
+    const hover = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') open(event.target);
+    };
+    const focus = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.matches(':focus-visible')) open(event.target);
+    };
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    document.addEventListener('pointerover', hover, { signal });
+    document.addEventListener('pointerout', leave, { signal });
+    document.addEventListener('focusin', focus, { signal });
+    document.addEventListener('focusout', leave, { signal });
+    document.addEventListener('pointerdown', close, { signal });
+    document.addEventListener('keydown', dismiss, { signal });
+    document.addEventListener('scroll', close, { signal, capture: true });
+    document.addEventListener('fullscreenchange', close, { signal });
+    window.addEventListener('resize', close, { signal });
+    return () => {
+      listeners.abort();
+      close();
+    };
+  }, []);
+
+  return <div ref={tooltipRef} className="control-tooltip" popover="manual" role="tooltip" />;
+}

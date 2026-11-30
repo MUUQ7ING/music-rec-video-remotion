@@ -1,4 +1,3 @@
-import { PanelLegend } from './ui/PanelLegend';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { coverSrc, formatSongDuration } from '../utils/time';
@@ -65,7 +64,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
   return (
     <aside ref={rackRef} className="rack" data-testid="track-rack" data-expanded={rackExpanded}>
       <div className="rack-header">
-        <PanelLegend label="曲目" legend="Track Rack" />
+        <span className="panel-legend">TRACK RACK</span>
         <TactileButton
           size="xs"
           className="rack-width-key"

@@ -15,13 +15,16 @@ download.py — Phase 1: 下载 MV / 视频素材（最高高清画质 1080p+）
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 from typing import Callable
+from urllib.parse import parse_qs, urlsplit
 import yt_dlp
 from backend.netease import import_netease_playlist
 
@@ -120,6 +123,37 @@ def resolve_file_path(file_path: str, base_dir: str = BASE_DIR, raw_dir: str = R
 def slug(title: str, artist: str) -> str:
     """Generate safe filename slug from artist and title."""
     return re.sub(r"[^\w\-]", "_", f"{artist}_{title}")
+
+
+def media_stem(title: str, artist: str, identity: str = "") -> str:
+    digest = hashlib.sha256(json.dumps([title, artist, identity], ensure_ascii=False).encode()).hexdigest()[:12]
+    stem = slug(title, artist).encode()[:160].decode(errors="ignore")
+    return f"{stem}--{digest}"
+
+
+def video_identity(url: str) -> str:
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", url):
+        return f"youtube:{url}"
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return url
+    if host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}:
+        parts = parsed.path.strip("/").split("/")
+        video_id = (
+            parts[0] if host == "youtu.be"
+            else parts[1] if len(parts) == 2 and parts[0] in {"shorts", "embed", "live"}
+            else parse_qs(parsed.query).get("v", [""])[0]
+        )
+        if video_id:
+            return f"youtube:{video_id}"
+    return url
+
+
+def song_media_stem(song) -> str:
+    identity = f"netease:{song.netease_id}" if song.netease_id else video_identity(song.youtube_url)
+    return media_stem(song.title, song.artist, identity or song.album)
 
 
 def search_youtube(query: str) -> str | None:
@@ -230,6 +264,44 @@ def _run_yt_dlp_with_retry(
         raise last_err
 
 
+def download_progress_hook(
+    log: Callable[[str], None], progress_fn: Callable[[int], None] | None = None,
+) -> Callable[[dict], None]:
+    last_update = float("-inf")
+
+    def report(data: dict) -> None:
+        nonlocal last_update
+        status = data.get("status")
+        now = time.monotonic()
+        if status not in {"downloading", "finished"} or (status == "downloading" and now - last_update < 2):
+            return
+        last_update = now
+        downloaded = data.get("downloaded_bytes") or 0
+        total = data.get("total_bytes") or data.get("total_bytes_estimate")
+        fragment = data.get("fragment_index")
+        fragments = data.get("fragment_count")
+        percent = None
+        if status == "finished":
+            percent = 100
+        elif fragment is not None and fragments:
+            percent = min(99, int(fragment * 100 / fragments))
+        elif total:
+            percent = min(99, int(downloaded * 100 / total))
+
+        info = data.get("info_dict") or {}
+        title = info.get("title") or "视频"
+        track = "音频" if info.get("vcodec") == "none" else "视频"
+        if percent is not None and progress_fn is not None:
+            progress_fn(percent)
+        speed = data.get("speed")
+        detail = f"{percent}%" if percent is not None else f"{downloaded / 1048576:.1f} MB"
+        if speed:
+            detail += f" · {speed / 1024:.0f} KB/s"
+        log(f"下载{track} · {title} · {detail}")
+
+    return report
+
+
 def download_mv(
     url: str,
     out_path: str,
@@ -238,6 +310,7 @@ def download_mv(
     cookies_file: str | None = None,
     prefer_sdr: bool = True,
     log_fn: Callable[[str], None] | None = None,
+    progress_fn: Callable[[int], None] | None = None,
 ) -> bool:
     """
     Download video with high quality (60fps & SDR preferred for Premiere Pro) and merge into MP4.
@@ -261,6 +334,9 @@ def download_mv(
         "quiet": False,
         "retries": 3,
     }
+    if log_fn is not None:
+        opts["progress_hooks"] = [download_progress_hook(log, progress_fn)]
+        opts["noprogress"] = True
     if node_path:
         opts["js_runtimes"] = {"node": {"path": node_path}}
 
@@ -275,11 +351,16 @@ def download_mv(
         ), None)
         if resolved_yt_cookie:
             log(f"[YouTube] 使用本地 Cookie 文件: {os.path.basename(resolved_yt_cookie)}")
-            opts["cookiefile"] = resolved_yt_cookie
         elif cookies_browser and cookies_browser.lower() not in ("none", "off", "false", "0"):
             opts["cookiesfrombrowser"] = (cookies_browser.lower(),)
         try:
-            _run_yt_dlp_with_retry(url, opts, max_attempts=2, log_fn=log)
+            if resolved_yt_cookie:
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    cookie_copy = os.path.join(temp_dir, "cookies.txt")
+                    shutil.copyfile(resolved_yt_cookie, cookie_copy)
+                    _run_yt_dlp_with_retry(url, {**opts, "cookiefile": cookie_copy}, max_attempts=2, log_fn=log)
+            else:
+                _run_yt_dlp_with_retry(url, opts, max_attempts=2, log_fn=log)
             return os.path.isfile(out_path)
         except Exception as yt_err:
             err_lower = str(yt_err).lower()
@@ -393,19 +474,10 @@ def main():
         if args.only and args.only.lower() not in title.lower():
             continue
 
-        out_path = os.path.join(RAW_DIR, slug(title, artist) + ".mp4")
-
-        # Skip existing file unless --force is specified
         existing_path = resolve_file_path(song.get("file_path", ""))
-        if existing_path and os.path.isfile(existing_path):
-            if not args.force:
-                print(f"[SKIP] 已存在: {title} (使用 --force 可重新以 1080p 高清覆盖)")
-                continue
-            else:
-                try:
-                    os.remove(existing_path)
-                except Exception:
-                    pass
+        if existing_path and os.path.isfile(existing_path) and not args.force:
+            print(f"[SKIP] 已存在: {title} (使用 --force 可重新以 1080p 高清覆盖)")
+            continue
 
         url = song.get("youtube_url") or ""
         if not url:
@@ -445,6 +517,11 @@ def main():
             continue
 
         # Throttle consecutive Bilibili requests to avoid HTTP 412 risk control
+        stem = media_stem(title, artist, video_identity(url))
+        out_path = os.path.join(RAW_DIR, stem + ".mp4")
+        if args.force and os.path.isfile(out_path):
+            os.remove(out_path)
+
         if is_bilibili_url(url) and bili_downloads > 0:
             time.sleep(2.0)
 

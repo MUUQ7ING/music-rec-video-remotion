@@ -1,14 +1,20 @@
 # AGENTS.md
 
-- Stack: FastAPI (`server.py`, `backend/`), React + Vite (`web/src/`), Remotion (`remotion/`).
+- Stack: FastAPI (`server.py` + `api/routers/`, `backend/`), React + Vite (`web/src/`), Remotion (`remotion/`).
 - UI: Teenage Engineering industrial style (`data-theme` light/dark).
 - Rules:
   - No comments in code unless explicitly asked.
-  - No hardcoded absolute paths; always resolve via `BASE_DIR` / `BASE_PATH`.
+  - Architecture, completed P0 refactor, and the pending task list live in `docs/HANDOFF.md`. Read it before structural changes.
+  - No hardcoded absolute paths; resolve via `backend.settings.settings` (`base_dir`, `playlist_file`, ...).
+  - Cross-module calls go through module objects (`download_mod.download_mv`), never `from x import y` — tests patch those targets.
+  - Routers stay thin: validate input, call `backend/` services, return JSON. No business logic in `api/`.
+  - `server.py` only assembles the app (middleware, static mounts, router registration, entrypoint).
   - Keep `RUNTIME_SONG_FIELDS` stripped and writes atomic in `backend/schema.py`.
+  - Shared TS types are generated: edit `backend/schema.py`, then run `python scripts/export_types.py`. Never hand-edit `generated.ts`.
   - Never mutate real `playlist.json`, `raw/`, `processed/`, or `covers/` in tests.
 - Commands:
   - Frontend build: `npm --prefix web run build`
+  - Type sync: `python scripts/export_types.py` (`--check` to verify)
   - Run: `.venv/bin/python server.py`
   - Test: `.venv/bin/pytest -v -m "not slow"`
   - UI Shots: `MRV_SCREENSHOT_DIR=/tmp/mrv_shots .venv/bin/pytest -v tests/test_frontend_e2e.py`

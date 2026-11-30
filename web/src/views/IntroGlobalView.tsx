@@ -7,7 +7,7 @@ import { TactileButton } from '../components/ui/TactileButton';
 import { useStudioStore } from '../state/useStudioStore';
 import { TRANSITION_OPTIONS, type IntroBgMode } from '../types/studio';
 
-export function IntroGlobalView() {
+export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {}) {
   const {
     playlist,
     introPageCount,
@@ -55,7 +55,7 @@ export function IntroGlobalView() {
       <div className="deck-body">
         <div className="meta-grid intro-grid">
           <Bay
-            title={<PanelLegend label="开场白" legend="Intro" />}
+            title={embedded ? <PanelLegend label="开场白" legend="Intro" /> : "INTRO"}
             right={
               <span className="mono" data-testid="intro-page-badge">
                 {intro.enabled
@@ -145,7 +145,7 @@ export function IntroGlobalView() {
             </div>
           </Bay>
 
-          <div className="meta-col">
+          <div className="meta-col panel-stack">
             <Bay title={<PanelLegend label="全局转场" legend="Transition" />}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="field">

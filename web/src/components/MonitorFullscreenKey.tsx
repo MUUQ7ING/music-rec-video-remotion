@@ -27,7 +27,6 @@ export function MonitorFullscreenKey({ target }: { target: '.monitor-col' | '.se
     <IconKey
       icon={isFullscreen ? 'exit-fullscreen' : 'fullscreen'}
       label={isFullscreen ? 'Exit video fullscreen' : 'Fullscreen video'}
-      active={isFullscreen}
       data-testid="fullscreen-btn"
       onClick={toggleFullscreen}
     />

@@ -1,0 +1,583 @@
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from typing import Callable, Optional
+
+import yt_dlp
+
+from backend import analyze_visuals as visuals_mod
+from backend import download as download_mod
+from backend import lyrics as lyrics_mod
+from backend import netease_audio as netease_audio_mod
+from backend import playlist_service, schema, source_media
+from backend import preprocess as preprocess_mod
+from backend.settings import settings
+from backend.tasks import tasks
+
+
+def preprocess_after_download(
+    index: int,
+    refresh_norm: bool = True,
+    song_key: Optional[tuple[str, str, str]] = None,
+) -> None:
+    playlist = schema.load_playlist(settings.playlist_file)
+    resolved_idx = playlist_service.resolve_song_index(playlist.songs, index, song_key)
+    if resolved_idx is None:
+        return
+    song = playlist.songs[resolved_idx]
+    effective_key = song_key if song_key is not None else playlist_service.make_song_key(song)
+    if refresh_norm:
+        song.normalized_path = ""
+        stale_norm = settings.processed_dir / preprocess_mod.normalized_video_name(song)
+        if stale_norm.is_file():
+            try:
+                stale_norm.unlink()
+            except OSError:
+                pass
+    preprocess_mod.preprocess_song(song, settings.base_dir, force=False, log_fn=tasks.log)
+    with playlist_service.playlist_lock:
+        latest = schema.load_playlist(settings.playlist_file)
+        save_idx = playlist_service.resolve_song_index(latest.songs, resolved_idx, effective_key)
+        if save_idx is None:
+            return
+        latest_song = latest.songs[save_idx]
+        if song.cover_url and not latest_song.cover_url:
+            latest_song.cover_url = song.cover_url
+        if song.cover_path:
+            latest_song.cover_path = song.cover_path
+        if song.normalized_path and latest_song.file_path == song.file_path:
+            latest_song.normalized_path = song.normalized_path
+            source_media.remember_media(latest_song)
+        schema.save_playlist(latest, settings.playlist_file)
+
+
+def auto_search_yt_url(title: str, artist: str) -> str:
+    clean_title = title.split("(")[0].split("（")[0].strip()[:40]
+    query = f"{clean_title} {artist} official MV"
+    with yt_dlp.YoutubeDL(
+        {"quiet": True, "extract_flat": True, "remote_components": ["ejs:github"]}
+    ) as ydl:
+        info = ydl.extract_info(f"ytsearch1:{query}", download=False)
+        entries = info.get("entries", [])
+        if entries:
+            return entries[0].get("url") or entries[0].get("webpage_url") or ""
+    return ""
+
+
+def _download_video(
+    url: str, title: str, artist: str, quality: str, force: bool,
+    progress_fn: Callable[[int], None] | None = None,
+) -> Path | None:
+    raw_dir = settings.raw_dir
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    stem = download_mod.media_stem(title, artist, download_mod.video_identity(url))
+    destination = raw_dir / f"{stem}.mp4"
+    if not force and destination.is_file():
+        return destination
+    with tempfile.TemporaryDirectory(prefix=".download-", dir=raw_dir) as staging:
+        output = Path(staging) / destination.name
+        opts = {"progress_fn": progress_fn} if progress_fn is not None else {}
+        if not download_mod.download_mv(url, str(output), quality=quality, log_fn=tasks.log, **opts):
+            return None
+        output.replace(destination)
+    return destination
+
+
+def worker_download_single(
+    index: int,
+    force: bool,
+    quality: str,
+    song_key: Optional[tuple[str, str, str]] = None,
+) -> None:
+    try:
+        data = playlist_service.load_playlist()
+        songs = data.get("songs", [])
+        resolved_index = playlist_service.resolve_song_index(songs, index, song_key)
+        if resolved_index is None:
+            tasks.log("歌曲已移除或序号无效，跳过下载")
+            return
+
+        song = songs[resolved_index]
+        effective_key = song_key if song_key is not None else playlist_service.make_song_key(song)
+        title, artist = song.get("title", ""), song.get("artist", "")
+        url = song.get("youtube_url", "").strip()
+        tasks.set_progress(current_song=f"{artist} - {title}", progress_percent=15)
+
+        auto_found_url = False
+        if not url:
+            tasks.log(f"未指定 URL，自动搜索: {title}")
+            url = auto_search_yt_url(title, artist)
+            if url:
+                auto_found_url = True
+
+        if not url:
+            tasks.log(f"未找到可用的下载链接: {title}")
+            return
+
+        tasks.log(f"开始下载 {title} ({quality}p)...")
+        progress = 15
+
+        def report(percent: int) -> None:
+            nonlocal progress
+            updated = 15 + percent * 55 // 100
+            if updated > progress:
+                progress = updated
+                tasks.set_progress(progress_percent=progress)
+
+        out_path = _download_video(url, title, artist, quality, force, progress_fn=report)
+        if out_path is not None:
+            with playlist_service.playlist_lock:
+                latest = playlist_service.load_playlist()
+                latest_songs = latest.get("songs", [])
+                target_idx = playlist_service.resolve_song_index(latest_songs, resolved_index, effective_key)
+                if target_idx is None:
+                    tasks.log("下载完成但歌曲已从歌单移除，跳过保存")
+                    return
+                target_song = latest_songs[target_idx]
+                if (target_song.get("youtube_url", "").strip() != song.get("youtube_url", "").strip()
+                        or target_song.get("media_source") != song.get("media_source")):
+                    return
+                if auto_found_url and not target_song.get("youtube_url", "").strip():
+                    target_song["youtube_url"] = url
+                target_model = schema.SongItem.model_validate(target_song)
+                new_raw = out_path.relative_to(settings.base_dir).as_posix()
+                previous_mv = source_media.replace_media(target_model, "video_url", new_raw)
+                target_song.update(target_model.model_dump())
+                playlist_service.save_playlist(latest)
+                for path in playlist_service.cleanup_replaced_mv(previous_mv, new_raw, latest):
+                    tasks.log(f"已清理旧 MV 素材: {path}")
+            tasks.set_progress(progress_percent=75)
+            tasks.log(f"下载成功: {title}")
+            preprocess_after_download(target_idx, refresh_norm=True, song_key=playlist_service.make_song_key(target_song))
+            tasks.set_progress(progress_percent=100)
+        else:
+            tasks.log(f"下载失败: {title}")
+    except Exception as exc:
+        tasks.log(f"下载异常: {exc}")
+
+
+def worker_download_all(force: bool, quality: str) -> None:
+    try:
+        initial_data = playlist_service.load_playlist()
+        initial_songs = initial_data.get("songs", [])
+        song_keys = [(i, playlist_service.make_song_key(song)) for i, song in enumerate(initial_songs)]
+        total = max(1, len(song_keys))
+        bili_lock = threading.Lock()
+        netease_lock = threading.Lock()
+        media_slots = threading.BoundedSemaphore(settings.batch_media_limit)
+        preprocess_lock = threading.Lock()
+        bili_downloads = 0
+        netease_downloads = 0
+
+        def preprocess(index: int, refresh_norm: bool, key: tuple[str, str, str]) -> None:
+            with preprocess_lock, media_slots:
+                preprocess_after_download(index, refresh_norm=refresh_norm, song_key=key)
+
+        raw_dir = settings.raw_dir
+        raw_dir.mkdir(parents=True, exist_ok=True)
+
+        def download_one(i: int, song_key: tuple[str, str, str]) -> None:
+            nonlocal bili_downloads, netease_downloads
+            current = playlist_service.load_playlist()
+            current_songs = current.get("songs", [])
+            target_idx = playlist_service.resolve_song_index(current_songs, i, song_key)
+            if target_idx is None:
+                return
+            song = current_songs[target_idx]
+            title, artist = song.get("title", ""), song.get("artist", "")
+            existing_path = download_mod.resolve_file_path(
+                song.get("file_path", ""),
+                base_dir=str(settings.base_dir),
+                raw_dir=str(raw_dir),
+            )
+            source_mode = song.get("media_source") or "auto"
+            if source_mode == "auto":
+                if existing_path and "_local." in os.path.basename(existing_path):
+                    source_mode = "local"
+                elif song.get("youtube_url", "").strip():
+                    source_mode = "video_url"
+
+            has_raw = bool(existing_path and os.path.isfile(existing_path))
+            is_cover_file = bool(existing_path and Path(existing_path).name.endswith("_cover.mp4"))
+            if not force and source_mode == "netease_cover":
+                normalized = song.get("normalized_path") or ""
+                if (
+                    Path(normalized).name.endswith("_cover_norm.mp4")
+                    and playlist_service.file_exists(normalized)
+                ):
+                    tasks.log(f"跳过已完成的封面合成: {title}")
+                    return
+            if not force and has_raw and (source_mode == "netease_cover") == is_cover_file:
+                tasks.log(f"跳过已存在: {title}")
+                preprocess(target_idx, False, song_key)
+                return
+
+            if source_mode == "local":
+                if existing_path and os.path.isfile(existing_path):
+                    preprocess(target_idx, False, song_key)
+                else:
+                    tasks.log(f"[{title}] 设为本地视频但尚未上传文件，跳过")
+                return
+
+            if source_mode == "netease_cover":
+                with netease_lock:
+                    if netease_downloads > 0:
+                        time.sleep(1.5)
+                    try:
+                        playlist_model = schema.load_playlist(settings.playlist_file)
+                        ne_idx = playlist_service.resolve_song_index(
+                            playlist_model.songs, target_idx, song_key
+                        )
+                        if ne_idx is None:
+                            return
+                        source_song = playlist_model.songs[ne_idx]
+                        with media_slots:
+                            res = netease_audio_mod.download_netease_for_song(
+                                song=source_song,
+                                base_dir=settings.base_dir,
+                                mode="video",
+                                quality=None,
+                                force=force,
+                                width=playlist_model.resolution.width,
+                                height=playlist_model.resolution.height,
+                                fps=min(playlist_model.fps, 30),
+                                log_fn=tasks.log,
+                            )
+                        netease_downloads += 1
+                        with playlist_service.playlist_lock:
+                            latest_playlist = schema.load_playlist(settings.playlist_file)
+                            save_idx = playlist_service.resolve_song_index(
+                                latest_playlist.songs, ne_idx, song_key
+                            )
+                            if save_idx is not None:
+                                latest_song = latest_playlist.songs[save_idx]
+                                if latest_song.media_source != song.get("media_source"):
+                                    return
+                                source_media.replace_media(latest_song, "netease_cover", source_song.file_path)
+                                if not latest_song.netease_id:
+                                    latest_song.netease_id = source_song.netease_id
+                                latest_song.cover_path = source_song.cover_path
+                                latest_song.audio_path = source_song.audio_path
+                                schema.save_playlist(latest_playlist, settings.playlist_file)
+
+                        if save_idx is not None:
+                            preprocess(save_idx, True, playlist_service.make_song_key(latest_song))
+                        tasks.log(f"封面合成 MV [{i + 1}/{total}] {title} ({res['quality']})")
+                    except Exception as netease_error:
+                        netease_downloads += 1
+                        tasks.log(f"封面合成 MV失败 ({title}): {netease_error}")
+                    return
+
+            auto_found_url = False
+            url = song.get("youtube_url", "").strip()
+            if not url:
+                url = auto_search_yt_url(title, artist)
+                if url:
+                    auto_found_url = True
+
+            if not url:
+                tasks.log(f"未找到链接: {title}，跳过")
+                return
+
+            tasks.log(f"下载 [{i + 1}/{total}] {title}...")
+            if download_mod.is_bilibili_url(url):
+                with bili_lock:
+                    if bili_downloads > 0:
+                        tasks.log("[B站] 节流等待 2 秒以防风控...")
+                        time.sleep(2.0)
+                    bili_downloads += 1
+                    with media_slots:
+                        out_path = _download_video(url, title, artist, quality, force)
+            else:
+                with media_slots:
+                    out_path = _download_video(url, title, artist, quality, force)
+
+            if out_path is None:
+                tasks.log(f"下载失败: {title}")
+                return
+            with playlist_service.playlist_lock:
+                latest = playlist_service.load_playlist()
+                latest_songs = latest.get("songs", [])
+                save_idx = playlist_service.resolve_song_index(latest_songs, target_idx, song_key)
+                if save_idx is None:
+                    tasks.log(f"下载完成但歌曲已移除: {title}")
+                    return
+                latest_song = latest_songs[save_idx]
+                if (latest_song.get("youtube_url", "").strip() != song.get("youtube_url", "").strip()
+                        or latest_song.get("media_source") != song.get("media_source")):
+                    return
+                if auto_found_url and not latest_song.get("youtube_url", "").strip():
+                    latest_song["youtube_url"] = url
+                target_model = schema.SongItem.model_validate(latest_song)
+                new_raw = out_path.relative_to(settings.base_dir).as_posix()
+                previous_mv = source_media.replace_media(target_model, "video_url", new_raw)
+                latest_song.update(target_model.model_dump())
+                playlist_service.save_playlist(latest)
+                for path in playlist_service.cleanup_replaced_mv(previous_mv, new_raw, latest):
+                    tasks.log(f"已清理旧 MV 素材: {path}")
+            tasks.log(f"下载成功: {title}")
+            preprocess(save_idx, True, playlist_service.make_song_key(latest_song))
+
+        with ThreadPoolExecutor(max_workers=settings.batch_download_workers) as executor:
+            pending = {executor.submit(download_one, i, key): key for i, key in song_keys}
+            for completed, future in enumerate(as_completed(pending), start=1):
+                key = pending[future]
+                try:
+                    future.result()
+                except Exception as song_error:
+                    tasks.log(f"下载异常 ({key[1]}): {song_error}")
+                tasks.set_progress(
+                    current_song=f"已处理 {completed}/{total} 首",
+                    progress_percent=int(completed * 100 / total),
+                )
+
+        tasks.set_progress(progress_percent=100)
+        tasks.log("全部下载流程结束")
+    except Exception as exc:
+        tasks.log(f"批量下载中断: {exc}")
+
+
+def worker_netease_audio_single(
+    index: int,
+    mode: str,
+    quality: Optional[str],
+    force: bool,
+    song_key: Optional[tuple[str, str, str]] = None,
+) -> None:
+    try:
+        playlist = schema.load_playlist(settings.playlist_file)
+        resolved_index = playlist_service.resolve_song_index(playlist.songs, index, song_key)
+        if resolved_index is None:
+            tasks.log("歌曲已移除或序号无效，跳过下载")
+            return
+        song = playlist.songs[resolved_index]
+        effective_key = song_key if song_key is not None else playlist_service.make_song_key(song)
+        mode_label = "封面合成 1080p MP4" if mode == "video" else "纯音频"
+        tasks.set_progress(
+            current_song=f"网易云({mode_label}): {song.artist} - {song.title}",
+            progress_percent=15,
+        )
+
+        previous_lyrics = song.lyrics_path
+        result = None
+        if mode == "audio" and not force and playlist_service.file_exists(song.audio_path):
+            tasks.log(f"使用已有音频，检查歌词: {song.title}")
+        else:
+            tasks.log(f"开始下载网易云音源 ({mode_label}): {song.artist} - {song.title}")
+            result = netease_audio_mod.download_netease_for_song(
+                song=song,
+                base_dir=settings.base_dir,
+                mode=mode,
+                quality=quality,
+                force=force,
+                width=playlist.resolution.width,
+                height=playlist.resolution.height,
+                fps=min(playlist.fps, 30),
+                log_fn=tasks.log,
+            )
+
+        if mode == "audio":
+            try:
+                if lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, log=tasks.log):
+                    tasks.log(f"歌词已就绪: {song.title}")
+                else:
+                    tasks.log(f"未找到可用歌词: {song.title}")
+            except Exception as lyrics_error:
+                tasks.log(f"歌词同步失败 ({song.title}): {lyrics_error}")
+
+        with playlist_service.playlist_lock:
+            latest = schema.load_playlist(settings.playlist_file)
+            save_idx = playlist_service.resolve_song_index(latest.songs, resolved_index, effective_key)
+            if save_idx is None:
+                tasks.log("下载完成但歌曲已从歌单移除，跳过保存")
+                return
+            latest_song = latest.songs[save_idx]
+            if song.netease_id and not latest_song.netease_id:
+                latest_song.netease_id = song.netease_id
+            if latest_song.netease_id and latest_song.netease_id != song.netease_id:
+                return
+            if mode == "audio" and song.lyrics_path and latest_song.lyrics_path == previous_lyrics:
+                latest_song.lyrics_path = song.lyrics_path
+            if song.audio_path:
+                latest_song.audio_path = song.audio_path
+            if mode == "video":
+                if song.cover_url and not latest_song.cover_url:
+                    latest_song.cover_url = song.cover_url
+                if song.cover_path:
+                    latest_song.cover_path = song.cover_path
+                if song.file_path:
+                    source_media.replace_media(latest_song, "netease_cover", song.file_path)
+            schema.save_playlist(latest, settings.playlist_file)
+        tasks.set_progress(progress_percent=80)
+
+        if mode == "video" and result is not None:
+            if latest_song.file_path == song.file_path:
+                preprocess_after_download(save_idx, refresh_norm=True, song_key=effective_key)
+            tasks.log(f"网易云音源 + 封面合成完成: {song.title} ({result['quality']})")
+        elif result is not None:
+            tasks.log(f"网易云纯音频下载完成: {song.title} ({result['quality']})")
+        tasks.set_progress(progress_percent=100)
+    except Exception as exc:
+        tasks.log(f"网易云音源下载失败: {exc}")
+
+
+def worker_netease_audio_batch(
+    mode: str, quality: Optional[str], force: bool, missing_only: bool
+) -> None:
+    try:
+        initial_playlist = schema.load_playlist(settings.playlist_file)
+        song_keys = [
+            (i, playlist_service.make_song_key(song))
+            for i, song in enumerate(initial_playlist.songs)
+        ]
+        total = max(1, len(song_keys))
+        processed_requests = 0
+
+        for i, song_key in song_keys:
+            current = schema.load_playlist(settings.playlist_file)
+            target_idx = playlist_service.resolve_song_index(current.songs, i, song_key)
+            if target_idx is None:
+                continue
+            song = current.songs[target_idx]
+            tasks.set_progress(
+                current_song=f"网易云 [{i + 1}/{len(song_keys)}] {song.title}",
+                progress_percent=int((i / total) * 100),
+            )
+
+            if missing_only:
+                if mode == "video" and playlist_service.file_exists(song.file_path):
+                    tasks.log(f"[跳过] 已有视频素材: {song.title}")
+                    continue
+                if mode == "audio" and playlist_service.file_exists(song.audio_path):
+                    tasks.log(f"[跳过] 已有纯音频: {song.title}")
+                    continue
+
+            if processed_requests > 0:
+                time.sleep(1.5)
+
+            try:
+                res = netease_audio_mod.download_netease_for_song(
+                    song=song,
+                    base_dir=settings.base_dir,
+                    mode=mode,
+                    quality=quality,
+                    force=force,
+                    width=current.resolution.width,
+                    height=current.resolution.height,
+                    fps=min(current.fps, 30),
+                    log_fn=tasks.log,
+                )
+                processed_requests += 1
+                latest = schema.load_playlist(settings.playlist_file)
+                save_idx = playlist_service.resolve_song_index(
+                    latest.songs, target_idx, song_key
+                )
+                if save_idx is None:
+                    tasks.log(f"下载完成但歌曲已移除: {song.title}")
+                    continue
+                latest_song = latest.songs[save_idx]
+                if song.netease_id and not latest_song.netease_id:
+                    latest_song.netease_id = song.netease_id
+                if song.audio_path:
+                    latest_song.audio_path = song.audio_path
+                if mode == "video":
+                    if song.cover_url and not latest_song.cover_url:
+                        latest_song.cover_url = song.cover_url
+                    if song.cover_path:
+                        latest_song.cover_path = song.cover_path
+                    if song.file_path:
+                        source_media.replace_media(latest_song, "netease_cover", song.file_path)
+                schema.save_playlist(latest, settings.playlist_file)
+                if mode == "video" and latest_song.file_path == song.file_path:
+                    preprocess_after_download(save_idx, refresh_norm=True, song_key=song_key)
+                tasks.log(f"[{i + 1}/{len(song_keys)}] {song.title} ({res['quality']})")
+            except Exception as song_error:
+                processed_requests += 1
+                tasks.log(f"网易云下载异常 ({song.title}): {song_error}")
+
+        tasks.set_progress(progress_percent=100)
+        tasks.log("网易云音源批量任务完成")
+    except Exception as exc:
+        tasks.log(f"网易云批量任务中断: {exc}")
+
+
+def worker_preprocess(force: bool) -> None:
+    try:
+        initial_playlist = schema.load_playlist(settings.playlist_file)
+        song_keys = [
+            (i, playlist_service.make_song_key(song))
+            for i, song in enumerate(initial_playlist.songs)
+        ]
+        total = max(1, len(song_keys))
+        for i, song_key in song_keys:
+            current = schema.load_playlist(settings.playlist_file)
+            target_idx = playlist_service.resolve_song_index(current.songs, i, song_key)
+            if target_idx is None:
+                continue
+            song = current.songs[target_idx]
+            tasks.set_progress(
+                current_song=f"预处理 [{i + 1}/{len(song_keys)}] {song.title}",
+                progress_percent=int((i / total) * 100),
+            )
+            preprocess_mod.preprocess_song(song, settings.base_dir, force=force, log_fn=tasks.log)
+            with playlist_service.playlist_lock:
+                latest = schema.load_playlist(settings.playlist_file)
+                save_idx = playlist_service.resolve_song_index(latest.songs, target_idx, song_key)
+                if save_idx is None:
+                    continue
+                latest_song = latest.songs[save_idx]
+                if song.cover_url and not latest_song.cover_url:
+                    latest_song.cover_url = song.cover_url
+                if song.cover_path:
+                    latest_song.cover_path = song.cover_path
+                if song.normalized_path and latest_song.file_path == song.file_path:
+                    latest_song.normalized_path = song.normalized_path
+                    source_media.remember_media(latest_song)
+                schema.save_playlist(latest, settings.playlist_file)
+        tasks.set_progress(progress_percent=100)
+        tasks.log("全部素材预处理 (1:1 封面 + -14 LUFS 响度统一) 完成")
+    except Exception as exc:
+        tasks.log(f"预处理异常: {exc}")
+
+
+def worker_analyze_visuals() -> None:
+    try:
+        initial_playlist = schema.load_playlist(settings.playlist_file)
+        song_keys = [
+            (i, playlist_service.make_song_key(song))
+            for i, song in enumerate(initial_playlist.songs)
+        ]
+        total = max(1, len(song_keys))
+        for i, song_key in song_keys:
+            current_playlist = schema.load_playlist(settings.playlist_file)
+            target_idx = playlist_service.resolve_song_index(current_playlist.songs, i, song_key)
+            if target_idx is None:
+                continue
+            song = current_playlist.songs[target_idx]
+            tasks.set_progress(
+                current_song=f"分析 {song.title}", progress_percent=int((i / total) * 100)
+            )
+            original_bright = dict(song.detected_bright)
+            lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, force=False, log=tasks.log)
+            summary = visuals_mod.analyze_song_visuals(song, settings.base_dir, log=tasks.log)
+            latest_playlist = schema.load_playlist(settings.playlist_file)
+            save_idx = playlist_service.resolve_song_index(latest_playlist.songs, target_idx, song_key)
+            if save_idx is None:
+                continue
+            latest_song = latest_playlist.songs[save_idx]
+            if song.netease_id and not latest_song.netease_id:
+                latest_song.netease_id = song.netease_id
+            if song.lyrics_path:
+                latest_song.lyrics_path = song.lyrics_path
+            if summary or song.detected_bright != original_bright:
+                latest_song.detected_bright = song.detected_bright
+            schema.save_playlist(latest_playlist, settings.playlist_file)
+        tasks.set_progress(progress_percent=100)
+        tasks.log("视觉亮度与双语歌词分析完成")
+    except Exception as exc:
+        tasks.log(f"视觉分析异常: {exc}")

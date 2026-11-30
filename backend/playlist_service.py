@@ -1,0 +1,256 @@
+from __future__ import annotations
+
+import os
+import re
+import threading
+from pathlib import Path
+from typing import Optional
+
+from fastapi import HTTPException
+
+from backend import download as download_mod
+from backend import schema, source_media
+from backend.schema import PlaylistConfig
+from backend.settings import settings
+from backend.tasks import tasks
+
+SONG_MEDIA_PATH_FIELDS = ("file_path", "normalized_path", "audio_path", "cover_path", "lyrics_path")
+CLEANABLE_MEDIA_DIRS = ("raw", "processed", "audio", "covers", "lyrics")
+PROJECT_ID_PATTERN = re.compile(r"default|[a-f0-9]{32}")
+
+playlist_lock = threading.RLock()
+
+
+def load_playlist() -> dict:
+    playlist = schema.load_playlist(settings.playlist_file)
+    for song in playlist.songs:
+        source_media.recover_media(song)
+        if song.media_source != "auto":
+            asset = (song.media_by_source or {}).get(song.media_source)
+            song.file_path = asset.file_path if asset else ""
+            song.normalized_path = asset.normalized_path if asset else ""
+    return playlist.model_dump()
+
+
+def save_playlist(data: dict) -> None:
+    model = PlaylistConfig.model_validate(data)
+    for song in model.songs:
+        file_path = song.file_path
+        if not file_path:
+            continue
+        resolved = download_mod.resolve_file_path(
+            file_path, base_dir=str(settings.base_dir), raw_dir=str(settings.raw_dir)
+        )
+        if os.path.isabs(resolved) and os.path.isfile(resolved):
+            song.file_path = download_mod.to_relative_path(resolved, base_dir=str(settings.base_dir))
+        elif os.path.isabs(file_path):
+            song.file_path = download_mod.to_relative_path(file_path, base_dir=str(settings.base_dir))
+    schema.save_playlist(model, settings.playlist_file)
+
+
+def resolve_path(rel_or_abs: str) -> str:
+    return download_mod.resolve_file_path(
+        rel_or_abs, base_dir=str(settings.base_dir), raw_dir=str(settings.raw_dir)
+    )
+
+
+def file_exists(rel_or_abs: str) -> bool:
+    path = resolve_path(rel_or_abs)
+    return bool(path and os.path.isfile(path))
+
+
+def file_size_mb(rel_or_abs: str) -> float:
+    path = resolve_path(rel_or_abs)
+    if not path or not os.path.isfile(path):
+        return 0.0
+    try:
+        return round(os.path.getsize(path) / 1024 / 1024, 2)
+    except OSError:
+        return 0.0
+
+
+def make_song_key(song) -> tuple[str, str, str]:
+    get = song.get if isinstance(song, dict) else lambda key: getattr(song, key, None)
+    netease_id = str(get("netease_id") or "").strip()
+    url = str(get("youtube_url") or "").strip()
+    qq_id = str(get("qq_music_id") or "").strip()
+    identity = (f"qq_music:{qq_id}" if qq_id else
+                f"netease:{netease_id}" if netease_id else download_mod.video_identity(url))
+    return (identity, str(get("title") or "").strip(), str(get("artist") or "").strip())
+
+
+def resolve_song_index(
+    songs: list, fallback_index: int, song_key: Optional[tuple[str, str, str]]
+) -> Optional[int]:
+    if not songs:
+        return None
+    if song_key is None:
+        return fallback_index if 0 <= fallback_index < len(songs) else None
+    identity, title, artist = song_key
+    keys = [make_song_key(song) for song in songs]
+    if 0 <= fallback_index < len(keys) and keys[fallback_index] == song_key:
+        return fallback_index
+    if song_key in keys:
+        return keys.index(song_key)
+    if identity:
+        matches = [idx for idx, key in enumerate(keys) if key[0] == identity]
+    else:
+        matches = [idx for idx, key in enumerate(keys) if key[1:] == (title, artist)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _resolve_cleanable_media_file(raw_path: str, base_root: Path) -> Optional[Path]:
+    rel = (raw_path or "").strip()
+    if not rel or rel.startswith(("http://", "https://", "/")):
+        return None
+    path = (base_root / rel).resolve()
+    for sub in CLEANABLE_MEDIA_DIRS:
+        allowed_root = (base_root / sub).resolve()
+        try:
+            path.relative_to(allowed_root)
+            return path
+        except ValueError:
+            continue
+    return None
+
+
+def _collect_song_media_paths(songs: list, base_root: Path, *, include_absolute: bool = False) -> set[Path]:
+    paths: set[Path] = set()
+    for song in songs:
+        if not isinstance(song, dict):
+            continue
+        media_sources = song.get("media_by_source") or {}
+        for assets in (song, *media_sources.values()):
+            if not isinstance(assets, dict):
+                continue
+            for field in SONG_MEDIA_PATH_FIELDS:
+                value = str(assets.get(field) or "")
+                if include_absolute and os.path.isabs(value):
+                    value = download_mod.resolve_file_path(
+                        value, base_dir=str(base_root), raw_dir=str(base_root / "raw")
+                    )
+                    path = Path(value).resolve()
+                    value = path.relative_to(base_root).as_posix() if path.is_relative_to(base_root) else ""
+                resolved = _resolve_cleanable_media_file(value, base_root)
+                if resolved is not None:
+                    paths.add(resolved)
+    return paths
+
+
+def cleanup_unreferenced_song_files(prev_playlist: dict, next_playlist: dict) -> list[str]:
+    base_root = Path(settings.playlist_file).resolve().parent
+    prev_songs = prev_playlist.get("songs") or []
+    next_songs = next_playlist.get("songs") or []
+
+    candidates = _collect_song_media_paths(prev_songs, base_root)
+    next_keys = {
+        (str(song.get("title") or ""), str(song.get("artist") or ""))
+        for song in next_songs
+        if isinstance(song, dict)
+    }
+    for song in prev_songs:
+        if not isinstance(song, dict):
+            continue
+        title = str(song.get("title") or "")
+        artist = str(song.get("artist") or "")
+        if (title, artist) in next_keys or (not title and not artist):
+            continue
+        song_slug = download_mod.slug(title, artist)
+        for extra in (
+            f"raw/{song_slug}_cover.mp4",
+            f"processed/{song_slug}_norm.mp4",
+            f"lyrics/{song_slug}.json",
+        ):
+            resolved = _resolve_cleanable_media_file(extra, base_root)
+            if resolved is not None:
+                candidates.add(resolved)
+
+    return _delete_unreferenced_media(candidates, next_playlist, base_root)
+
+
+def cleanup_replaced_mv(previous: schema.SourceMedia | None, new_raw: str, playlist: dict) -> list[str]:
+    if previous is None:
+        return []
+    base_root = settings.base_dir.resolve()
+    previous_raw = _resolve_cleanable_media_file(previous.file_path, base_root)
+    if previous_raw is not None and previous_raw == _resolve_cleanable_media_file(new_raw, base_root):
+        return []
+
+    candidates = set()
+    for value, folder in ((previous.file_path, "raw"), (previous.normalized_path, "processed")):
+        path = _resolve_cleanable_media_file(value, base_root)
+        if (
+            path is not None
+            and path.is_relative_to((base_root / folder).resolve())
+            and path.suffix.lower() == ".mp4"
+            and not re.search(r"_(?:cover|local)(?:_norm)?$", path.stem, re.IGNORECASE)
+        ):
+            candidates.add(path)
+    return _delete_unreferenced_media(candidates, playlist, base_root)
+
+
+def _delete_unreferenced_media(candidates: set[Path], next_playlist: dict, base_root: Path) -> list[str]:
+    if not candidates:
+        return []
+
+    referenced = _collect_song_media_paths(next_playlist.get("songs") or [], base_root, include_absolute=True)
+    active_id = str(next_playlist.get("project_id") or "default")
+    for project_id, project_path in saved_projects().items():
+        if project_id == active_id:
+            continue
+        try:
+            project_config = schema.load_playlist(project_path).model_dump()
+            referenced |= _collect_song_media_paths(project_config.get("songs") or [], base_root, include_absolute=True)
+        except Exception:
+            continue
+
+    deleted: list[str] = []
+    for candidate in sorted(candidates):
+        if candidate in referenced or not candidate.is_file():
+            continue
+        try:
+            candidate.unlink()
+            try:
+                deleted.append(candidate.relative_to(base_root).as_posix())
+            except ValueError:
+                deleted.append(candidate.name)
+        except OSError:
+            continue
+    return deleted
+
+
+def project_directory() -> Path:
+    return settings.projects_dir
+
+
+def project_path(project_id: str) -> Path:
+    return project_directory() / project_id / "playlist.json"
+
+
+def archived_project_path(project_id: str) -> Path:
+    return project_directory() / ".trash" / f"{project_id}.json"
+
+
+def saved_projects() -> dict[str, Path]:
+    directory = project_directory()
+    if not directory.is_dir():
+        return {}
+    candidates = {path.stem: path for path in directory.glob("*.json")}
+    candidates.update({path.parent.name: path for path in directory.glob("*/playlist.json")})
+    return {
+        project_id: path
+        for project_id, path in sorted(candidates.items())
+        if PROJECT_ID_PATTERN.fullmatch(project_id)
+        and not archived_project_path(project_id).is_file()
+    }
+
+
+def activate_project(config: dict) -> None:
+    if tasks.busy():
+        raise HTTPException(status_code=409, detail="请等待当前任务结束再切换项目")
+    current = load_playlist()
+    current_id = current.get("project_id", "default")
+    if not PROJECT_ID_PATTERN.fullmatch(str(current_id)):
+        raise HTTPException(status_code=400, detail="无效的项目 ID")
+    schema.save_playlist(current, project_path(current_id))
+    schema.save_playlist(config, settings.playlist_file)

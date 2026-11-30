@@ -1,4 +1,6 @@
 import { registerRoot } from 'remotion';
-import { RemotionRoot } from './Root';
+import defaultPlaylist from '../../playlist.json';
+import { createRemotionRoot } from './Root';
+import type { PlaylistConfig } from './types';
 
-registerRoot(RemotionRoot);
+registerRoot(createRemotionRoot(defaultPlaylist as PlaylistConfig));

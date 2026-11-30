@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import json
+import os
+
+from fastapi import APIRouter, HTTPException
+
+from backend import lyrics as lyrics_mod
+from backend import playlist_service, schema
+from backend.settings import settings
+from backend.tasks import tasks
+
+router = APIRouter()
+
+
+@router.get("/api/lyrics/{index}")
+def get_song_lyrics(index: int):
+    playlist = schema.load_playlist(settings.playlist_file)
+    if index < 0 or index >= len(playlist.songs):
+        raise HTTPException(status_code=404, detail="Song index out of range")
+    song = playlist.songs[index]
+    lyrics_path = playlist_service.resolve_path(song.lyrics_path)
+    if lyrics_path and os.path.isfile(lyrics_path):
+        try:
+            with open(lyrics_path, "r", encoding="utf-8") as handle:
+                return json.load(handle)
+        except Exception:
+            pass
+    return {"lines": [], "has_translation": False}
+
+
+@router.post("/api/lyrics/{index}")
+def fetch_single_lyrics(index: int):
+    playlist = schema.load_playlist(settings.playlist_file)
+    if index < 0 or index >= len(playlist.songs):
+        raise HTTPException(status_code=404, detail="Song index out of range")
+    song = playlist.songs[index]
+    song_key = playlist_service.make_song_key(song)
+    output = lyrics_mod.fetch_and_save_lyrics(
+        song, settings.base_dir, force=True, log=tasks.log
+    )
+    if output and output.is_file():
+        latest = schema.load_playlist(settings.playlist_file)
+        save_idx = playlist_service.resolve_song_index(latest.songs, index, song_key)
+        if save_idx is not None:
+            latest_song = latest.songs[save_idx]
+            if song.netease_id and not latest_song.netease_id:
+                latest_song.netease_id = song.netease_id
+            if song.lyrics_path:
+                latest_song.lyrics_path = song.lyrics_path
+            schema.save_playlist(latest, settings.playlist_file)
+        return json.loads(output.read_text(encoding="utf-8"))
+    return {"lines": [], "has_translation": False}

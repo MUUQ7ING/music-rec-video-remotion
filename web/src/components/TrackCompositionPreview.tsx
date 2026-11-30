@@ -253,6 +253,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
         </div>
         {activeView === 'song' && chosen && (
           <ReasonPanel
+            bilingual={false}
             onStamp={index => {
               const current = player.current?.getCurrentFrame() ?? chosen.start;
               const clipFrame = Math.max(0, Math.min(chosen.durationFrames - 1, current - chosen.start));
@@ -264,7 +265,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       <div className="full-inspector">
         <ColumnDivider side="sequence" />
         <div className="song-inspector">
-          {activeView === 'intro' ? <IntroGlobalView /> : <StageFxView embedded compact>
+          {activeView === 'intro' ? <IntroGlobalView embedded /> : <StageFxView embedded compact>
             {chosen && (
               <Bay
                 title={`CLIP ${activeClipIdx + 1} / ${activeClips.length}`}

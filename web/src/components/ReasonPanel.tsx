@@ -1,9 +1,10 @@
+import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
 import { useStudioStore } from '../state/useStudioStore';
 import { splitReasonParagraphs } from '../utils/time';
 import { Segmented } from './ui/Segmented';
 
-export function ReasonPanel({ onStamp }: { onStamp?: (index: number) => void } = {}) {
+export function ReasonPanel({ onStamp, bilingual = true }: { onStamp?: (index: number) => void; bilingual?: boolean } = {}) {
   const {
     activeClipIdx,
     activeClip,
@@ -23,7 +24,7 @@ export function ReasonPanel({ onStamp }: { onStamp?: (index: number) => void } =
   return (
     <section className="panel-box reason-col" data-testid="reason-panel">
       <div className="panel-head">
-        <span>COPY · {activeClipIdx + 1}</span>
+        {bilingual ? <PanelLegend label="文案" legend={`Copy · ${activeClipIdx + 1}`} /> : <span>COPY · {activeClipIdx + 1}</span>}
         <Segmented
           value={reasonMode}
           onChange={setClipReasonMode}

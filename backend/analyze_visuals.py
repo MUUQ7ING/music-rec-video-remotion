@@ -1,4 +1,4 @@
-"""analyze_visuals.py — Per-region brightness analysis & static-cover MV beat-reactive motion extractor.
+"""analyze_visuals.py — Per-region brightness analysis and static-cover detection.
 
 1. Samples 8 frames across each song's [start, end] clip to compute perceived luminance (0..255)
    in three UI text zones (top-left #index, top-right reason, bottom floating glass bar).
@@ -7,15 +7,10 @@
 2. Automatically detects static-cover MVs via dual criteria:
    - Low native frame rate (<= 10 fps), OR
    - Low inter-frame pixel Mean Absolute Difference (MAD < 2.5) across 5 sampled frames.
-3. For static-cover MVs (or songs with beat_motion == "on"), extracts a 40-160 Hz sub-bass/kick
-   envelope at 12 Hz and writes smooth scale pulse (104% -> 107.5%) + subtle shake (+/- 4px)
-   keyframes to processed/<slug>_beat.json for native Premiere Pro GPU Motion animation.
 """
 
 from __future__ import annotations
 
-import json
-import math
 import subprocess
 from pathlib import Path
 from typing import Callable
@@ -27,7 +22,6 @@ from backend.schema import SongItem, load_playlist, save_playlist
 
 # Sampled analysis resolution (16:9 scaled down for ultra-fast numpy analysis)
 AN_W, AN_H = 320, 180
-BEAT_HZ = 12.0
 
 
 def probe_video_fps(media_path: Path) -> float:
@@ -143,82 +137,12 @@ def analyze_brightness_and_static(
     return detected_bright, is_static, round(avg_mad, 2)
 
 
-def extract_beat_keyframes(
-    ffmpeg: str,
-    media_path: Path,
-    start_sec: float,
-    dur_sec: float,
-    base_scale: float = 104.0,
-    max_pulse: float = 3.5,
-    max_shake_px: float = 4.0,
-) -> list[dict]:
-    """Compute 12 Hz low-frequency kick/bass reactive scale & subtle shake keyframes."""
-    samples = extract_mono_pcm(ffmpeg, media_path, start_sec, dur_sec)
-    if samples.size == 0:
-        return []
-
-    fft_size = 2048
-    freqs = np.fft.rfftfreq(fft_size, d=1.0 / SAMPLE_RATE)
-    lo = int(np.searchsorted(freqs, 40.0))
-    hi = int(np.searchsorted(freqs, 160.0))
-    hi = max(lo + 1, hi)
-    window = np.hanning(fft_size).astype(np.float32)
-
-    n_steps = max(2, int(math.ceil(dur_sec * BEAT_HZ)))
-    hop = SAMPLE_RATE / BEAT_HZ
-    raw_energy = np.zeros(n_steps, dtype=np.float32)
-
-    total = len(samples)
-    for i in range(n_steps):
-        center = int(i * hop)
-        s0 = center - fft_size // 2
-        if s0 < 0 or s0 + fft_size > total:
-            chunk = np.zeros(fft_size, dtype=np.float32)
-            src_s = max(0, s0)
-            src_e = min(total, s0 + fft_size)
-            dst_s = src_s - s0
-            if src_e > src_s:
-                chunk[dst_s : dst_s + (src_e - src_s)] = samples[src_s:src_e]
-        else:
-            chunk = samples[s0 : s0 + fft_size]
-        mag = np.abs(np.fft.rfft(chunk * window))
-        raw_energy[i] = float(np.mean(mag[lo:hi]))
-
-    # Emphasize bass transients (onset punch above local moving baseline)
-    ref = float(np.percentile(raw_energy, 95)) if raw_energy.size > 0 else 1.0
-    if ref < 1e-5:
-        ref = 1.0
-    norm = np.clip(raw_energy / ref, 0.0, 1.0)
-    # Apply power curve so quiet passages stay calm and kick hits pop cleanly
-    punch = norm ** 1.6
-
-    # Smooth attack/decay for organic breathing feel
-    env = np.zeros_like(punch)
-    prev = 0.0
-    for i in range(n_steps):
-        cur = float(punch[i])
-        prev = prev * 0.35 + cur * 0.65 if cur > prev else prev * 0.70 + cur * 0.30
-        env[i] = prev
-
-    keyframes: list[dict] = []
-    for i in range(n_steps):
-        t = round(min(dur_sec, i / BEAT_HZ), 3)
-        e = float(env[i])
-        scale = round(base_scale + e * max_pulse, 2)
-        # Smooth organic micro-shake driven by beat energy (zero abrupt jumps)
-        dx = round(math.sin(t * 9.5) * e * max_shake_px, 2)
-        dy = round(math.cos(t * 7.3) * e * (max_shake_px * 0.8), 2)
-        keyframes.append({"t": t, "scale": scale, "dx": dx, "dy": dy})
-
-    return keyframes
-
-
 def analyze_song_visuals(
     song: SongItem,
     project_root: Path,
     log: Callable[[str], None] | None = None,
 ) -> dict:
-    """Run brightness & static-MV beat analysis for a single song and update its fields."""
+    """Run brightness and static-cover analysis for a single song and update its fields."""
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         return {}
@@ -260,7 +184,7 @@ def main():
         analyze_song_visuals(song, project_root, log=print)
 
     save_playlist(playlist, playlist_path)
-    print("Visual analysis (brightness + static-MV beat curves) saved to playlist.json.")
+    print("Visual analysis saved to playlist.json.")
 
 
 if __name__ == "__main__":

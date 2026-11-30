@@ -1700,15 +1700,6 @@ body,
   color: #f4f4f0;
 }
 
-.stage-cover-hero {
-  width: 148px;
-  height: 148px;
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--bg-screen-grid);
-  object-fit: cover;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-}
-
 .stage-focus-foot {
   display: flex;
   align-items: center;
@@ -1759,40 +1750,6 @@ body,
 .drop-zone.drag-active {
   border-color: var(--accent);
   background: var(--accent-soft);
-}
-
-.netease-synth-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.netease-synth-head {
-  display: grid;
-  grid-template-columns: 64px 1fr;
-  align-items: center;
-  gap: 10px;
-}
-
-.netease-synth-cover {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-screen);
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono);
-  font-size: var(--type-legend);
-  color: var(--screen-dim);
-}
-
-.netease-synth-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .meta-grid {
@@ -1923,11 +1880,19 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  color: var(--ink-dim);
+}
+
+.fx-block-head,
+.fx-control-label {
   font-family: var(--font-mono);
   font-size: var(--type-legend);
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--ink-dim);
+}
+
+.fx-control-label {
+  color: var(--ink);
 }
 
 .fx-block-title {

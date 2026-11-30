@@ -7,12 +7,12 @@
   --keycap-wall-dark: #0f0f0e;
   --keycap-wall-accent: #8d2e0d;
   --flat-key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 4px 0 var(--keycap-wall), 0 6px 8px -2px rgba(27, 26, 24, 0.15);
-  --flat-key-shadow-press: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 1px 0 var(--keycap-wall), 0 1px 2px rgba(27, 26, 24, 0.1);
+  --flat-key-shadow-press: inset 0 3px 6px rgba(27, 26, 24, 0.34), inset 0 0 0 1px rgba(27, 26, 24, 0.22);
   --flat-key-shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 3px 0 var(--keycap-wall), 0 4px 6px -2px rgba(27, 26, 24, 0.13);
   --flat-key-shadow-dark: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 0 var(--keycap-wall-dark), 0 6px 8px -2px rgba(15, 15, 14, 0.24);
-  --flat-key-shadow-dark-press: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 0 var(--keycap-wall-dark);
+  --flat-key-shadow-dark-press: inset 0 3px 6px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.13);
   --flat-key-shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 0 var(--keycap-wall-accent), 0 6px 8px -2px rgba(141, 46, 13, 0.24);
-  --flat-key-shadow-accent-press: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 0 var(--keycap-wall-accent);
+  --flat-key-shadow-accent-press: inset 0 3px 6px rgba(84, 25, 7, 0.62), inset 0 0 0 1px rgba(84, 25, 7, 0.32);
   --flat-row-hover: rgba(27, 26, 24, 0.05);
   --flat-pill-bg: rgba(27, 26, 24, 0.065);
   --flat-active-soft: #f1dfd3;
@@ -27,12 +27,12 @@
   --keycap-wall-dark: #a6a298;
   --keycap-wall-accent: #8d2e0d;
   --flat-key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 4px 0 var(--keycap-wall), 0 6px 10px -2px rgba(0, 0, 0, 0.45);
-  --flat-key-shadow-press: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 0 var(--keycap-wall), 0 1px 2px rgba(0, 0, 0, 0.32);
+  --flat-key-shadow-press: inset 0 3px 7px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(0, 0, 0, 0.52);
   --flat-key-shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 3px 0 var(--keycap-wall), 0 4px 6px -2px rgba(0, 0, 0, 0.4);
   --flat-key-shadow-dark: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 4px 0 var(--keycap-wall-dark), 0 6px 8px -2px rgba(0, 0, 0, 0.32);
-  --flat-key-shadow-dark-press: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 0 var(--keycap-wall-dark);
+  --flat-key-shadow-dark-press: inset 0 3px 6px rgba(27, 26, 24, 0.38), inset 0 0 0 1px rgba(27, 26, 24, 0.24);
   --flat-key-shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 0 var(--keycap-wall-accent), 0 6px 10px -2px rgba(0, 0, 0, 0.42);
-  --flat-key-shadow-accent-press: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 0 var(--keycap-wall-accent);
+  --flat-key-shadow-accent-press: inset 0 3px 6px rgba(84, 25, 7, 0.62), inset 0 0 0 1px rgba(84, 25, 7, 0.32);
   --flat-row-hover: rgba(241, 240, 233, 0.07);
   --flat-pill-bg: rgba(241, 240, 233, 0.08);
   --flat-active-soft: rgba(255, 106, 43, 0.2);
@@ -220,8 +220,24 @@
   padding: 12px 14px;
 }
 
-.shell .monitor-module-header {
+.shell :is(.monitor-col, .sequence-monitor):not(:fullscreen) {
+  padding-block: 0 8px;
+}
+
+.shell :is(.monitor-col, .sequence-monitor):not(:fullscreen) > .monitor-module-header {
+  min-height: var(--workspace-panel-header-height);
+}
+
+.shell :is(.monitor-col, .sequence-monitor):fullscreen > .monitor-module-header {
   min-height: calc(var(--key-h-pill) + 2 * var(--clip-shadow-space));
+}
+
+.shell .side-stack > .lyrics-col > .panel-head,
+.shell .song-inspector .source-panels > .panel-box:first-child > .panel-head,
+.shell .song-inspector .stage-layout .panel-stack > .panel-box:first-child > .panel-head,
+.shell .full-inspector .track-details {
+  --track-details-header-height: var(--workspace-panel-header-height);
+  min-height: var(--workspace-panel-header-height);
 }
 
 .shell .side-stack {
@@ -266,7 +282,7 @@
   align-items: center;
   gap: inherit;
   min-width: 0;
-  padding: var(--clip-shadow-space) 5px;
+  padding: 3px 5px 7px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -292,12 +308,12 @@
   filter: none;
 }
 
-.shell .clip-pill.active,
-.shell .clip-pill.andeus-key.active {
+.shell .clip-pill.active:not(:disabled),
+.shell .clip-pill.andeus-key.active:not(:disabled) {
   border: 0 !important;
   background: var(--ink) !important;
   color: var(--bg-paper) !important;
-  box-shadow: none !important;
+  box-shadow: var(--flat-key-shadow-dark-press) !important;
   transform: none !important;
 }
 
@@ -476,12 +492,12 @@
   background: var(--flat-row-hover) !important;
 }
 
-.shell .mod-key.on,
-.shell .mod-key.andeus-key.on {
+.shell .mod-key.on:not(:disabled),
+.shell .mod-key.andeus-key.on:not(:disabled) {
   border: 0 !important;
   background: var(--ink) !important;
   color: var(--bg-paper) !important;
-  box-shadow: none !important;
+  box-shadow: var(--flat-key-shadow-dark-press) !important;
 }
 
 .shell .mod-key.on .mod-key-code {
@@ -502,19 +518,41 @@
   border-bottom: 0;
 }
 
-.shell .source-routing {
-  margin-bottom: 0;
-  border-bottom: 1px solid var(--border-hair);
-  padding: 10px 14px;
+.shell .source-grid.source-grid-cover {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.shell .source-bay > .panel-box + .panel-box {
+.shell .panel-stack > :is(.panel-box, .track-details) + :is(.panel-box, .track-details, .source-grid),
+.shell .song-inspector .source-grid > .cand-bay + .source-bay {
   border-top: 1px solid var(--border-hair);
 }
 
+.shell .source-panels > .panel-box {
+  flex-shrink: 0;
+}
+
+@media (max-width: 1060px) {
+  .shell .source-panels {
+    display: flex;
+  }
+
+  .shell .source-panels:has(> .source-track-bound) > .source-routing {
+    order: -1;
+    border-top: 0;
+  }
+
+  .shell .source-panels > .source-track-bound {
+    border-top: 1px solid var(--border-hair);
+  }
+}
+
+.music-search {
+  display: grid;
+  gap: 8px;
+}
+
 .netease-search-form,
-.netease-search-results > li,
-.track-netease-status {
+.netease-search-results > li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -552,14 +590,12 @@
 }
 
 .netease-result-meta span,
-.netease-search-message,
-.track-netease-status output {
+.netease-search-message {
   color: var(--ink-dim);
   font-size: var(--type-label);
 }
 
 .netease-search-message { margin: 8px 0 0; }
-.track-netease-status { justify-content: space-between; }
 
 .shell .stage-focus-foot {
   border: 0;
@@ -650,7 +686,7 @@
 }
 
 .shell .te-btn:not(.te-btn-ghost),
-.shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost) {
+.shell .andeus-key:where(:not(.rack-item, .cand-select, .te-btn-ghost)) {
   --shadow-control: var(--flat-key-shadow);
   --material-key-edge: var(--flat-key-shadow);
   border: 0 !important;
@@ -662,20 +698,19 @@
 }
 
 .shell .te-btn:not(.te-btn-ghost):hover:not(:disabled),
-.shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost):hover:not(:disabled) {
+.shell .andeus-key:where(:not(.rack-item, .cand-select, .te-btn-ghost)):hover:not(:disabled) {
   background: var(--keycap-hover);
   filter: none;
 }
 
-.shell .te-btn:not(.te-btn-ghost):active:not(:disabled),
-.shell .te-btn.is-pressed:not(:disabled),
-.shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost):active:not(:disabled) {
+.shell .te-btn:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
+.shell .andeus-key:where(:not(.rack-item, .cand-select, .te-btn-ghost)):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
   box-shadow: var(--flat-key-shadow-press) !important;
   transform: translateY(3px);
 }
 
 .shell .te-btn:not(.te-btn-ghost):disabled,
-.shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost):disabled {
+.shell .andeus-key:where(:not(.rack-item, .cand-select, .te-btn-ghost)):disabled {
   box-shadow: none !important;
   transform: translateY(3px);
   opacity: 0.45;
@@ -688,8 +723,7 @@
   box-shadow: var(--flat-key-shadow-dark) !important;
 }
 
-.shell .te-btn-dark:not(.te-btn-ghost):active:not(:disabled),
-.shell .te-btn-dark.is-pressed:not(:disabled) {
+.shell .te-btn-dark:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
   box-shadow: var(--flat-key-shadow-dark-press) !important;
   transform: translateY(3px);
 }
@@ -701,8 +735,7 @@
   box-shadow: var(--flat-key-shadow-accent) !important;
 }
 
-.shell .te-btn-accent:not(.te-btn-ghost):active:not(:disabled),
-.shell .te-btn-accent.is-pressed:not(:disabled) {
+.shell .te-btn-accent:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
   box-shadow: var(--flat-key-shadow-accent-press) !important;
   transform: translateY(3px);
 }
@@ -714,17 +747,29 @@
   box-shadow: var(--flat-key-shadow-dark) !important;
 }
 
-.shell .te-btn[data-testid='transport-play']:not(.te-btn-ghost):active:not(:disabled) {
+.shell .te-btn[data-testid='transport-play']:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
   box-shadow: var(--flat-key-shadow-dark-press) !important;
   transform: translateY(3px);
 }
 
 .shell .asset-diagnostics > summary {
+  margin: 0;
   border: 0;
-  border-top: 1px solid var(--border-hair);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+
+.shell :is(.asset-diagnostics, .track-details-drawer) > summary::before {
+  order: 1;
+}
+
+.shell .asset-diagnostics > summary > span:last-child {
+  order: 2;
+}
+
+.shell .asset-diagnostics[open] > summary {
+  border-bottom: 1px solid var(--border-hair);
 }
 
 .shell .asset-diagnostics > summary:active {
@@ -758,6 +803,7 @@
   --key-h-l: 34px;
   --clip-shadow-space: 10px;
   --monitor-gap: 4px;
+  --workspace-panel-header-height: 44px;
   --default-inspector-width: 31.4%;
 }
 
@@ -784,6 +830,11 @@
   min-width: var(--key-h-s);
   padding: 0 8px;
   font-size: 11.5px;
+}
+
+.shell .cand-toolbar .cand-submit-btn {
+  inline-size: 4em;
+  flex: none;
 }
 
 .shell .te-btn-xs.icon-key,
@@ -816,7 +867,7 @@
 .shell .io-btns > .trim-set-key,
 .shell .lyrics-toolbar > .te-btn,
 .shell .lyrics-toolbar > .icon-key,
-.shell .te-btn-xs:not(.te-btn-ghost):not(.te-btn-accent):not(.te-btn-dark) {
+.shell .te-btn-xs:not(.te-btn-ghost):not(.te-btn-accent):not(.te-btn-dark):not(:disabled) {
   --radius-control: 5px;
   --shadow-control: var(--flat-key-shadow-sm);
   border: 0 !important;
@@ -841,11 +892,11 @@
   font-weight: 600;
 }
 
-.shell .trim-nudge-keys > .te-btn:active:not(:disabled),
-.shell .io-btns > .trim-set-key:active:not(:disabled),
-.shell .lyrics-toolbar > .te-btn:active:not(:disabled),
-.shell .lyrics-toolbar > .icon-key:active:not(:disabled),
-.shell .te-btn-xs:not(.te-btn-ghost):active:not(:disabled) {
+.shell .trim-nudge-keys > .te-btn:is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
+.shell .io-btns > .trim-set-key:is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
+.shell .lyrics-toolbar > .te-btn:is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
+.shell .lyrics-toolbar > .icon-key:is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
+.shell .te-btn-xs:not(.te-btn-ghost):not(.te-btn-accent):not(.te-btn-dark):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
   box-shadow: var(--flat-key-shadow-press) !important;
   transform: translateY(2px);
 }
@@ -933,80 +984,19 @@
   height: 24px;
 }
 
-.shell button[title]:not(.rack-item):not(.workstation-resize):hover,
-.shell button[title]:not(.rack-item):not(.workstation-resize):focus-visible,
-.shell .andeus-tabs [role='tab']:has([title]):hover,
-.shell .andeus-tabs [role='tab']:has([title]):focus-visible {
-  position: relative;
-  z-index: 20;
-}
-
-.shell button[title]:not(.rack-item):not(.workstation-resize):hover::after,
-.shell button[title]:not(.rack-item):not(.workstation-resize):focus-visible::after {
-  content: attr(title);
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-end: calc(100% + 5px);
+.control-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: min(260px, calc(100vw - 16px));
   padding: 3px 7px;
+  border: 0;
   border-radius: 3px;
   background: var(--monitor-glass);
   color: var(--monitor-glass-ink);
   font-size: var(--type-legend);
   font-weight: 500;
   line-height: 1.25;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   pointer-events: none;
-}
-
-.shell .topbar button[title]:not(.rack-item):hover::after,
-.shell .topbar button[title]:not(.rack-item):focus-visible::after,
-.shell .rack-header button[title]:not(.rack-item):hover::after,
-.shell .rack-header button[title]:not(.rack-item):focus-visible::after,
-.shell .deck-bar button[title]:not(.rack-item):hover::after,
-.shell .deck-bar button[title]:not(.rack-item):focus-visible::after,
-.shell .monitor-module-header button[title]:not(.rack-item):hover::after,
-.shell .monitor-module-header button[title]:not(.rack-item):focus-visible::after,
-.shell .panel-head button[title]:not(.rack-item):hover::after,
-.shell .panel-head button[title]:not(.rack-item):focus-visible::after {
-  inset-block: calc(100% + 5px) auto;
-  inset-inline: auto 0;
-}
-
-.shell .topbar-left button[title]:not(.rack-item):hover::after,
-.shell .topbar-left button[title]:not(.rack-item):focus-visible::after,
-.shell .transport-btns button[title]:not(.rack-item):hover::after,
-.shell .transport-btns button[title]:not(.rack-item):focus-visible::after,
-.shell .io-btns button[title]:not(.rack-item):hover::after,
-.shell .io-btns button[title]:not(.rack-item):focus-visible::after,
-.shell .clip-strip button[title]:not(.rack-item):hover::after,
-.shell .clip-strip button[title]:not(.rack-item):focus-visible::after {
-  inset-inline: 0 auto;
-}
-
-.shell .andeus-tabs [role='tab'] > span[title] {
-  position: relative;
-}
-
-.shell .andeus-tabs [role='tab']:hover > span[title]::after,
-.shell .andeus-tabs [role='tab']:focus-visible > span[title]::after {
-  content: attr(title);
-  position: absolute;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
-  inset-block-start: calc(100% + 7px);
-  padding: 3px 7px;
-  border-radius: 3px;
-  background: var(--monitor-glass);
-  color: var(--monitor-glass-ink);
-  font-size: var(--type-legend);
-  font-weight: 500;
-  line-height: 1.25;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.shell .topbar-right .andeus-tabs [role='tab']:hover > span[title]::after,
-.shell .panel-head .andeus-tabs [role='tab']:hover > span[title]::after {
-  inset-inline: auto 0;
-  transform: none;
 }

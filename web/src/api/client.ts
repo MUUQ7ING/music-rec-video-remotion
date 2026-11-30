@@ -8,10 +8,10 @@ import {
   type CandidatePlatform,
   type LyricsResponse,
   type NeteaseAudioConfig,
-  type NeteaseSongMatch,
+  type MusicSongMatch,
+  type MusicSearchProvider,
   type PlaylistConfig,
   type SongItem,
-  type StatusState,
 } from '../types/studio';
 
 export class ApiError extends Error {
@@ -143,10 +143,6 @@ export async function savePlaylistApi(
   });
 }
 
-export async function fetchStatusApi(): Promise<StatusState> {
-  return requestJson<StatusState>('/api/status');
-}
-
 export async function clearLogsApi(): Promise<{ status: string }> {
   return requestJson<{ status: string }>('/api/logs/clear', { method: 'POST' });
 }
@@ -174,9 +170,18 @@ export async function searchCandidatesApi(
   );
 }
 
-export function searchNeteaseSongs(query: string, signal: AbortSignal) {
+export function searchMusicSongs(provider: MusicSearchProvider, query: string, signal: AbortSignal) {
   const params = new URLSearchParams({ query });
-  return requestJson<{ songs: NeteaseSongMatch[] }>(`/api/netease/search?${params}`, { signal });
+  return requestJson<{ songs: MusicSongMatch[] }>(`/api/${provider}/search?${params}`, { signal });
+}
+
+export function resolveMusicLinkApi(url: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ url });
+  return requestJson<{ provider: MusicSearchProvider; song: MusicSongMatch }>(`/api/music/resolve?${params}`, { signal });
+}
+
+export function fetchNeteaseCoverApi(id: string, signal: AbortSignal) {
+  return requestJson<{ cover_url: string }>(`/api/netease/cover/${encodeURIComponent(id)}`, { signal });
 }
 
 export async function uploadMediaApi(

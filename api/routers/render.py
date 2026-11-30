@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from backend import remotion_runner
+from backend.errors import error_response
+
+router = APIRouter()
+
+
+@router.post("/api/remotion/studio")
+def start_remotion_studio():
+    return remotion_runner.start_studio()
+
+
+@router.post("/api/remotion/cancel")
+def cancel_remotion_render():
+    return remotion_runner.cancel_render()
+
+
+class RemotionRenderRequest(BaseModel):
+    output_name: Optional[str] = None
+
+
+@router.post("/api/remotion/render")
+def remotion_render_api(req: RemotionRenderRequest):
+    if not remotion_runner.start_render(req.output_name):
+        return error_response(400, "当前已有任务在进行中，请稍候")
+    return {"status": "started", "message": "已在后台启动 Remotion 全片渲染"}

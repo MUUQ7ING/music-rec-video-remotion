@@ -76,6 +76,12 @@ class SongClip(BaseModel):
     visual_modifiers: list[str] | None = None
 
 
+class SourceMedia(BaseModel):
+    file_path: str = ""
+    normalized_path: str = ""
+    source_url: str | None = None
+
+
 class SongItem(BaseModel):
     """Single song entry in the playlist."""
 
@@ -85,12 +91,14 @@ class SongItem(BaseModel):
     artist: str
     album: str = ""
     netease_id: str = ""
+    qq_music_id: Optional[str] = None
     youtube_url: str = ""
     media_source: Literal["auto", "video_url", "netease_cover", "local"] = "auto"
     start: str = "0:00"
     end: str = "0:30"
     clips: list[SongClip] = Field(default_factory=list)
     file_path: str = ""
+    media_by_source: dict[str, SourceMedia] | None = None
     audio_path: str = ""
     normalized_path: str = ""
     cover_url: str = ""

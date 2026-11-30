@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 
 import server
 from backend.schema import PlaylistConfig, SongItem, save_playlist
+from backend.settings import settings
+from backend.tasks import tasks
 
 
 FIXTURE_MEDIA_DIR = Path(__file__).resolve().parent / "fixtures" / "media"
@@ -19,15 +21,12 @@ def isolated_env(tmp_path, monkeypatch):
     playlist_path = tmp_path / "playlist.json"
     cookies_path = tmp_path / "cookies.txt"
 
-    monkeypatch.setattr(server, "BASE_DIR", str(tmp_path))
-    monkeypatch.setattr(server, "BASE_PATH", tmp_path)
-    monkeypatch.setattr(server, "PLAYLIST_FILE", str(playlist_path))
-    monkeypatch.setattr(server, "BILI_COOKIES_FILE", str(cookies_path))
-    monkeypatch.setattr(server, "COVERS_DIR", str(tmp_path / "covers"))
-    monkeypatch.setattr(server, "RAW_DIR", str(tmp_path / "raw"))
-    monkeypatch.setattr(server, "_remotion_studio_proc", None)
-    monkeypatch.setattr(server, "_remotion_render_proc", None)
-    monkeypatch.setattr(server, "_remotion_render_cancelled", False)
+    monkeypatch.setattr(settings, "base_dir", tmp_path)
+    monkeypatch.setattr(settings, "playlist_file", playlist_path)
+    monkeypatch.setattr(settings, "bili_cookies_file", cookies_path)
+    monkeypatch.setattr(settings, "covers_dir", tmp_path / "covers")
+
+    tasks.reset()
 
     covers_dir = str(tmp_path / "covers")
     for route in server.app.routes:
@@ -38,14 +37,6 @@ def isolated_env(tmp_path, monkeypatch):
     import backend.download as dl_mod
     monkeypatch.setattr(dl_mod, "BASE_DIR", str(tmp_path))
     monkeypatch.setattr(dl_mod, "RAW_DIR", str(tmp_path / "raw"))
-
-    with server.task_lock:
-        server.tasks_state["is_downloading"] = False
-        server.tasks_state["is_rendering"] = False
-        server.tasks_state["queue_count"] = 0
-        server.tasks_state["current_song"] = ""
-        server.tasks_state["logs"] = []
-        server.tasks_state["progress_percent"] = 0
 
     return tmp_path
 
@@ -110,4 +101,4 @@ def seeded_playlist(isolated_env):
 
 @pytest.fixture
 def client(seeded_playlist):
-    return TestClient(server.app)
+    return TestClient(server.app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))

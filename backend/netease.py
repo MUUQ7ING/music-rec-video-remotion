@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 import requests
 
+from backend import music_search
 from backend.schema import DEFAULT_PLAYLIST_PATH, save_playlist as save_playlist_model
 
 PLAYLIST_FILE = str(DEFAULT_PLAYLIST_PATH)
@@ -175,40 +176,6 @@ def _search_netease_tracks(query: str, limit: int) -> list[dict]:
     return [track for track in tracks if isinstance(track, dict)] if isinstance(tracks, list) else []
 
 
-def _normalize_search_text(value: str) -> str:
-    return re.sub(r"[\s·/\\_\-]+", "", value).casefold()
-
-
-def _search_match_score(match: dict[str, str], query: str) -> int:
-    title = _normalize_search_text(match["title"])
-    plain_title = _normalize_search_text(re.sub(r"[（(\[【].*?[）)\]】]", "", match["title"]))
-    artists = [_normalize_search_text(artist) for artist in match["artist"].split(" / ") if artist]
-    album = _normalize_search_text(match["album"])
-    normalized_query = _normalize_search_text(query)
-    terms = [_normalize_search_text(term) for term in query.split() if term.strip()]
-    title_matches = plain_title in terms or bool(plain_title and plain_title in normalized_query)
-    artist_matches = any(artist and (artist in terms or artist in normalized_query) for artist in artists)
-    has_artist_term = len(terms) > 1
-    score = 0
-    if normalized_query == plain_title:
-        score += 60
-    elif normalized_query == plain_title + "".join(artists):
-        score += 100
-    if title_matches:
-        score += 60 if artist_matches or not has_artist_term else 20
-    if artist_matches:
-        score += 80 if title_matches or not has_artist_term else 10
-    if plain_title and plain_title in normalized_query:
-        score += 20
-    if any(artist and artist in normalized_query for artist in artists):
-        score += 20
-    if album and album in normalized_query:
-        score += 10
-    if re.search(r"(?i)(?:live|cover|dj|伴奏|翻唱|女声版|钢琴版|吉他版|弦乐版|remix)", match["title"]):
-        score -= 15
-    return score
-
-
 def _track_search_matches(track: dict) -> list[dict[str, str]]:
     matches = []
     original = track.get("originSongSimpleData")
@@ -226,22 +193,42 @@ def _track_search_matches(track: dict) -> list[dict[str, str]]:
             if isinstance(artist, dict)
         ]
         album = source.get(album_key) or source.get("al") or {}
-        matches.append({
+        match = {
             "id": song_id,
             "title": title,
             "artist": " / ".join(filter(None, artists)),
             "album": (album.get("name") or "").strip() if isinstance(album, dict) else "",
-        })
+        }
+        if isinstance(album, dict):
+            cover_url = album.get("picUrl") or album.get("coverUrl")
+            if isinstance(cover_url, str) and cover_url.startswith(("https://", "http://")) and NETEASE_PLACEHOLDER_PIC not in cover_url:
+                match["cover_url"] = cover_url
+        matches.append(match)
     return matches
 
 
+def _search_song_matches(query: str, limit: int) -> list[dict[str, str]]:
+    return [match for track in _search_netease_tracks(query, limit) for match in _track_search_matches(track)]
+
+
 def search_netease_songs(query: str, limit: int = 8) -> list[dict[str, str]]:
-    matches_by_id: dict[str, dict[str, str]] = {}
-    for track in _search_netease_tracks(query, 30):
-        for match in _track_search_matches(track):
-            matches_by_id.setdefault(match["id"], match)
-    matches = sorted(matches_by_id.values(), key=lambda match: -_search_match_score(match, query))
-    return matches[:limit]
+    return music_search.search(query, _search_song_matches, limit)
+
+
+def get_song(song_id: str) -> dict[str, str] | None:
+    try:
+        response = requests.get(
+            "https://music.163.com/api/song/detail/",
+            params={"id": song_id, "ids": f"[{song_id}]"},
+            headers=HEADERS,
+            timeout=10,
+        )
+        response.raise_for_status()
+        songs = response.json().get("songs") or []
+    except (requests.RequestException, ValueError) as exc:
+        raise RuntimeError("网易云歌曲资料暂不可用，请稍后重试") from exc
+    return next((match for song in songs for match in _track_search_matches(song)
+                 if match["id"] == song_id), None)
 
 
 def fetch_song_cover_url(song_id: int | str) -> str | None:

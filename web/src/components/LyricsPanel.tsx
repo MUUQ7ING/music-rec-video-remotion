@@ -1,6 +1,7 @@
+import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
 import { useEffect, useRef } from 'react';
-import { useStudioStore } from '../state/useStudioStore';
+import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { fmtSec } from '../utils/time';
 import { RotaryKnob } from './ui/RotaryKnob';
 import { TactileButton } from './ui/TactileButton';
@@ -10,7 +11,6 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
     activeSong,
     lyricsLines,
     loadingLyrics,
-    activeLyricIdx,
     isPlaying,
     seekTo,
     nudgeLyricsOffset,
@@ -18,9 +18,15 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
     alignLyricToCurrent,
     refetchLyrics,
   } = useStudioStore();
+  const trimCurrentSec = usePlaybackTime();
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const offset = Number(activeSong?.lyrics_offset) || 0;
+  const activeLyricIdx = lyricsLines.findIndex((line, idx) => {
+    const start = (line.time || 0) + offset;
+    const end = idx + 1 < lyricsLines.length ? (lyricsLines[idx + 1].time || 0) + offset : start + 6;
+    return trimCurrentSec >= start && trimCurrentSec < end;
+  });
   const offsetStr = `${offset >= 0 ? '+' : ''}${offset.toFixed(1)}s`;
 
   const follow = isPlaying || onPreviewSeek !== undefined;
@@ -38,7 +44,7 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   return (
     <section className="panel-box lyrics-col" data-testid="lyrics-panel">
       <div className="panel-head lyrics-head">
-        <span>LYRICS</span>
+        <PanelLegend label="歌词" legend="Lyrics" />
         <div className="panel-head-group lyrics-toolbar">
           <span className="lyrics-offset-val" data-testid="lyrics-offset-readout">{offsetStr}</span>
           <RotaryKnob

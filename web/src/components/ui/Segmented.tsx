@@ -31,11 +31,11 @@ export function Segmented<T extends string>({
         options={options.map(option => ({
           value: option.value,
           label: option.icon ? (
-            <span className="segment-icon" data-testid={option.testId} title={option.label}>
+            <span className="segment-icon" data-testid={option.testId} data-control-tooltip={option.label}>
               <Icon name={option.icon} size={16} aria-hidden="true" />
               <span className="segment-icon-label">{option.label}</span>
             </span>
-          ) : <span className="segment-text" data-testid={option.testId} title={option.label}>{option.label}</span>,
+          ) : <span className="segment-text" data-testid={option.testId}>{option.label}</span>,
         }))}
       />
     </div>

@@ -1,3 +1,13 @@
+import type { SongItem as GeneratedSongItem } from './generated';
+
+export type {
+  IntroConfig,
+  PlaylistConfig,
+  ResolutionConfig,
+  SongClip,
+  TransitionConfig,
+} from './generated';
+
 export const RUNTIME_SONG_FIELDS = [
   'has_file',
   'file_size_mb',
@@ -45,40 +55,6 @@ export type VisualEffectMode =
 
 export type VisualModifierId = 'beat_pulse' | 'float_3d' | 'glitch' | 'retro_crt';
 
-export interface ResolutionConfig {
-  width: number;
-  height: number;
-  [key: string]: unknown;
-}
-
-export interface IntroConfig {
-  enabled: boolean;
-  text: string;
-  auto_duration: boolean;
-  duration: number;
-  bg_mode: IntroBgMode;
-  bg_image: string;
-  [key: string]: unknown;
-}
-
-export interface TransitionConfig {
-  video_style: Exclude<TransitionStyle, 'inherit'> | string;
-  video_duration: number;
-  audio_duration: number;
-  [key: string]: unknown;
-}
-
-export interface SongClip {
-  start: string;
-  end: string;
-  reason: string;
-  reason_mode: ReasonMode;
-  reason_timings: number[];
-  [key: string]: unknown;
-  visual_effect?: string;
-  visual_modifiers?: string[];
-}
-
 export interface DetectedBright {
   index?: boolean;
   reason?: boolean;
@@ -98,45 +74,10 @@ export interface SongRuntimeFields {
   audio_size_mb?: number;
 }
 
-export interface SongItem extends SongRuntimeFields {
-  title: string;
-  artist: string;
-  album: string;
-  netease_id: string;
-  youtube_url: string;
-  media_source: MediaSourceMode;
-  start: string;
-  end: string;
-  clips: SongClip[];
-  file_path: string;
-  audio_path: string;
-  normalized_path: string;
-  cover_url: string;
-  cover_path: string;
-  reason: string;
-  reason_mode: ReasonMode;
-  reason_timings: number[];
-  transition_style: TransitionStyle | string;
-  visual_effect: VisualEffectMode | string;
-  visual_modifiers: VisualModifierId[] | string[];
-  display_index?: number | null;
-  lyrics_path: string;
-  lyrics_offset: number;
-  lyrics_enabled: boolean;
-  shadow_boost: ShadowBoostMode;
-  detected_bright: DetectedBright;
-  [key: string]: unknown;
-}
-
-export interface PlaylistConfig {
-  output_sequence_name: string;
-  resolution: ResolutionConfig;
-  fps: number;
-  intro: IntroConfig;
-  transition: TransitionConfig;
-  songs: SongItem[];
-  [key: string]: unknown;
-}
+export type SongItem = GeneratedSongItem &
+  SongRuntimeFields & {
+    detected_bright: DetectedBright;
+  };
 
 export interface StatusState {
   is_downloading: boolean;
@@ -173,11 +114,14 @@ export interface LyricsResponse {
 
 export type CandidatePlatform = 'all' | 'bilibili' | 'youtube';
 
-export interface NeteaseSongMatch {
+export type MusicSearchProvider = 'netease' | 'qq_music';
+
+export interface MusicSongMatch {
   id: string;
   title: string;
   artist: string;
   album: string;
+  cover_url?: string;
 }
 
 export interface CandidateItem {

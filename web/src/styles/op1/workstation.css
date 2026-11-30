@@ -451,8 +451,7 @@
 .monitor-col:fullscreen .screen-bezel,
 .sequence-monitor:fullscreen .screen-bezel { min-height: 0; flex: 1; }
 
-.monitor-col:fullscreen .screen-stage,
-.sequence-monitor:fullscreen .screen-stage {
+.monitor-col:fullscreen .screen-stage {
   flex: 1;
   height: auto;
   max-height: none;
@@ -518,19 +517,7 @@
 }
 
 .source-routing {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 9px;
-  padding: 8px 10px;
   flex: 0 0 auto;
-}
-
-.source-routing h2 {
-  margin: 0;
-  font: 700 var(--type-label) var(--font-mono);
-  letter-spacing: .075em;
-  text-transform: uppercase;
 }
 
 .shell .source-routing .source-mode-seg {
@@ -638,7 +625,7 @@
 }
 
 .shell .asset-diagnostics[open] summary::before { transform: rotate(90deg); }
-.shell .asset-diagnostics summary span:last-child { margin-inline-start: auto; }
+.shell .asset-diagnostics summary > span:last-child { margin-inline-start: auto; }
 .shell .asset-diagnostics > .telemetry-list { padding: 9px; }
 
 @media (max-width: 1060px) {
@@ -1173,7 +1160,6 @@
   gap: var(--module-seam);
 }
 
-.shell .source-routing { margin-bottom: var(--module-seam); }
 .shell .monitor-col { gap: var(--monitor-gap); }
 .shell .rack-list { gap: var(--module-seam); }
 .shell .fx-bank { gap: var(--module-seam); padding: var(--module-seam); }
@@ -1219,7 +1205,6 @@
 .shell .song-inspector { min-height: 0; overflow: auto; }
 .shell .song-inspector .source-grid,
 .shell .song-inspector .stage-layout { grid-template-columns: minmax(0, 1fr); }
-.shell .song-inspector .source-routing { flex-wrap: wrap; }
 .shell .song-inspector .stage-video-wrap { aspect-ratio: 16 / 9; flex: none; }
 .shell .song-inspector .stage-screen { min-height: 0; }
 .shell .screen-stage { container-type: size; }
@@ -1242,7 +1227,7 @@
 
 .shell .full-edit {
   container-type: size;
-  --sequence-controls-space: 420px;
+  --sequence-controls-space: 350px;
   --sequence-gap: 6px;
   --sequence-size: clamp(310px, var(--sequence-width, var(--default-inspector-width)), 100% - 350px);
   gap: 0;
@@ -1279,6 +1264,11 @@
   flex: none;
   height: auto;
   max-height: max(160px, calc(100cqh - var(--sequence-controls-space)));
+}
+
+.shell .sequence-monitor:fullscreen .screen-stage {
+  flex: 1 1 0;
+  max-height: none;
 }
 
 .sequence-transport {
@@ -1373,38 +1363,43 @@
   align-items: center;
 }
 
-.track-details-drawer .cover-row {
-  grid-template-columns: 56px minmax(0, 1fr);
+.track-metadata .cover-row {
+  grid-template-columns: 64px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
-.track-details-drawer .cover-box {
-  width: 56px;
-  height: 56px;
+.track-metadata .cover-box {
+  width: 64px;
+  height: 64px;
 }
 
-.track-details-drawer .field {
+.track-metadata .field {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: 3rem minmax(0, 1fr);
   align-items: center;
+  gap: 6px;
 }
 
-.track-details-drawer .track-meta-primary { gap: 4px; }
-.track-details-drawer .track-meta-primary .field { grid-template-columns: 40px minmax(0, 1fr); }
+.track-metadata .track-meta-primary { gap: 4px; }
 
-.track-details-drawer .field-grid-3 {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 87px), 1fr));
+.track-metadata .field-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.track-details-drawer .te-input {
+.track-metadata .field-grid-3 > .field {
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+}
+
+.track-metadata .te-input {
   min-width: 0;
   width: 100%;
   padding-inline: 6px;
 }
 
-.track-details-drawer input[type='number'] { appearance: textfield; }
-.track-details-drawer input[type='number']::-webkit-inner-spin-button { appearance: none; }
+.track-metadata input[type='number'] { appearance: textfield; }
+.track-metadata input[type='number']::-webkit-inner-spin-button { appearance: none; }
 
 .shell .full-inspector select[aria-label='Selected clip'] {
   display: block;
@@ -1434,7 +1429,7 @@
   border: 0;
   cursor: nwse-resize;
   touch-action: none;
-  background: linear-gradient(135deg, transparent 54%, var(--border-strong) 55% 59%, transparent 60% 69%, var(--border-strong) 70% 74%, transparent 75%);
+  background: transparent;
 }
 
 @media (max-width: 1060px) {
@@ -1689,10 +1684,6 @@
   font-weight: 500;
   letter-spacing: .06em;
   text-transform: uppercase;
-}
-
-@media (max-width: 1060px) {
-  .rack-header .panel-legend-secondary { display: none; }
 }
 
 .shell .topbar { position: relative; }

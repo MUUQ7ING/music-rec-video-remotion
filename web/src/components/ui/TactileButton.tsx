@@ -1,5 +1,5 @@
 import { Button, type ButtonProps } from '@andeus/ui';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { Children, isValidElement, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 export interface TactileButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'default' | 'ghost' | 'accent' | 'dark' | 'danger';
@@ -10,6 +10,20 @@ export interface TactileButtonProps extends ButtonHTMLAttributes<HTMLButtonEleme
   active?: boolean;
   customLayout?: boolean;
   children?: ReactNode;
+}
+
+function hasTextLabel(children: ReactNode): boolean {
+  return Children.toArray(children).some(child => {
+    if (typeof child === 'string' || typeof child === 'number') {
+      return /\p{L}/u.test(String(child));
+    }
+    return isValidElement<{ children?: ReactNode; 'aria-hidden'?: boolean | string }>(child)
+      && typeof child.type === 'string'
+      && child.type !== 'svg'
+      && child.props['aria-hidden'] !== true
+      && child.props['aria-hidden'] !== 'true'
+      && hasTextLabel(child.props.children);
+  });
 }
 
 export function TactileButton({
@@ -37,12 +51,16 @@ export function TactileButton({
   if (active) classes.push('is-pressed');
   if (className) classes.push(className);
 
-  const resolvedTitle = rest.title ?? rest['aria-label'];
+  const rackTitle = className.split(/\s+/).includes('rack-item') ? rest.title : undefined;
+  const tooltip = !rackTitle && rest.role !== 'switch' && !hasTextLabel(children)
+    ? rest.title ?? rest['aria-label']
+    : undefined;
 
   return (
     <Button
       {...rest}
-      title={resolvedTitle}
+      title={rackTitle}
+      data-control-tooltip={tooltip}
       type={type}
       variant={buttonVariant}
       className={classes.join(' ')}

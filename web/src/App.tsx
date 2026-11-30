@@ -8,6 +8,7 @@ import { BiliAuthModal } from './components/modals/BiliAuthModal';
 import { NeteaseAudioModal } from './components/modals/NeteaseAudioModal';
 import { NeteaseImportModal } from './components/modals/NeteaseImportModal';
 import { Toast } from './components/ui/Toast';
+import { ControlTooltip } from './components/ui/ControlTooltip';
 import { StudioProvider, useStudioStore } from './state/useStudioStore';
 import { formatSongDuration } from './utils/time';
 import { EmptyStateView } from './views/EmptyStateView';
@@ -139,6 +140,7 @@ export function App() {
   return (
     <StudioProvider>
       <StudioShell />
+      <ControlTooltip />
     </StudioProvider>
   );
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import BytesIO
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ from typing import Callable
 from PIL import Image, ImageOps
 import requests
 
-from backend.download import slug
+from backend import download as download_mod
 from backend.netease import HEADERS as NETEASE_HEADERS, search_netease_cover_url
 from backend.schema import SongItem
 
@@ -192,10 +193,13 @@ def normalize_loudness(
 
 
 def normalized_video_name(song: SongItem) -> str:
-    stem = slug(song.title, song.artist)
-    if Path(song.file_path).name == f"{stem}_cover.mp4":
-        stem += "_cover"
-    return f"{stem}_norm.mp4"
+    raw_stem = Path(song.file_path).stem
+    if re.search(r"--[0-9a-f]{12}(?:_local|_cover)?$", raw_stem):
+        return f"{raw_stem}_norm.mp4"
+    identity = f"{download_mod.song_media_stem(song)}:{song.file_path}"
+    stem = download_mod.media_stem(song.title, song.artist, identity)
+    suffix = "_cover_norm.mp4" if raw_stem.endswith("_cover") else "_norm.mp4"
+    return stem + suffix
 
 
 def preprocess_song(
@@ -209,7 +213,7 @@ def preprocess_song(
     Returns (cover_updated, audio_normalized).
     """
     log = log_fn or (lambda _msg: None)
-    base_slug = slug(song.title, song.artist)
+    base_slug = download_mod.song_media_stem(song)
     cover_out = project_root / "covers" / f"{base_slug}.png"
     norm_out = project_root / "processed" / normalized_video_name(song)
 
@@ -236,6 +240,9 @@ def preprocess_song(
     if not raw_path.is_file():
         log(f"跳过响度统一（文件不存在）: {raw_path}")
         return cover_ok, False
+
+    if not force and song.normalized_path and (project_root / song.normalized_path).is_file():
+        return cover_ok, True
 
     norm_ok = False
     res_norm = normalize_loudness(raw_path, norm_out, force=force)

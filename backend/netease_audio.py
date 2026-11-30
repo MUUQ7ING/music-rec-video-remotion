@@ -25,7 +25,8 @@ from urllib.parse import urlparse
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 import requests
 
-from backend.download import RAW_DIR, slug, to_relative_path
+from backend import download as download_mod
+from backend.download import RAW_DIR, to_relative_path
 from backend.netease import search_netease_song_id
 from backend.preprocess import fetch_netease_cover, find_ffmpeg
 from backend.schema import DEFAULT_PLAYLIST_PATH, SongItem, load_playlist, save_playlist
@@ -564,7 +565,7 @@ def download_netease_for_song(
         song_id = song.netease_id
         log(f"[网易云音频] 匹配到歌曲 ID: {song_id}")
 
-    stem = slug(song.title, song.artist)
+    stem = download_mod.song_media_stem(song)
     audio_dir = base_dir / "audio"
     audio_path, actual_quality = download_netease_audio_file(
         song_id=song_id,

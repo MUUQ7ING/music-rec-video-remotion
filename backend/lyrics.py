@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Callable
 
-from backend.download import slug
+from backend import download as download_mod
 from backend.netease import fetch_netease_lyrics_full, search_netease_song_id
 from backend.preprocess import parse_time_str
 from backend.schema import PlaylistConfig, SongItem, load_playlist, save_playlist
@@ -171,11 +171,9 @@ def fetch_and_save_lyrics(
     """Fetch bilingual lyrics (with YRC word-level timing if available) from NetEase."""
     out_dir = project_root / "lyrics"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{slug(song.title, song.artist)}.json"
-
-    if not force and out_path.is_file():
-        song.lyrics_path = out_path.relative_to(project_root).as_posix()
-        return out_path
+    existing_path = project_root / song.lyrics_path
+    if not force and existing_path.is_file():
+        return existing_path
 
     sid = (song.netease_id or "").strip()
     if not sid:
@@ -187,6 +185,11 @@ def fetch_and_save_lyrics(
         if log:
             log(f"[WARN] NetEase song ID not found for: {song.artist} - {song.title}")
         return None
+
+    out_path = out_dir / f"{download_mod.song_media_stem(song)}.json"
+    if not force and out_path.is_file():
+        song.lyrics_path = out_path.relative_to(project_root).as_posix()
+        return out_path
 
     orig_lrc, trans_lrc, yrc_lrc = fetch_netease_lyrics_full(sid)
     lines = merge_bilingual_yrc(yrc_lrc, trans_lrc)

@@ -9,7 +9,7 @@ const editGlyphs = {
   moon: 'M14 2h-4v2H6v2H4v2H2v8h2v2h2v2h4v2h6v-2h4v-2h2v-4h-6v-2h-2V8h-2V4h2z',
   sun: 'M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM4 4h2v2H4zM18 4h2v2h-2zM4 18h2v2H4zM18 18h2v2h-2zM9 7h6v2h2v6h-2v2H9v-2H7V9h2z',
   fullscreen: 'M3 3h8v2H5v6H3zM13 3h8v8h-2V5h-6zM3 13h2v6h6v2H3zM19 13h2v8h-8v-2h6z',
-  'exit-fullscreen': 'M9 3v6H3V7h4V3zM15 3v4h4v2h-6zM3 15h6v6H7v-4H3zM15 15h6v6h-6z',
+  'exit-fullscreen': 'M7 3h2v6H3V7h4zM15 3h2v4h4v2h-6zM3 15h6v6H7v-4H3zM15 15h6v2h-4v4h-2z',
   stamp: 'M5 3h14v2h2v8h-7v7h-2v-7H5zM7 5v6h12V5zM4 19h5v2H4zM16 19h4v2h-4z',
 };
 

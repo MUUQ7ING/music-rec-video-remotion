@@ -1,8 +1,8 @@
+import { TrackDeleteKey, TrackDetailsFields } from '../components/TrackDetailsFields';
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { IconKey } from '../components/ui/IconKey';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Bay } from '../components/ui/Bay';
-import { SafeImage } from '../components/ui/SafeImage';
 import { Segmented } from '../components/ui/Segmented';
 import { Switch } from '../components/ui/Switch';
 import { TactileButton } from '../components/ui/TactileButton';
@@ -13,13 +13,11 @@ import {
   VISUAL_MODIFIER_OPTIONS,
   type ShadowBoostMode,
 } from '../types/studio';
-import { coverSrc } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
 export function StageFxView({ embedded = false, compact = false, children }: { embedded?: boolean; compact?: boolean; children?: ReactNode }) {
   const {
-    activeIdx,
     activeSong,
     activeClip,
     activeClipIdx,
@@ -29,7 +27,6 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
     updateActiveSongField,
     toggleVisualModifier,
     saveMeta,
-    deleteSong,
   } = useStudioStore();
 
   if (!activeSong) return null;
@@ -53,91 +50,6 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
   const hudActive =
     activeSong.lyrics_enabled === false || (activeSong.shadow_boost || 'auto') !== 'auto';
 
-  const deleteTrack = (
-    <IconKey
-      icon="trash"
-      label="删除此曲"
-      variant="danger"
-      size="xs"
-      data-testid="meta-delete-btn"
-      onClick={() => deleteSong(activeIdx)}
-    />
-  );
-  const albumField = (
-    <label className="field">
-      <span className="field-label">ALBUM</span>
-      <input
-        type="text"
-        className="te-input"
-        data-testid="meta-album-input"
-        value={activeSong.album || ''}
-        onChange={(e) => updateActiveSongField('album', e.target.value)}
-      />
-    </label>
-  );
-  const metadata = (
-    <div className="track-metadata">
-      <div className="cover-row">
-        <div className="cover-box">
-          <SafeImage
-            src={coverSrc(activeSong)}
-            alt={activeSong.title}
-            fallback={<span>1:1 COVER</span>}
-          />
-        </div>
-        <div className="track-meta-primary">
-          {(['title', 'artist'] as const).map(field => (
-            <label className="field" key={field}>
-              <span className="field-label">{field}</span>
-              <input
-                type="text"
-                className="te-input"
-                data-testid={`meta-${field}-input`}
-                value={activeSong[field] || ''}
-                onChange={(e) => updateActiveSongField(field, e.target.value)}
-              />
-            </label>
-          ))}
-          {compact && albumField}
-        </div>
-      </div>
-      {!compact && albumField}
-
-      <div className="field-grid-3">
-        {(['start', 'end'] as const).map(field => (
-          <label className="field" key={field}>
-            <span className="field-label">{field}</span>
-            <input
-              type="text"
-              className="te-input mono"
-              data-testid={`meta-${field}-input`}
-              value={activeSong[field] || (field === 'start' ? '0:00' : '0:30')}
-              onChange={(e) => updateActiveSongField(field, e.target.value)}
-            />
-          </label>
-        ))}
-        <label className="field">
-          <span className="field-label">INDEX</span>
-          <input
-            type="number"
-            className="te-input mono"
-            value={activeSong.display_index ?? ''}
-            onChange={(e) => {
-              const raw = e.target.value.trim();
-              updateActiveSongField('display_index', raw ? Number(raw) : null);
-            }}
-            placeholder="AUTO"
-          />
-        </label>
-      </div>
-      <div className="track-netease-status">
-        <span className="field-label">网易云 ID</span>
-        <output data-testid="track-netease-status" aria-label="网易云绑定状态">
-          {activeSong.netease_id ? `已绑定 · ${activeSong.netease_id}` : '未绑定'}
-        </output>
-      </div>
-    </div>
-  );
 
   return (
     <div className="deck-body">
@@ -145,14 +57,14 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
         {!embedded && <div className="meta-col">
           <Suspense fallback={<p>正在加载效果预览…</p>}><TrackCompositionPreview /></Suspense>
         </div>}
-        <div className="meta-col">
+        <div className="meta-col panel-stack">
           {compact && (
             <div className="track-details">
               <details className="panel-box track-details-drawer" open>
                 <summary className="panel-head"><PanelLegend label="曲目资料" legend="Track Details" /></summary>
-                <div className="panel-content">{metadata}</div>
+                <div className="panel-content"><TrackDetailsFields /></div>
               </details>
-              <div className="track-details-actions">{deleteTrack}</div>
+              <div className="track-details-actions"><TrackDeleteKey /></div>
             </div>
           )}
           <Bay
@@ -253,17 +165,17 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
                 </div>
 
                 <div className="switch-row">
-                  <span>显示双语歌词</span>
+                  <span className="fx-control-label">BILINGUAL LYRICS</span>
                   <Switch
                     checked={activeSong.lyrics_enabled !== false}
                     onChange={(next) => updateActiveSongField('lyrics_enabled', next)}
-                    label="显示双语歌词"
+                    label="Bilingual lyrics"
                     testId="fx-lyrics-switch"
                   />
                 </div>
 
                 <div className="switch-row">
-                  <span>文字底部压暗</span>
+                  <span className="fx-control-label">TEXT SHADOW</span>
                   <Segmented<ShadowBoostMode>
                     value={activeSong.shadow_boost || 'auto'}
                     onChange={(v) => updateActiveSongField('shadow_boost', v)}
@@ -277,12 +189,12 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
               </div>
             </div>
           </Bay>
-          {!compact && <Bay title="TRACK DETAILS" right={deleteTrack}>{metadata}</Bay>}
+          {!compact && <Bay title={<PanelLegend label="曲目资料" legend="Track Details" />} right=<TrackDeleteKey />><TrackDetailsFields /></Bay>}
           {children}
 
           <details className="panel-box asset-diagnostics">
             <summary className="panel-head">
-              <span>素材检查</span>
+              <PanelLegend label="素材检查" legend="Asset Check" />
               <span className="mono">{readyAssetCount}/5 READY</span>
             </summary>
             <div className="telemetry-list">

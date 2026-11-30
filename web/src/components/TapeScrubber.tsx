@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
-import { useStudioStore } from '../state/useStudioStore';
+import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { fmtSec, parseSec } from '../utils/time';
 import { TransportKeycaps } from './TransportKeycaps';
 import { MonitorFullscreenKey } from './MonitorFullscreenKey';
@@ -12,7 +12,6 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
     activeClip,
     activeIdx,
     activeMediaUrl,
-    trimCurrentSec,
     trimTotalSec,
     isPlaying,
     trimLoopPlaying,
@@ -23,6 +22,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
     nudgeTrim,
     setScrubPoint,
   } = useStudioStore();
+  const trimCurrentSec = usePlaybackTime();
 
   const seek = previewTransport?.seek ?? seekTo;
   const playing = previewTransport?.playing ?? isPlaying;

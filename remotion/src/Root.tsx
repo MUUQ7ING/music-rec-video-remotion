@@ -1,6 +1,5 @@
 import React from 'react';
 import { Composition, type CalculateMetadataFunction } from 'remotion';
-import defaultPlaylist from '../../playlist.json';
 import { PlaylistVideo } from './components/PlaylistVideo';
 import type { PlaylistConfig, PlaylistVideoProps } from './types';
 import { expandPlaylistSegments } from './utils/segments';
@@ -26,7 +25,7 @@ const calculateMetadata: CalculateMetadataFunction<PlaylistVideoProps> = ({
   };
 };
 
-export const RemotionRoot: React.FC = () => {
+export const createRemotionRoot = (defaultPlaylist: PlaylistConfig): React.FC => function RemotionRoot() {
   return (
     <Composition
       id="MusicRecVideo"
@@ -37,7 +36,7 @@ export const RemotionRoot: React.FC = () => {
       height={1080}
       calculateMetadata={calculateMetadata}
       defaultProps={{
-        playlist: defaultPlaylist as PlaylistConfig,
+        playlist: defaultPlaylist,
       }}
     />
   );
