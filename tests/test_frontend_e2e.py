@@ -3405,7 +3405,7 @@ def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist
     next_clip = transport.get_by_role("button", name="Next clip")
     expect(previous_clip).to_be_disabled()
     next_clip.hover()
-    assert next_clip.evaluate("el => getComputedStyle(el, '::after').content") == '"Next clip"'
+    expect(page.get_by_role("tooltip")).to_have_text("Next clip")
     next_clip.click()
     expect(editor).to_have_value("Second clip")
     next_clip.click()
