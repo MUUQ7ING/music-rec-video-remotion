@@ -8,6 +8,7 @@ import { Segmented } from './ui/Segmented';
 import { useStudioStore } from '../state/useStudioStore';
 import { BatchDrawer } from './BatchDrawer';
 import { TactileButton } from './ui/TactileButton';
+import { useWorkstationMove } from './useWorkstationMove';
 
 export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFullEditChange: (fullEdit: boolean) => void }) {
   const {
@@ -32,6 +33,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
 
   const [studioUrl, setStudioUrl] = useState<string>();
   const studioDialog = useRef<HTMLDialogElement>(null);
+  const workstationHandle = useWorkstationMove();
 
   useEffect(() => {
     if (studioUrl && !studioDialog.current?.open) studioDialog.current?.showModal();
@@ -57,7 +59,16 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <div className="brand-plate" data-testid="brand-plate">
+        <div
+          className="brand-plate"
+          data-testid="brand-plate"
+          role="group"
+          aria-label="MRV–02 workstation position"
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home"
+          tabIndex={0}
+          title="Drag to move. Double-click to center."
+          {...workstationHandle}
+        >
           <span className="brand-name">MRV<span>–</span>02</span>
           <span className="brand-caption">{isPublicDemo ? 'Workstation · Online Demo' : 'Music Video Workstation'}</span>
         </div>

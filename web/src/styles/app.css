@@ -19,6 +19,11 @@ body,
   overflow: hidden;
 }
 
+#root {
+  background-image: radial-gradient(circle, var(--chassis-dot) 0.8px, transparent 1.2px);
+  background-size: 6px 6px;
+}
+
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;

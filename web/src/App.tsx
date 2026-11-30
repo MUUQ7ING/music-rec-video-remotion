@@ -37,6 +37,8 @@ function StudioShell() {
   }
 
   const songs = playlist.songs || [];
+  const sequenceEdit = fullEdit && songs.length > 0;
+  const editingTrack = activeView === 'song' && activeSong;
 
   return (
     <div className="shell">
@@ -47,46 +49,51 @@ function StudioShell() {
         <ColumnDivider side="rack" />
 
         <main className="deck">
-          {fullEdit && songs.length > 0 ? (
-            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full /></Suspense>
-          ) : songs.length === 0 && activeView !== 'intro' ? (
-            <EmptyStateView />
-          ) : activeView === 'intro' ? (
-            <IntroGlobalView />
-          ) : activeSong ? (
-            <>
-              <div className="deck-bar">
-                <div className="deck-bar-left">
-                  <div className="deck-id">
-                    <span className="deck-index">
-                      {String(activeIdx + 1).padStart(2, '0')}
-                    </span>
-                    <div className="deck-title-wrap">
-                      <div className="deck-title" data-testid="deck-title">
-                        {activeSong.title || '未命名曲目'}
-                      </div>
+          {(sequenceEdit || editingTrack) && (
+            <div className="deck-bar">
+              <div className="deck-bar-left">
+                <div className="deck-id">
+                  <span className="deck-index">
+                    {editingTrack ? String(activeIdx + 1).padStart(2, '0') : '00'}
+                  </span>
+                  <div className="deck-title-wrap">
+                    <div className="deck-title" data-testid="deck-title">
+                      {editingTrack ? activeSong.title || '未命名曲目' : '开场白 & 全局转场'}
+                    </div>
+                    {editingTrack && (
                       <div className="deck-sub">
                         {activeSong.artist || '未知歌手'} · {formatSongDuration(activeSong)}
                       </div>
-                    </div>
-                  </div>
-
-                  <span className="deck-bar-sep" />
-
-                  <div className="tab-strip andeus-tabs">
-                    <Segmented
-                      size="s"
-                      value={activeTab}
-                      onChange={setActiveTab}
-                      options={[
-                        { value: 'trim', label: <span data-testid="tab-trim">Lyrics &amp; Copy</span> },
-                        { value: 'source', label: <span data-testid="tab-source">Source</span> },
-                        { value: 'stage', label: <span data-testid="tab-stage">Stage &amp; FX</span> },
-                      ]}
-                    />
+                    )}
                   </div>
                 </div>
 
+                {!sequenceEdit && (
+                  <>
+                    <span className="deck-bar-sep" />
+
+                    <div className="tab-strip andeus-tabs">
+                      <Segmented
+                        size="s"
+                        value={activeTab}
+                        onChange={setActiveTab}
+                        options={[
+                          { value: 'trim', label: <span data-testid="tab-trim">Lyrics &amp; Copy</span> },
+                          { value: 'source', label: <span data-testid="tab-source">Source</span> },
+                          { value: 'stage', label: <span data-testid="tab-stage">Stage &amp; FX</span> },
+                        ]}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {sequenceEdit ? (
+                <div className="deck-bar-right mono">
+                  <span>{songs.length} {songs.length === 1 ? 'TRACK' : 'TRACKS'}</span>
+                  <span>· {playlist.fps || 60} FPS</span>
+                </div>
+              ) : activeSong && (
                 <div className="deck-bar-right mono">
                   <span>
                     {activeSong.has_file && activeSong.file_size_mb
@@ -96,11 +103,16 @@ function StudioShell() {
                   {activeSong.has_normalized ? <span>· -14 LUFS</span> : null}
                   {activeClips.length > 1 ? <span>· {activeClips.length} CLIPS</span> : null}
                 </div>
-              </div>
-
-              <MonitorTrimView />
-            </>
-          ) : null}
+              )}
+            </div>
+          )}
+          {sequenceEdit ? (
+            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full /></Suspense>
+          ) : songs.length === 0 && activeView !== 'intro' ? (
+            <EmptyStateView />
+          ) : activeView === 'intro' ? (
+            <IntroGlobalView />
+          ) : activeSong ? <MonitorTrimView /> : null}
         </main>
       </div>
 

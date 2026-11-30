@@ -167,6 +167,66 @@ def test_media_and_audio_streaming_states(client):
     assert client.get("/api/audio/99").status_code == 404
 
 
+def test_netease_song_search(client, monkeypatch):
+    calls = []
+
+    def search_response(url, *, data, headers, timeout):
+        calls.append(data)
+        response = netease_mod.requests.Response()
+        response.status_code = 200
+        if data["s"] == "暂不可用":
+            payload = {"code": 503}
+        elif data["s"] == "无结果":
+            payload = {"code": 200, "result": {}}
+        else:
+            track = {
+                "id": 9007199254740993,
+                "name": "曲名",
+                "artists": [{"name": "歌手甲"}, {"name": "歌手乙"}],
+                "album": {"name": "专辑"},
+            }
+            payload = {"code": 200, "result": {"songs": [track, track, {"name": "无 ID"}]}}
+            if data["s"] == "曲名 歌手甲":
+                payload["result"]["songs"].append({
+                    "id": 186016,
+                    "name": "曲名 (翻唱版)",
+                    "artists": [{"name": "翻唱歌手"}],
+                    "originSongSimpleData": {
+                        "songId": 10086,
+                        "name": "曲名",
+                        "artists": [{"name": "歌手甲"}],
+                        "albumMeta": {"name": "原版专辑"},
+                    },
+                })
+        response._content = json.dumps(payload).encode()
+        return response
+
+    monkeypatch.setattr(netease_mod.requests, "post", search_response)
+    endpoint = "/api/netease/search"
+    assert client.get(endpoint, params={"query": "   "}).status_code == 422
+    assert calls == []
+    response = client.get(endpoint, params={"query": " 曲名 歌手甲 "})
+    assert response.json() == {"songs": [
+        {"id": "10086", "title": "曲名", "artist": "歌手甲", "album": "原版专辑"},
+        {"id": "9007199254740993", "title": "曲名", "artist": "歌手甲 / 歌手乙", "album": "专辑"},
+        {"id": "186016", "title": "曲名 (翻唱版)", "artist": "翻唱歌手", "album": ""},
+    ]}
+    assert calls[0]["s"] == "曲名 歌手甲"
+    assert calls[0]["limit"] == 30
+    assert client.get(endpoint, params={"query": "无结果"}).json() == {"songs": []}
+    assert client.get(endpoint, params={"query": "暂不可用"}).status_code == 502
+
+
+def test_netease_search_ranks_title_and_artist_matches(monkeypatch):
+    monkeypatch.setattr(netease_mod, "_search_netease_tracks", lambda query, limit: [
+        {"id": 1, "name": "曲名 (Live)", "artists": [{"name": "其他歌手"}]},
+        {"id": 2, "name": "曲名", "artists": [{"name": "其他歌手"}]},
+        {"id": 3, "name": "曲名", "ar": [{"name": "歌手甲"}], "al": {"name": "匹配专辑"}},
+        {"id": 4, "name": "其他歌曲", "artists": [{"name": "歌手甲"}]},
+    ])
+    assert [song["id"] for song in netease_mod.search_netease_songs("曲名 歌手甲")] == ["3", "2", "4", "1"]
+
+
 def test_preview_waveform_follows_normalized_media_and_handles_missing(client, seeded_playlist):
     shutil.copyfile(FIXTURE_MEDIA_DIR / "project-review.mp4", seeded_playlist / "processed" / "song_a_norm.mp4")
 
@@ -177,6 +237,11 @@ def test_preview_waveform_follows_normalized_media_and_handles_missing(client, s
     assert len(waveform["peaks"]) == 240
     assert 0 < max(waveform["peaks"]) <= 1
     assert client.get("/api/waveform/1").json() == {"duration": 0, "peaks": []}
+
+    (seeded_playlist / "processed" / "song_a_norm.mp4").unlink()
+    (seeded_playlist / "raw" / "song_a.mp4").unlink()
+    assert client.get("/api/waveform/0").json()["peaks"]
+    assert client.get("/api/media/0").status_code == 404
 
 
 def test_upload_local_media_binds_and_clears_stale_norm(client, seeded_playlist):
@@ -1129,3 +1194,70 @@ def test_worker_analyze_visuals_preserves_concurrent_playlist_edits(isolated_env
     assert saved.songs[0].detected_bright == {"index": True, "reason": False, "bottom": True}
     assert saved.songs[1].lyrics_path == f"lyrics/{slug('Vis One', 'Art V1')}.json"
     assert saved.songs[1].detected_bright == {"index": True, "reason": False, "bottom": True}
+
+
+def test_delete_song_cleans_unreferenced_media_and_keeps_shared_files(client, isolated_env):
+    from backend.download import slug
+    from backend.schema import PlaylistConfig, SongItem, save_playlist
+
+    s_del_slug = slug("Del Track", "Del Artist")
+    raw_mv = isolated_env / "raw" / f"{s_del_slug}.mp4"
+    cover_mv = isolated_env / "raw" / f"{s_del_slug}_cover.mp4"
+    norm_mv = isolated_env / "processed" / f"{s_del_slug}_norm.mp4"
+    audio_f = isolated_env / "audio" / f"{s_del_slug}.m4a"
+    lyrics_f = isolated_env / "lyrics" / f"{s_del_slug}.json"
+    shared_cover = isolated_env / "covers" / "shared_cover.png"
+
+    for p in (raw_mv, cover_mv, norm_mv, audio_f, lyrics_f, shared_cover):
+        p.write_bytes(b"test")
+
+    other_proj_dir = isolated_env / "playlist_projects" / "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    other_proj_dir.mkdir(parents=True, exist_ok=True)
+    save_playlist(
+        PlaylistConfig(
+            project_id="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            output_sequence_name="Other Project",
+            songs=[
+                SongItem(
+                    title="Other Song",
+                    artist="Other Artist",
+                    cover_path="covers/shared_cover.png",
+                )
+            ],
+        ),
+        other_proj_dir / "playlist.json",
+    )
+
+    pl = PlaylistConfig(
+        output_sequence_name="Delete Cleanup Test",
+        songs=[
+            SongItem(
+                title="Del Track",
+                artist="Del Artist",
+                file_path=f"raw/{s_del_slug}.mp4",
+                normalized_path=f"processed/{s_del_slug}_norm.mp4",
+                audio_path=f"audio/{s_del_slug}.m4a",
+                cover_path="covers/shared_cover.png",
+                lyrics_path=f"lyrics/{s_del_slug}.json",
+            )
+        ],
+    )
+    save_playlist(pl, isolated_env / "playlist.json")
+
+    updated = pl.model_dump()
+    updated["songs"] = []
+    res = client.post("/api/playlist", json={"data": updated, "cleanup_removed": True})
+    assert res.status_code == 200
+    body = res.json()
+    deleted = set(body.get("deleted_files") or [])
+    assert f"raw/{s_del_slug}.mp4" in deleted
+    assert f"raw/{s_del_slug}_cover.mp4" in deleted
+    assert f"processed/{s_del_slug}_norm.mp4" in deleted
+    assert f"audio/{s_del_slug}.m4a" in deleted
+    assert f"lyrics/{s_del_slug}.json" in deleted
+    assert not raw_mv.exists()
+    assert not cover_mv.exists()
+    assert not norm_mv.exists()
+    assert not audio_f.exists()
+    assert not lyrics_f.exists()
+    assert shared_cover.exists()

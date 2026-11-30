@@ -155,6 +155,95 @@ def convert_tracks_to_songs(
 NETEASE_PLACEHOLDER_PIC = "5639395138885805"
 
 
+def _search_netease_tracks(query: str, limit: int) -> list[dict]:
+    try:
+        response = requests.post(
+            "https://music.163.com/api/cloudsearch/pc",
+            data={"s": query, "type": 1, "limit": limit, "offset": 0},
+            headers=HEADERS,
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise RuntimeError("网易云音乐搜索暂不可用，请稍后重试") from exc
+
+    if not isinstance(payload, dict) or payload.get("code") != 200:
+        raise RuntimeError("网易云音乐搜索暂不可用，请稍后重试")
+    result = payload.get("result")
+    tracks = result.get("songs") if isinstance(result, dict) else None
+    return [track for track in tracks if isinstance(track, dict)] if isinstance(tracks, list) else []
+
+
+def _normalize_search_text(value: str) -> str:
+    return re.sub(r"[\s·/\\_\-]+", "", value).casefold()
+
+
+def _search_match_score(match: dict[str, str], query: str) -> int:
+    title = _normalize_search_text(match["title"])
+    plain_title = _normalize_search_text(re.sub(r"[（(\[【].*?[）)\]】]", "", match["title"]))
+    artists = [_normalize_search_text(artist) for artist in match["artist"].split(" / ") if artist]
+    album = _normalize_search_text(match["album"])
+    normalized_query = _normalize_search_text(query)
+    terms = [_normalize_search_text(term) for term in query.split() if term.strip()]
+    title_matches = plain_title in terms or bool(plain_title and plain_title in normalized_query)
+    artist_matches = any(artist and (artist in terms or artist in normalized_query) for artist in artists)
+    has_artist_term = len(terms) > 1
+    score = 0
+    if normalized_query == plain_title:
+        score += 60
+    elif normalized_query == plain_title + "".join(artists):
+        score += 100
+    if title_matches:
+        score += 60 if artist_matches or not has_artist_term else 20
+    if artist_matches:
+        score += 80 if title_matches or not has_artist_term else 10
+    if plain_title and plain_title in normalized_query:
+        score += 20
+    if any(artist and artist in normalized_query for artist in artists):
+        score += 20
+    if album and album in normalized_query:
+        score += 10
+    if re.search(r"(?i)(?:live|cover|dj|伴奏|翻唱|女声版|钢琴版|吉他版|弦乐版|remix)", match["title"]):
+        score -= 15
+    return score
+
+
+def _track_search_matches(track: dict) -> list[dict[str, str]]:
+    matches = []
+    original = track.get("originSongSimpleData")
+    sources = [(track, "artists", "album")]
+    if isinstance(original, dict):
+        sources.append((original, "artists", "albumMeta"))
+    for source, artist_key, album_key in sources:
+        song_id = str(source.get("id") or source.get("songId") or "")
+        title = (source.get("name") or "").strip()
+        if not song_id.isdecimal() or not title:
+            continue
+        artists = [
+            (artist.get("name") or "").strip()
+            for artist in source.get(artist_key) or source.get("ar") or []
+            if isinstance(artist, dict)
+        ]
+        album = source.get(album_key) or source.get("al") or {}
+        matches.append({
+            "id": song_id,
+            "title": title,
+            "artist": " / ".join(filter(None, artists)),
+            "album": (album.get("name") or "").strip() if isinstance(album, dict) else "",
+        })
+    return matches
+
+
+def search_netease_songs(query: str, limit: int = 8) -> list[dict[str, str]]:
+    matches_by_id: dict[str, dict[str, str]] = {}
+    for track in _search_netease_tracks(query, 30):
+        for match in _track_search_matches(track):
+            matches_by_id.setdefault(match["id"], match)
+    matches = sorted(matches_by_id.values(), key=lambda match: -_search_match_score(match, query))
+    return matches[:limit]
+
+
 def fetch_song_cover_url(song_id: int | str) -> str | None:
     """Fetch official album cover URL for a NetEase song ID via song/detail."""
     try:
@@ -190,14 +279,7 @@ def search_netease_cover_url(
 
     for q in queries:
         try:
-            resp = requests.post(
-                "https://music.163.com/api/search/get/web",
-                data={"s": q, "type": 1, "limit": 5, "offset": 0},
-                headers=HEADERS,
-                timeout=10,
-            )
-            resp.raise_for_status()
-            songs = (resp.json().get("result") or {}).get("songs") or []
+            songs = _search_netease_tracks(q, 5)
             if not songs:
                 continue
 
@@ -245,14 +327,7 @@ def search_netease_song_id(
 
     for q in queries:
         try:
-            resp = requests.post(
-                "https://music.163.com/api/search/get/web",
-                data={"s": q, "type": 1, "limit": 5, "offset": 0},
-                headers=HEADERS,
-                timeout=10,
-            )
-            resp.raise_for_status()
-            songs = (resp.json().get("result") or {}).get("songs") or []
+            songs = _search_netease_tracks(q, 5)
             if not songs:
                 continue
 

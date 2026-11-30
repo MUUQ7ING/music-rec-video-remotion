@@ -35,7 +35,7 @@ export function Segmented<T extends string>({
               <Icon name={option.icon} size={16} aria-hidden="true" />
               <span className="segment-icon-label">{option.label}</span>
             </span>
-          ) : <span data-testid={option.testId}>{option.label}</span>,
+          ) : <span className="segment-text" data-testid={option.testId} title={option.label}>{option.label}</span>,
         }))}
       />
     </div>

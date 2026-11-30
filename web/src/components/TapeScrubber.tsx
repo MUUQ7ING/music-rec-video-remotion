@@ -2,6 +2,7 @@ import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { fmtSec, parseSec } from '../utils/time';
 import { TransportKeycaps } from './TransportKeycaps';
+import { MonitorFullscreenKey } from './MonitorFullscreenKey';
 import { IconKey } from './ui/IconKey';
 import { TapeWaveform } from './TapeWaveform';
 import { TactileButton } from './ui/TactileButton';
@@ -134,6 +135,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
           />
           <IconKey icon="jump-in" label="Jump to in point" data-testid="transport-jump-in" onClick={() => seek(startSec)} />
           <IconKey icon="jump-out" label="Jump to out point" data-testid="transport-jump-out" onClick={() => seek(endSec)} />
+          <MonitorFullscreenKey target=".monitor-col" />
         </div>
 
         <div className="transport-notes">

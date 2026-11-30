@@ -173,6 +173,13 @@ export interface LyricsResponse {
 
 export type CandidatePlatform = 'all' | 'bilibili' | 'youtube';
 
+export interface NeteaseSongMatch {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+}
+
 export interface CandidateItem {
   id: string;
   title: string;

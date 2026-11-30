@@ -1,25 +1,70 @@
 :root,
 [data-theme="light"] {
-  --flat-key-shadow: 0 1px 0 rgba(27, 26, 24, 0.22), 0 2px 3px rgba(27, 26, 24, 0.08);
+  --keycap-bg: #f7f6f1;
+  --keycap-hover: #fcfbf8;
+  --keycap-border: transparent;
+  --keycap-wall: #b5b0a4;
+  --keycap-wall-dark: #0f0f0e;
+  --keycap-wall-accent: #8d2e0d;
+  --flat-key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 4px 0 var(--keycap-wall), 0 6px 8px -2px rgba(27, 26, 24, 0.15);
+  --flat-key-shadow-press: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 1px 0 var(--keycap-wall), 0 1px 2px rgba(27, 26, 24, 0.1);
+  --flat-key-shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 3px 0 var(--keycap-wall), 0 4px 6px -2px rgba(27, 26, 24, 0.13);
+  --flat-key-shadow-dark: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 0 var(--keycap-wall-dark), 0 6px 8px -2px rgba(15, 15, 14, 0.24);
+  --flat-key-shadow-dark-press: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 0 var(--keycap-wall-dark);
+  --flat-key-shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 0 var(--keycap-wall-accent), 0 6px 8px -2px rgba(141, 46, 13, 0.24);
+  --flat-key-shadow-accent-press: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 0 var(--keycap-wall-accent);
   --flat-row-hover: rgba(27, 26, 24, 0.05);
   --flat-pill-bg: rgba(27, 26, 24, 0.065);
   --flat-active-soft: #f1dfd3;
+  --shell-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 6px 0 var(--keycap-wall), 0 14px 24px -6px rgba(27, 26, 24, 0.16);
 }
 
 [data-theme="dark"] {
-  --flat-key-shadow: 0 1px 0 rgba(0, 0, 0, 0.65), 0 2px 4px rgba(0, 0, 0, 0.28);
+  --keycap-bg: #2e2d29;
+  --keycap-hover: #373631;
+  --keycap-border: transparent;
+  --keycap-wall: #11110f;
+  --keycap-wall-dark: #a6a298;
+  --keycap-wall-accent: #8d2e0d;
+  --flat-key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 4px 0 var(--keycap-wall), 0 6px 10px -2px rgba(0, 0, 0, 0.45);
+  --flat-key-shadow-press: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 0 var(--keycap-wall), 0 1px 2px rgba(0, 0, 0, 0.32);
+  --flat-key-shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 3px 0 var(--keycap-wall), 0 4px 6px -2px rgba(0, 0, 0, 0.4);
+  --flat-key-shadow-dark: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 4px 0 var(--keycap-wall-dark), 0 6px 8px -2px rgba(0, 0, 0, 0.32);
+  --flat-key-shadow-dark-press: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 1px 0 var(--keycap-wall-dark);
+  --flat-key-shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 0 var(--keycap-wall-accent), 0 6px 10px -2px rgba(0, 0, 0, 0.42);
+  --flat-key-shadow-accent-press: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 0 var(--keycap-wall-accent);
   --flat-row-hover: rgba(241, 240, 233, 0.07);
   --flat-pill-bg: rgba(241, 240, 233, 0.08);
   --flat-active-soft: rgba(255, 106, 43, 0.2);
+  --shell-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 6px 0 var(--keycap-wall), 0 14px 26px -6px rgba(0, 0, 0, 0.45);
 }
 
 .shell {
-  background: var(--bg-panel);
-  box-shadow: inset 0 1px 0 var(--highlight), inset 0 -1px 0 #77726444, var(--shell-drop);
+  --default-workstation-width: clamp(1240px, 64vw, 1540px);
+  --default-workstation-height: clamp(700px, 74dvh, 1040px);
+  top: var(--workstation-y, 0);
+  left: var(--workstation-x, 0);
+  width: min(var(--frame-width), var(--workstation-width, var(--default-workstation-width)));
+  height: min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)));
+  margin: max(var(--shell-inset), calc((100dvh - min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)))) / 2)) auto 0;
+  border: 0 !important;
+  background: var(--bg-panel) linear-gradient(var(--case-top), var(--bg-panel) var(--workspace-header-height));
+  box-shadow: var(--shell-shadow);
+}
+
+@media (min-width: 1061px) {
+  .shell .workspace {
+    --rack-default: 22.4%;
+    --rack-size: clamp(220px, var(--rack-width, var(--rack-default)), min(38%, 100% - 600px));
+  }
+
+  .shell .trim-grid:has(> .side-stack) {
+    --editor-size: clamp(310px, var(--editor-width, var(--default-inspector-width)), 100% - 350px);
+  }
 }
 
 .shell .topbar {
-  background: var(--bg-panel);
+  background: transparent;
   border: 0;
   border-bottom: 1px solid var(--border-hair);
   border-radius: 0;
@@ -31,7 +76,12 @@
   color: var(--ink);
   border: 0;
   box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
+
+.shell .brand-plate:active { cursor: grabbing; }
 
 .shell .workspace {
   background: var(--bg-panel);
@@ -166,8 +216,12 @@
   gap: 0;
 }
 
-.shell .monitor-col {
+.shell :is(.monitor-col, .sequence-monitor) {
   padding: 12px 14px;
+}
+
+.shell .monitor-module-header {
+  min-height: calc(var(--key-h-pill) + 2 * var(--clip-shadow-space));
 }
 
 .shell .side-stack {
@@ -196,13 +250,30 @@
   box-shadow: none;
 }
 
-.shell .monitor-col .clip-strip,
-.shell .clip-strip {
+.shell .monitor-col .clip-strip {
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  padding: 2px 0 8px;
+  padding: 0;
+}
+
+.clip-list {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  padding: var(--clip-shadow-space) 5px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.clip-list > .clip-pill {
+  flex: none;
+  white-space: nowrap;
 }
 
 .shell .clip-pill,
@@ -362,6 +433,35 @@
   background: transparent;
 }
 
+.shell .fx-bank .fx-selectors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 6px 12px;
+}
+
+.fx-select-field {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  min-width: 0;
+}
+
+.fx-select-field .fx-block-head {
+  gap: 4px;
+  letter-spacing: 0.02em;
+}
+
+.fx-select-field .te-tag {
+  height: 20px;
+  padding-inline: 4px;
+  letter-spacing: 0;
+}
+
+.fx-select-field .te-select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
 .shell .mod-key,
 .shell .mod-key.andeus-key {
   border: 0 !important;
@@ -411,6 +511,55 @@
 .shell .source-bay > .panel-box + .panel-box {
   border-top: 1px solid var(--border-hair);
 }
+
+.netease-search-form,
+.netease-search-results > li,
+.track-netease-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.netease-search-form .te-input,
+.netease-result-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.netease-search-form .te-btn,
+.netease-search-results .te-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.netease-search-results {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  max-block-size: 228px;
+  overflow: auto;
+}
+
+.netease-search-results > li {
+  padding: 7px 2px 9px 0;
+  border-top: 1px solid var(--border-hair);
+}
+
+.netease-result-meta {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.netease-result-meta span,
+.netease-search-message,
+.track-netease-status output {
+  color: var(--ink-dim);
+  font-size: var(--type-label);
+}
+
+.netease-search-message { margin: 8px 0 0; }
+.track-netease-status { justify-content: space-between; }
 
 .shell .stage-focus-foot {
   border: 0;
@@ -502,29 +651,33 @@
 
 .shell .te-btn:not(.te-btn-ghost),
 .shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost) {
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--btn-bg);
+  --shadow-control: var(--flat-key-shadow);
+  --material-key-edge: var(--flat-key-shadow);
+  border: 0 !important;
+  border-radius: 5px;
+  background: var(--keycap-bg);
   color: var(--ink);
-  box-shadow: var(--flat-key-shadow);
+  box-shadow: var(--flat-key-shadow) !important;
+  transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 70ms ease-out;
 }
 
 .shell .te-btn:not(.te-btn-ghost):hover:not(:disabled),
 .shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost):hover:not(:disabled) {
-  background: var(--btn-hover);
+  background: var(--keycap-hover);
   filter: none;
 }
 
 .shell .te-btn:not(.te-btn-ghost):active:not(:disabled),
 .shell .te-btn.is-pressed:not(:disabled),
 .shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost):active:not(:disabled) {
-  box-shadow: none;
-  transform: translateY(1px);
+  box-shadow: var(--flat-key-shadow-press) !important;
+  transform: translateY(3px);
 }
 
 .shell .te-btn:not(.te-btn-ghost):disabled,
 .shell .andeus-key:not(.rack-item):not(.cand-select):not(.te-btn-ghost):disabled {
-  box-shadow: none;
+  box-shadow: none !important;
+  transform: translateY(3px);
   opacity: 0.45;
 }
 
@@ -532,21 +685,38 @@
   border-color: transparent;
   background: var(--btn-dark-bg);
   color: var(--btn-dark-ink);
-  box-shadow: var(--flat-key-shadow);
+  box-shadow: var(--flat-key-shadow-dark) !important;
+}
+
+.shell .te-btn-dark:not(.te-btn-ghost):active:not(:disabled),
+.shell .te-btn-dark.is-pressed:not(:disabled) {
+  box-shadow: var(--flat-key-shadow-dark-press) !important;
+  transform: translateY(3px);
 }
 
 .shell .te-btn-accent:not(.te-btn-ghost) {
   border-color: transparent;
   background: var(--signal-export);
   color: #ffffff;
-  box-shadow: var(--flat-key-shadow);
+  box-shadow: var(--flat-key-shadow-accent) !important;
+}
+
+.shell .te-btn-accent:not(.te-btn-ghost):active:not(:disabled),
+.shell .te-btn-accent.is-pressed:not(:disabled) {
+  box-shadow: var(--flat-key-shadow-accent-press) !important;
+  transform: translateY(3px);
 }
 
 .shell .te-btn[data-testid='transport-play']:not(.te-btn-ghost) {
   border-color: transparent;
   background: var(--btn-dark-bg);
   color: var(--btn-dark-ink);
-  box-shadow: var(--flat-key-shadow);
+  box-shadow: var(--flat-key-shadow-dark) !important;
+}
+
+.shell .te-btn[data-testid='transport-play']:not(.te-btn-ghost):active:not(:disabled) {
+  box-shadow: var(--flat-key-shadow-dark-press) !important;
+  transform: translateY(3px);
 }
 
 .shell .asset-diagnostics > summary {
@@ -586,6 +756,9 @@
   --key-h-s: 28px;
   --key-h-m: 32px;
   --key-h-l: 34px;
+  --clip-shadow-space: 10px;
+  --monitor-gap: 4px;
+  --default-inspector-width: 31.4%;
 }
 
 .shell .andeus-tabs [role='tab'],
@@ -641,28 +814,40 @@
 .shell .trim-nudge-keys > .te-btn,
 .shell .trim-nudge-keys > .andeus-key,
 .shell .io-btns > .trim-set-key,
-.shell .lyrics-toolbar > .te-btn {
-  --radius-control: 4px;
-  --shadow-control: var(--flat-key-shadow);
+.shell .lyrics-toolbar > .te-btn,
+.shell .lyrics-toolbar > .icon-key,
+.shell .te-btn-xs:not(.te-btn-ghost):not(.te-btn-accent):not(.te-btn-dark) {
+  --radius-control: 5px;
+  --shadow-control: var(--flat-key-shadow-sm);
+  border: 0 !important;
+  border-radius: 5px;
+  background: var(--keycap-bg);
+  color: var(--ink);
+  box-shadow: var(--flat-key-shadow-sm) !important;
+  transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 70ms ease-out;
+}
+
+.shell .trim-nudge-keys > .te-btn,
+.shell .trim-nudge-keys > .andeus-key,
+.shell .io-btns > .trim-set-key,
+.shell .lyrics-toolbar > .te-btn,
+.shell .lyrics-toolbar > .icon-key {
   width: var(--key-h-s);
   min-width: var(--key-h-s);
   height: var(--key-h-s);
   min-height: var(--key-h-s);
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--btn-bg);
-  color: var(--ink);
   font-size: 12px;
   font-weight: 600;
-  box-shadow: var(--flat-key-shadow);
 }
 
 .shell .trim-nudge-keys > .te-btn:active:not(:disabled),
 .shell .io-btns > .trim-set-key:active:not(:disabled),
-.shell .lyrics-toolbar > .te-btn:active:not(:disabled) {
-  box-shadow: none;
-  transform: translateY(1px);
+.shell .lyrics-toolbar > .te-btn:active:not(:disabled),
+.shell .lyrics-toolbar > .icon-key:active:not(:disabled),
+.shell .te-btn-xs:not(.te-btn-ghost):active:not(:disabled) {
+  box-shadow: var(--flat-key-shadow-press) !important;
+  transform: translateY(2px);
 }
 
 .shell .io-btns {
@@ -670,6 +855,11 @@
   align-items: center;
   justify-content: flex-start;
   gap: 5px;
+  padding-bottom: 4px;
+}
+
+.shell .transport-row {
+  padding-bottom: 4px;
 }
 
 .shell .io-btns > .trim-set-key {
@@ -681,15 +871,13 @@
 .shell .topbar .icon-key,
 .shell .transport-btns .te-btn,
 .shell .transport-btns .icon-key,
-.shell .monitor-module-header .icon-key,
 .shell .rack-footer .te-btn {
   height: var(--key-h-m);
   min-height: var(--key-h-m);
 }
 
 .shell .topbar .icon-key,
-.shell .transport-btns .icon-key,
-.shell .monitor-module-header .icon-key {
+.shell .transport-btns .icon-key {
   width: var(--key-h-m);
   min-width: var(--key-h-m);
   padding: 0;
@@ -745,14 +933,16 @@
   height: 24px;
 }
 
-.shell .icon-key:hover,
-.shell .icon-key:focus-visible {
+.shell button[title]:not(.rack-item):not(.workstation-resize):hover,
+.shell button[title]:not(.rack-item):not(.workstation-resize):focus-visible,
+.shell .andeus-tabs [role='tab']:has([title]):hover,
+.shell .andeus-tabs [role='tab']:has([title]):focus-visible {
   position: relative;
-  z-index: 6;
+  z-index: 20;
 }
 
-.shell .icon-key:hover::after,
-.shell .icon-key:focus-visible::after {
+.shell button[title]:not(.rack-item):not(.workstation-resize):hover::after,
+.shell button[title]:not(.rack-item):not(.workstation-resize):focus-visible::after {
   content: attr(title);
   position: absolute;
   inset-inline-end: 0;
@@ -768,19 +958,55 @@
   pointer-events: none;
 }
 
-.shell .topbar .icon-key:hover::after,
-.shell .topbar .icon-key:focus-visible::after,
-.shell .monitor-module-header .icon-key:hover::after,
-.shell .monitor-module-header .icon-key:focus-visible::after,
-.shell .panel-head .icon-key:hover::after,
-.shell .panel-head .icon-key:focus-visible::after {
+.shell .topbar button[title]:not(.rack-item):hover::after,
+.shell .topbar button[title]:not(.rack-item):focus-visible::after,
+.shell .rack-header button[title]:not(.rack-item):hover::after,
+.shell .rack-header button[title]:not(.rack-item):focus-visible::after,
+.shell .deck-bar button[title]:not(.rack-item):hover::after,
+.shell .deck-bar button[title]:not(.rack-item):focus-visible::after,
+.shell .monitor-module-header button[title]:not(.rack-item):hover::after,
+.shell .monitor-module-header button[title]:not(.rack-item):focus-visible::after,
+.shell .panel-head button[title]:not(.rack-item):hover::after,
+.shell .panel-head button[title]:not(.rack-item):focus-visible::after {
   inset-block: calc(100% + 5px) auto;
   inset-inline: auto 0;
 }
 
-.shell .transport-btns .icon-key:hover::after,
-.shell .transport-btns .icon-key:focus-visible::after,
-.shell .clip-strip .icon-key:hover::after,
-.shell .clip-strip .icon-key:focus-visible::after {
+.shell .topbar-left button[title]:not(.rack-item):hover::after,
+.shell .topbar-left button[title]:not(.rack-item):focus-visible::after,
+.shell .transport-btns button[title]:not(.rack-item):hover::after,
+.shell .transport-btns button[title]:not(.rack-item):focus-visible::after,
+.shell .io-btns button[title]:not(.rack-item):hover::after,
+.shell .io-btns button[title]:not(.rack-item):focus-visible::after,
+.shell .clip-strip button[title]:not(.rack-item):hover::after,
+.shell .clip-strip button[title]:not(.rack-item):focus-visible::after {
   inset-inline: 0 auto;
+}
+
+.shell .andeus-tabs [role='tab'] > span[title] {
+  position: relative;
+}
+
+.shell .andeus-tabs [role='tab']:hover > span[title]::after,
+.shell .andeus-tabs [role='tab']:focus-visible > span[title]::after {
+  content: attr(title);
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inset-block-start: calc(100% + 7px);
+  padding: 3px 7px;
+  border-radius: 3px;
+  background: var(--monitor-glass);
+  color: var(--monitor-glass-ink);
+  font-size: var(--type-legend);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.shell .topbar-right .andeus-tabs [role='tab']:hover > span[title]::after,
+.shell .panel-head .andeus-tabs [role='tab']:hover > span[title]::after {
+  inset-inline: auto 0;
+  transform: none;
 }

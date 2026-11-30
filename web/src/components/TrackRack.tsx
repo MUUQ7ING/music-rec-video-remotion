@@ -220,6 +220,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
           size="sm"
           data-testid="add-track-btn"
           aria-label="Add track"
+          title="新增空白曲目"
           onClick={() => addEmptySong()}
         >
           <span aria-hidden="true">+</span><span className="rack-add-label">NEW</span>

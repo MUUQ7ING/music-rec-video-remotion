@@ -13,6 +13,7 @@
   --platinum-900: #1b1a18;
 
   --bg-chassis: var(--platinum-200);
+  --chassis-dot: rgb(27 26 24 / 13%);
   --bg-panel: var(--platinum-100);
   --bg-panel-alt: var(--platinum-50);
   --bg-paper: var(--platinum-0);
@@ -71,6 +72,7 @@
 
 [data-theme="dark"] {
   --bg-chassis: #181715;
+  --chassis-dot: rgb(255 255 255 / 8%);
   --bg-panel: #11110f;
   --bg-panel-alt: #1f1e1b;
   --bg-paper: #262522;

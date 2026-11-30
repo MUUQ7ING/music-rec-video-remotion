@@ -37,9 +37,12 @@ export function TactileButton({
   if (active) classes.push('is-pressed');
   if (className) classes.push(className);
 
+  const resolvedTitle = rest.title ?? rest['aria-label'];
+
   return (
     <Button
       {...rest}
+      title={resolvedTitle}
       type={type}
       variant={buttonVariant}
       className={classes.join(' ')}

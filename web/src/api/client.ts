@@ -8,6 +8,7 @@ import {
   type CandidatePlatform,
   type LyricsResponse,
   type NeteaseAudioConfig,
+  type NeteaseSongMatch,
   type PlaylistConfig,
   type SongItem,
   type StatusState,
@@ -130,11 +131,15 @@ export async function fetchPlaylistApi(): Promise<PlaylistConfig> {
 
 export async function savePlaylistApi(
   playlist: PlaylistConfig,
-): Promise<{ status: string; message?: string }> {
-  return requestJson<{ status: string; message?: string }>('/api/playlist', {
+  opts?: { cleanupRemoved?: boolean },
+): Promise<{ status: string; message?: string; deleted_files?: string[] }> {
+  return requestJson<{ status: string; message?: string; deleted_files?: string[] }>('/api/playlist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: sanitizePlaylistForSave(playlist) }),
+    body: JSON.stringify({
+      data: sanitizePlaylistForSave(playlist),
+      ...(opts?.cleanupRemoved ? { cleanup_removed: true } : {}),
+    }),
   });
 }
 
@@ -167,6 +172,11 @@ export async function searchCandidatesApi(
   return requestJson<{ status: string; candidates: CandidateItem[] }>(
     `/api/candidates?${params.toString()}`,
   );
+}
+
+export function searchNeteaseSongs(query: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ query });
+  return requestJson<{ songs: NeteaseSongMatch[] }>(`/api/netease/search?${params}`, { signal });
 }
 
 export async function uploadMediaApi(

@@ -447,6 +447,56 @@ def test_empty_playlist_and_add_track(browser_page, seeded_playlist):
     runtime.assert_clean()
 
 
+def test_source_search_binds_netease_id_without_auto_searching_empty_track(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    video_queries = []
+
+    def video_search(route):
+        video_queries.append(route.request.url)
+        route.fulfill(json={"candidates": []})
+
+    page.route("**/api/candidates?*", video_search)
+    page.route("**/api/netease/search?*", lambda route: route.fulfill(json={"songs": [
+        {"id": "98765", "title": "搜索结果", "artist": "其他歌手", "album": "翻唱"},
+        {"id": "12345", "title": "搜索结果", "artist": "正确歌手", "album": "正式专辑"},
+    ]}))
+    _goto_studio(page, url)
+    page.get_by_test_id("add-track-btn").click()
+    expect(page.get_by_test_id("track-netease-status")).to_have_text("未绑定")
+    page.get_by_test_id("tab-source").click()
+    video_query = page.get_by_test_id("cand-search-input")
+    expect(video_query).to_have_value("")
+    expect(page.get_by_test_id("cand-search-btn")).to_be_disabled()
+    expect(page.get_by_test_id("cand-bay")).to_contain_text("输入关键词检索视频")
+
+    search = page.get_by_role("searchbox", name="网易云搜索关键词")
+    expect(search).to_have_value("")
+    search.fill("搜索结果 正确歌手")
+    search.press("Enter")
+    expect(page.get_by_role("list", name="网易云搜索结果")).to_contain_text("正式专辑")
+    page.get_by_role("button", name="绑定 搜索结果 · 12345").click()
+    expect(page.locator(".netease-search-bay").get_by_role("status")).to_have_text("ID 12345")
+    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    assert video_queries == []
+
+    page.get_by_test_id("tab-stage").click()
+    expect(page.get_by_test_id("track-netease-status")).to_have_text("已绑定 · 12345")
+    expect(page.get_by_test_id("meta-title-input")).to_have_value("搜索结果")
+    expect(page.get_by_test_id("meta-artist-input")).to_have_value("正确歌手")
+    expect(page.get_by_test_id("meta-album-input")).to_have_value("正式专辑")
+    saved = json.loads((seeded_playlist / "playlist.json").read_text())
+    assert [song["netease_id"] for song in saved["songs"]] == ["1001", "1002", "12345"]
+
+    page.get_by_test_id("tab-source").click()
+    video_query.fill("手动视频查询")
+    with page.expect_response(lambda response: "/api/candidates?" in response.url):
+        page.get_by_test_id("cand-search-btn").click()
+    assert len(video_queries) == 1
+    runtime.assert_clean()
+
+
 def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlist):
     page, url, runtime = browser_page
     _goto_studio(page, url)
@@ -494,6 +544,52 @@ def test_missing_filter_excludes_track_with_only_processed_video(browser_page, s
     page.get_by_test_id("filter-miss").click()
     assert page.get_by_test_id("rack-song-0").count() == 0
     assert page.get_by_test_id("rack-song-1").is_visible()
+    runtime.assert_clean()
+
+
+def test_monitor_fullscreen_toggle_matches_transport_key_size(browser_page):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
+    assert page.locator(".topbar").get_by_test_id("fullscreen-btn").count() == 0
+    button = page.get_by_test_id("fullscreen-btn")
+    play_box = page.get_by_test_id("transport-play").bounding_box()
+    button_box = button.bounding_box()
+    assert button_box["width"] == play_box["width"]
+    assert button_box["height"] == play_box["height"]
+
+    button.click()
+    page.wait_for_function("() => document.fullscreenElement?.classList.contains('monitor-col')", timeout=3000)
+    expect(page.get_by_test_id("monitor-video")).to_be_visible()
+    expect(page.get_by_role("button", name="Exit video fullscreen")).to_be_visible()
+    page.get_by_test_id("fullscreen-btn").click()
+    page.wait_for_function("() => !document.fullscreenElement", timeout=3000)
+    expect(page.get_by_role("button", name="Fullscreen video")).to_be_visible()
+    runtime.assert_clean()
+
+
+def test_sequence_fullscreen_toggle_matches_transport_key_size(browser_page):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    page.goto(url)
+    page.get_by_role("tab", name="Sequence Edit").click()
+    page.locator(".sequence-monitor").wait_for(state="visible", timeout=5000)
+    button = page.get_by_test_id("fullscreen-btn")
+    play_box = page.get_by_test_id("transport-play").bounding_box()
+    button_box = button.bounding_box()
+    assert button_box["width"] == play_box["width"]
+    assert button_box["height"] == play_box["height"]
+
+    button.click()
+    page.wait_for_function("() => document.fullscreenElement?.classList.contains('sequence-monitor')", timeout=3000)
+    expect(page.get_by_test_id("monitor-screen")).to_be_visible()
+    expect(page.get_by_role("button", name="Exit video fullscreen")).to_be_visible()
+    page.get_by_test_id("fullscreen-btn").click()
+    page.wait_for_function("() => !document.fullscreenElement", timeout=3000)
+    expect(page.get_by_role("button", name="Fullscreen video")).to_be_visible()
     runtime.assert_clean()
 
 
@@ -613,6 +709,53 @@ def test_theme_persistence_and_shell_navigation(browser_page):
     runtime.assert_clean()
 
 
+def test_workstation_moves_without_a_toggle(browser_page):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    shell = page.locator(".shell")
+    handle = page.get_by_test_id("brand-plate")
+    handle.wait_for()
+    original = shell.bounding_box()
+
+    def drag_workstation(dx, dy):
+        bounds = handle.bounding_box()
+        x = bounds["x"] + bounds["width"] / 2
+        y = bounds["y"] + bounds["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx, y + dy, steps=5)
+        page.mouse.up()
+
+    expect(page.get_by_role("button", name="Move workstation")).to_have_count(0)
+    drag_workstation(40, 30)
+    moved = shell.bounding_box()
+    assert moved["x"] == pytest.approx(original["x"] + 40, abs=1)
+    assert moved["y"] == pytest.approx(original["y"] + 30, abs=1)
+    assert moved["width"] == original["width"] and moved["height"] == original["height"]
+
+    handle.press("ArrowLeft")
+    assert shell.bounding_box()["x"] == pytest.approx(moved["x"] - 16, abs=1)
+    handle.dblclick()
+    assert shell.bounding_box() == original
+
+    drag_workstation(400, 400)
+    at_edge = shell.bounding_box()
+    assert at_edge["x"] + at_edge["width"] <= 1440
+    assert at_edge["y"] + at_edge["height"] <= 900
+    page.set_viewport_size({"width": 900, "height": 700})
+    page.wait_for_function("""() => {
+      const shell = document.querySelector('.shell').getBoundingClientRect();
+      return shell.left >= 0 && shell.top >= 0 && shell.right <= innerWidth && shell.bottom <= innerHeight;
+    }""")
+    handle.press("Home")
+    centered = shell.bounding_box()
+    assert centered["x"] == pytest.approx(12, abs=1)
+    assert centered["y"] == pytest.approx(12, abs=1)
+    runtime.assert_clean()
+
+
 def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist):
     page, url, runtime = browser_page
     _goto_studio(page, url)
@@ -723,7 +866,18 @@ def test_fx_preview_syncs_lyrics_to_selected_clip(browser_page, seeded_playlist)
     first = page.get_by_test_id("lyric-row-0")
     second = page.get_by_test_id("lyric-row-1")
     from playwright.sync_api import expect
-    page.get_by_role("button", name="FX Preview", exact=True).click()
+    clip_box = page.get_by_test_id("add-clip-btn").bounding_box()
+    preview = page.get_by_role("button", name="FX Preview", exact=True)
+    for dimension in ("width", "height"):
+        assert preview.bounding_box()[dimension] == pytest.approx(clip_box[dimension], abs=0.5)
+    assert page.get_by_test_id("clip-pill-0").evaluate("""clip => {
+      const list = clip.closest('.clip-list');
+      return list.getBoundingClientRect().top + list.clientHeight - clip.getBoundingClientRect().bottom;
+    }""") >= 8
+    preview.click()
+    source_preview = page.get_by_role("button", name="Source Preview", exact=True)
+    for dimension in ("width", "height"):
+        assert source_preview.bounding_box()[dimension] == pytest.approx(clip_box[dimension], abs=0.5)
     page.locator(".song-effect-preview video").first.wait_for()
     expect(first).to_have_attribute("data-active", "true")
     page.get_by_test_id("transport-play").click()
@@ -2858,13 +3012,18 @@ def test_sequence_preview_grows_with_workspace(browser_page):
     runtime.assert_clean()
 
 
-def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
+def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_playlist):
     page, url, runtime = browser_page
+    shutil.copyfile(FIXTURE_MEDIA_DIR / "project-review.mp4", seeded_playlist / "processed" / "song_a_norm.mp4")
     page.goto(url)
     track_mode = page.get_by_role("tab", name="Track Edit")
     sequence_mode = page.get_by_role("tab", name="Sequence Edit")
     track_mode.wait_for()
     assert track_mode.get_attribute("aria-selected") == "true"
+    monitor = page.get_by_test_id("monitor-screen")
+    monitor.wait_for()
+    track_monitor = monitor.bounding_box()
+    track_height = page.get_by_test_id("tape-scrubber").locator(".scrubber-track").bounding_box()["height"]
     sequence_mode.click()
     assert sequence_mode.get_attribute("aria-selected") == "true"
     assert track_mode.get_attribute("aria-selected") == "false"
@@ -2872,7 +3031,24 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     editor = page.locator(".sequence-monitor").get_by_test_id("reason-textarea")
     editor.wait_for()
     assert page.get_by_role("group", name="Sequence clips").count() == 0
-    _expect_contains(page.get_by_test_id("monitor-screen"), "SEQUENCE")
+    _expect_contains(monitor, "SEQUENCE")
+    sequence_monitor = monitor.bounding_box()
+    for dimension in ("x", "y", "width"):
+        assert sequence_monitor[dimension] == pytest.approx(track_monitor[dimension], abs=1)
+    inspector = page.locator(".full-inspector")
+    assert inspector.evaluate("""panel => {
+      const details = panel.querySelector('.track-details-drawer');
+      const effects = panel.querySelector('.fx-bank');
+      const clip = panel.querySelector('.sequence-clip');
+      return Boolean(details.compareDocumentPosition(effects) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && Boolean(effects.compareDocumentPosition(clip) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }""")
+    album = inspector.get_by_label("ALBUM", exact=True)
+    assert album.evaluate("""input => {
+      const field = input.getBoundingClientRect();
+      const label = input.labels[0].firstElementChild.getBoundingClientRect();
+      return label.right <= field.left && label.top >= field.top && label.bottom <= field.bottom;
+    }""")
     page.get_by_test_id("meter-strip").wait_for()
     playhead = page.get_by_role("slider", name="Sequence playhead")
     playhead.wait_for()
@@ -2881,13 +3057,25 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page):
     assert transport.get_by_test_id("transport-play").count() == 1
     play_box = transport.get_by_test_id("transport-play").bounding_box()
     tape_box = tape.bounding_box()
-    assert play_box["x"] + play_box["width"] <= tape_box["x"]
-    assert play_box["y"] <= tape_box["y"] <= play_box["y"] + play_box["height"]
-    assert tape_box["height"] <= 20
+    assert play_box["y"] >= tape_box["y"] + tape_box["height"]
+    assert tape_box["height"] == pytest.approx(track_height, abs=1)
+    assert tape.locator(".scrubber-ticks").count() == 1
+    waveform_path = page.locator('[data-testid="sequence-tape-waveform"][data-state="ready"] path')
+    waveform_path.wait_for(state="attached")
+    peaks = [float(x) for x in re.findall(r"M([\d.]+),", waveform_path.get_attribute("d"))]
+    assert len(peaks) > 100
+    assert min(peaks) < 1
+    assert 150 < max(peaks) < 190
+    _maybe_shot(page, "sequence_tape")
     marks = tape.locator(".sequence-segment-mark")
     assert marks.count() == 2
     assert marks.nth(0).get_attribute("data-selected") == "true"
     assert tape.locator(".sequence-transition-mark").count() == 1
+    page.mouse.move(tape_box["x"] + tape_box["width"] * 0.1, tape_box["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(tape_box["x"] + tape_box["width"] * 0.75, tape_box["y"] + 10, steps=5)
+    page.mouse.up()
+    assert int(playhead.input_value()) / int(playhead.get_attribute("max")) == pytest.approx(0.75, abs=0.01)
     playhead.press("End")
     assert "Song B" in playhead.get_attribute("aria-valuetext")
     bounds = tape.bounding_box()
@@ -2944,7 +3132,24 @@ def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist
     editor = page.get_by_test_id("reason-textarea")
     expect(editor).to_have_value("First clip")
     assert marks.count() == 3
-    page.get_by_role("button", name="Play", exact=True).click()
+    transport = page.get_by_role("group", name="Sequence playback")
+    play = transport.get_by_role("button", name="Play", exact=True)
+    loop = transport.get_by_role("button", name="Loop sequence")
+    previous_clip = transport.get_by_role("button", name="Previous clip")
+    next_clip = transport.get_by_role("button", name="Next clip")
+    expect(previous_clip).to_be_disabled()
+    next_clip.hover()
+    assert next_clip.evaluate("el => getComputedStyle(el, '::after').content") == '"Next clip"'
+    next_clip.click()
+    expect(editor).to_have_value("Second clip")
+    next_clip.click()
+    expect(editor).to_have_value("Second song")
+    expect(next_clip).to_be_disabled()
+    previous_clip.click()
+    expect(editor).to_have_value("Second clip")
+    previous_clip.click()
+    expect(editor).to_have_value("First clip")
+    play.click()
 
     expect(marks.nth(1)).to_have_attribute("data-selected", "true")
     expect(page.get_by_test_id("rack-song-0")).to_have_attribute("aria-pressed", "true")
@@ -2955,5 +3160,18 @@ def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist
     expect(page.get_by_test_id("rack-song-1")).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".sequence-clip")).to_contain_text("Song B")
     expect(editor).to_have_value("Second song")
-    page.get_by_role("button", name="Pause", exact=True).click()
+    pause = transport.get_by_role("button", name="Pause", exact=True)
+    pause.click()
+    loop.click()
+    expect(loop).to_have_attribute("aria-pressed", "true")
+    playhead = transport.get_by_role("slider", name="Sequence playhead")
+    playhead.press("End")
+    for _ in range(12):
+        playhead.press("ArrowLeft")
+    play.click()
+    expect(editor).to_have_value("First clip")
+    expect(pause).to_be_visible()
+    pause.click()
+    loop.click()
+    expect(loop).to_have_attribute("aria-pressed", "false")
     runtime.assert_clean()

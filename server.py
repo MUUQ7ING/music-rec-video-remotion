@@ -29,7 +29,7 @@ from backend.download import (
     resolve_file_path,
     to_relative_path,
 )
-from backend.netease import import_netease_playlist
+from backend.netease import import_netease_playlist, search_netease_songs
 from backend.netease_audio import (
     download_netease_for_song,
     get_music_source_status,
@@ -251,12 +251,13 @@ def serve_index():
     return FileResponse(index_file, headers={"Cache-Control": "no-store"})
 
 
-def _preview_media_path(index: int) -> str:
+def _preview_media_path(index: int, *, include_audio: bool = False) -> str:
     songs = load_playlist().get("songs", [])
     if index < 0 or index >= len(songs):
         raise HTTPException(status_code=404, detail="Song index out of range")
     song = songs[index]
-    for key in ("normalized_path", "file_path"):
+    keys = ("normalized_path", "file_path", "audio_path") if include_audio else ("normalized_path", "file_path")
+    for key in keys:
         fp = _resolve_path(song.get(key, ""))
         if fp and os.path.isfile(fp):
             return fp
@@ -274,7 +275,7 @@ def stream_song_media(index: int):
 @app.get("/api/waveform/{index}")
 def song_waveform(index: int):
     try:
-        path = _preview_media_path(index)
+        path = _preview_media_path(index, include_audio=True)
     except HTTPException:
         path = ""
     duration, peaks = get_waveform(path) if path else (0, ())
@@ -452,17 +453,112 @@ def get_playlist_api():
     return data
 
 
+SONG_MEDIA_PATH_FIELDS = ("file_path", "normalized_path", "audio_path", "cover_path", "lyrics_path")
+CLEANABLE_MEDIA_DIRS = ("raw", "processed", "audio", "covers", "lyrics")
+
+
+def _resolve_cleanable_media_file(raw_path: str, base_root: Path) -> Path | None:
+    rel = (raw_path or "").strip()
+    if not rel or rel.startswith(("http://", "https://", "/")):
+        return None
+    p = (base_root / rel).resolve()
+    for sub in CLEANABLE_MEDIA_DIRS:
+        allowed_root = (base_root / sub).resolve()
+        try:
+            p.relative_to(allowed_root)
+            return p
+        except ValueError:
+            continue
+    return None
+
+
+def _collect_song_media_paths(songs: list[dict], base_root: Path) -> set[Path]:
+    paths: set[Path] = set()
+    for song in songs:
+        if not isinstance(song, dict):
+            continue
+        for field in SONG_MEDIA_PATH_FIELDS:
+            resolved = _resolve_cleanable_media_file(str(song.get(field) or ""), base_root)
+            if resolved is not None:
+                paths.add(resolved)
+    return paths
+
+
+def _cleanup_unreferenced_song_files(prev_playlist: dict, next_playlist: dict) -> list[str]:
+    base_root = Path(PLAYLIST_FILE).resolve().parent
+    prev_songs = prev_playlist.get("songs") or []
+    next_songs = next_playlist.get("songs") or []
+
+    candidates = _collect_song_media_paths(prev_songs, base_root)
+    next_keys = {
+        (str(s.get("title") or ""), str(s.get("artist") or ""))
+        for s in next_songs
+        if isinstance(s, dict)
+    }
+    for song in prev_songs:
+        if not isinstance(song, dict):
+            continue
+        title = str(song.get("title") or "")
+        artist = str(song.get("artist") or "")
+        if (title, artist) in next_keys or (not title and not artist):
+            continue
+        song_slug = slug(title, artist)
+        for extra in (
+            f"raw/{song_slug}_cover.mp4",
+            f"processed/{song_slug}_norm.mp4",
+            f"lyrics/{song_slug}.json",
+        ):
+            resolved = _resolve_cleanable_media_file(extra, base_root)
+            if resolved is not None:
+                candidates.add(resolved)
+
+    if not candidates:
+        return []
+
+    referenced = _collect_song_media_paths(next_songs, base_root)
+    active_id = str(next_playlist.get("project_id") or "default")
+    for project_id, proj_path in _saved_projects().items():
+        if project_id == active_id:
+            continue
+        try:
+            proj_cfg = load_playlist_model(proj_path).model_dump()
+            referenced |= _collect_song_media_paths(proj_cfg.get("songs") or [], base_root)
+        except Exception:
+            continue
+
+    deleted: list[str] = []
+    for candidate in sorted(candidates):
+        if candidate in referenced or not candidate.is_file():
+            continue
+        try:
+            candidate.unlink()
+            try:
+                deleted.append(candidate.relative_to(base_root).as_posix())
+            except ValueError:
+                deleted.append(candidate.name)
+        except OSError:
+            continue
+    return deleted
+
+
 class PlaylistUpdateRequest(BaseModel):
     data: dict
+    cleanup_removed: bool = False
 
 
 @app.post("/api/playlist")
 def update_playlist_api(req: PlaylistUpdateRequest):
+    deleted_files: list[str] = []
     try:
         with project_lock:
-            if req.data.get("project_id", "default") != load_playlist().get("project_id", "default"):
+            prev_playlist = load_playlist()
+            if req.data.get("project_id", "default") != prev_playlist.get("project_id", "default"):
                 return _error_response(409, "当前影片项目已切换，请刷新")
             save_playlist(req.data)
+            if req.cleanup_removed:
+                deleted_files = _cleanup_unreferenced_song_files(prev_playlist, req.data)
+                if deleted_files:
+                    log_task(f"已清理 {len(deleted_files)} 个本地素材文件: {', '.join(deleted_files)}")
     except ValidationError as e:
         errs = e.errors()
         msg = f"歌单数据校验失败: {errs[0].get('msg', str(e))}" if errs else f"歌单数据校验失败: {e}"
@@ -471,7 +567,7 @@ def update_playlist_api(req: PlaylistUpdateRequest):
         msg = f"保存歌单失败: {e}"
         log_task(msg)
         return _error_response(500, msg)
-    return {"status": "ok", "message": "歌单已保存"}
+    return {"status": "ok", "message": "歌单已保存", "deleted_files": deleted_files}
 
 
 def _project_directory() -> Path:
@@ -716,6 +812,17 @@ def bilibili_logout_api():
     clear_bilibili_cookies(BILI_COOKIES_FILE)
     log_task("已退出 B 站登录并删除本地 cookies.txt")
     return {"status": "ok"}
+
+
+@app.get("/api/netease/search")
+def search_netease_songs_api(query: str = Query(..., max_length=160)):
+    query = query.strip()
+    if not query:
+        return _error_response(422, "请输入歌名或艺人")
+    try:
+        return {"songs": search_netease_songs(query)}
+    except RuntimeError as exc:
+        return _error_response(502, str(exc))
 
 
 @app.get("/api/candidates")

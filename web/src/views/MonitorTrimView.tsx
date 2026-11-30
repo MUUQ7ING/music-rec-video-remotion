@@ -50,6 +50,17 @@ export function MonitorTrimView() {
   const effectPlayer = useRef<PlayerRef>(null);
   const fxInitialSecRef = useRef<number | undefined>(undefined);
   const pendingSourceSecRef = useRef<number | null>(null);
+  const clipListRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const list = clipListRef.current;
+    const selectedClip = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!list || !selectedClip) return;
+    const viewport = list.getBoundingClientRect();
+    const clip = selectedClip.getBoundingClientRect();
+    if (clip.left < viewport.left) list.scrollLeft += clip.left - viewport.left;
+    else if (clip.right > viewport.right) list.scrollLeft += clip.right - viewport.right;
+  }, [activeIdx, activeClipIdx, activeClips.length]);
 
   useEffect(() => {
     fxInitialSecRef.current = undefined;
@@ -152,9 +163,41 @@ export function MonitorTrimView() {
         <section className="monitor-col" aria-label="Monitor and trim">
           <div className="monitor-module-header">
             <h2>Monitor</h2>
+            <div className="clip-strip">
+              <div className="clip-list" ref={clipListRef}>
+                {activeClips.map((clip, cIdx) => (
+                  <TactileButton customLayout
+                    key={cIdx}
+                    type="button"
+                    data-testid={`clip-pill-${cIdx}`}
+                    title={`切换到片段 ${cIdx + 1} (${clip.start}–${clip.end})`}
+                    active={cIdx === activeClipIdx}
+                    aria-pressed={cIdx === activeClipIdx}
+                    className={cIdx === activeClipIdx ? 'clip-pill active' : 'clip-pill'}
+                    onClick={() => switchTrimClip(cIdx)}
+                  >
+                    <span>CLIP {cIdx + 1}</span>
+                    <span>
+                      {clip.start}–{clip.end}
+                    </span>
+                  </TactileButton>
+                ))}
+              </div>
+              <IconKey icon="plus" label="Add clip" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
+              <IconKey
+                icon="trash"
+                label="Delete clip"
+                variant="danger"
+                size="xs"
+                disabled={activeClips.length <= 1}
+                data-testid="del-clip-btn"
+                onClick={() => removeTrimClip(activeClipIdx)}
+              />
+            </div>
             <IconKey
               icon={showEffect ? 'eye' : 'zap'}
               label={showEffect ? 'Source Preview' : 'FX Preview'}
+              size="xs"
               active={showEffect}
               aria-pressed={showEffect}
               onClick={() => {
@@ -179,35 +222,6 @@ export function MonitorTrimView() {
                   setShowEffect(true);
                 }
               }}
-            />
-          </div>
-          <div className="clip-strip">
-            {activeClips.map((clip, cIdx) => (
-              <TactileButton customLayout
-                key={cIdx}
-                type="button"
-                data-testid={`clip-pill-${cIdx}`}
-                active={cIdx === activeClipIdx}
-                aria-pressed={cIdx === activeClipIdx}
-                className={cIdx === activeClipIdx ? 'clip-pill active' : 'clip-pill'}
-                onClick={() => switchTrimClip(cIdx)}
-              >
-                <span>CLIP {cIdx + 1}</span>
-                <span>
-                  {clip.start}–{clip.end}
-                </span>
-              </TactileButton>
-            ))}
-
-            <IconKey icon="plus" label="Add clip" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
-            <IconKey
-              icon="trash"
-              label="Delete clip"
-              variant="danger"
-              size="xs"
-              disabled={activeClips.length <= 1}
-              data-testid="del-clip-btn"
-              onClick={() => removeTrimClip(activeClipIdx)}
             />
           </div>
 

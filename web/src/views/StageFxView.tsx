@@ -1,6 +1,6 @@
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { IconKey } from '../components/ui/IconKey';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Bay } from '../components/ui/Bay';
 import { SafeImage } from '../components/ui/SafeImage';
 import { Segmented } from '../components/ui/Segmented';
@@ -17,7 +17,7 @@ import { coverSrc } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
-export function StageFxView({ embedded = false, compact = false }: { embedded?: boolean; compact?: boolean }) {
+export function StageFxView({ embedded = false, compact = false, children }: { embedded?: boolean; compact?: boolean; children?: ReactNode }) {
   const {
     activeIdx,
     activeSong,
@@ -44,107 +44,99 @@ export function StageFxView({ embedded = false, compact = false }: { embedded?: 
     activeSong.has_audio,
     activeSong.has_lyrics,
   ].filter(Boolean).length;
-  const txActive = (activeSong.transition_style || 'inherit') !== 'inherit';
+  const transitionStyle = activeSong.transition_style || 'inherit';
+  const txActive = transitionStyle !== 'inherit';
   const visualActive = effect !== 'auto' && effect !== 'inherit';
+  const transitionLabel = TRANSITION_OPTIONS.find(option => option.value === transitionStyle)?.label;
+  const visualLabel = VISUAL_EFFECT_OPTIONS.find(option => option.value === effect)?.label;
   const modsActive = mods.length > 0;
   const hudActive =
     activeSong.lyrics_enabled === false || (activeSong.shadow_boost || 'auto') !== 'auto';
 
-  const trackDetails = (
-    <Bay
-      title={compact ? "Metadata" : "TRACK DETAILS"}
-      right={
-        <IconKey
-          icon="trash"
-          label="删除此曲"
-          variant="danger"
-          size="xs"
-          data-testid="meta-delete-btn"
-          onClick={() => deleteSong(activeIdx)}
-        />
-      }
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="cover-row">
-          <div className="cover-box">
-            <SafeImage
-              src={coverSrc(activeSong)}
-              alt={activeSong.title}
-              fallback={<span>1:1 COVER</span>}
-            />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-            <div className="field">
-              <label className="field-label">TITLE</label>
-              <input
-                type="text"
-                className="te-input"
-                data-testid="meta-title-input"
-                value={activeSong.title || ''}
-                onChange={(e) => updateActiveSongField('title', e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label className="field-label">ARTIST</label>
-              <input
-                type="text"
-                className="te-input"
-                data-testid="meta-artist-input"
-                value={activeSong.artist || ''}
-                onChange={(e) => updateActiveSongField('artist', e.target.value)}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="field">
-          <label className="field-label">ALBUM</label>
-          <input
-            type="text"
-            className="te-input"
-            data-testid="meta-album-input"
-            value={activeSong.album || ''}
-            onChange={(e) => updateActiveSongField('album', e.target.value)}
+  const deleteTrack = (
+    <IconKey
+      icon="trash"
+      label="删除此曲"
+      variant="danger"
+      size="xs"
+      data-testid="meta-delete-btn"
+      onClick={() => deleteSong(activeIdx)}
+    />
+  );
+  const albumField = (
+    <label className="field">
+      <span className="field-label">ALBUM</span>
+      <input
+        type="text"
+        className="te-input"
+        data-testid="meta-album-input"
+        value={activeSong.album || ''}
+        onChange={(e) => updateActiveSongField('album', e.target.value)}
+      />
+    </label>
+  );
+  const metadata = (
+    <div className="track-metadata">
+      <div className="cover-row">
+        <div className="cover-box">
+          <SafeImage
+            src={coverSrc(activeSong)}
+            alt={activeSong.title}
+            fallback={<span>1:1 COVER</span>}
           />
         </div>
-
-        <div className="field-grid-3">
-          <div className="field">
-            <label className="field-label">START</label>
-            <input
-              type="text"
-              className="te-input mono"
-              data-testid="meta-start-input"
-              value={activeSong.start || '0:00'}
-              onChange={(e) => updateActiveSongField('start', e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">END</label>
-            <input
-              type="text"
-              className="te-input mono"
-              data-testid="meta-end-input"
-              value={activeSong.end || '0:30'}
-              onChange={(e) => updateActiveSongField('end', e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">INDEX</label>
-            <input
-              type="number"
-              className="te-input mono"
-              value={activeSong.display_index ?? ''}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                updateActiveSongField('display_index', raw ? Number(raw) : null);
-              }}
-              placeholder="AUTO"
-            />
-          </div>
+        <div className="track-meta-primary">
+          {(['title', 'artist'] as const).map(field => (
+            <label className="field" key={field}>
+              <span className="field-label">{field}</span>
+              <input
+                type="text"
+                className="te-input"
+                data-testid={`meta-${field}-input`}
+                value={activeSong[field] || ''}
+                onChange={(e) => updateActiveSongField(field, e.target.value)}
+              />
+            </label>
+          ))}
+          {compact && albumField}
         </div>
       </div>
-    </Bay>
+      {!compact && albumField}
+
+      <div className="field-grid-3">
+        {(['start', 'end'] as const).map(field => (
+          <label className="field" key={field}>
+            <span className="field-label">{field}</span>
+            <input
+              type="text"
+              className="te-input mono"
+              data-testid={`meta-${field}-input`}
+              value={activeSong[field] || (field === 'start' ? '0:00' : '0:30')}
+              onChange={(e) => updateActiveSongField(field, e.target.value)}
+            />
+          </label>
+        ))}
+        <label className="field">
+          <span className="field-label">INDEX</span>
+          <input
+            type="number"
+            className="te-input mono"
+            value={activeSong.display_index ?? ''}
+            onChange={(e) => {
+              const raw = e.target.value.trim();
+              updateActiveSongField('display_index', raw ? Number(raw) : null);
+            }}
+            placeholder="AUTO"
+          />
+        </label>
+      </div>
+      <div className="track-netease-status">
+        <span className="field-label">网易云 ID</span>
+        <output data-testid="track-netease-status" aria-label="网易云绑定状态">
+          {activeSong.netease_id ? `已绑定 · ${activeSong.netease_id}` : '未绑定'}
+        </output>
+      </div>
+    </div>
   );
 
   return (
@@ -154,6 +146,15 @@ export function StageFxView({ embedded = false, compact = false }: { embedded?: 
           <Suspense fallback={<p>正在加载效果预览…</p>}><TrackCompositionPreview /></Suspense>
         </div>}
         <div className="meta-col">
+          {compact && (
+            <div className="track-details">
+              <details className="panel-box track-details-drawer" open>
+                <summary className="panel-head"><PanelLegend label="曲目资料" legend="Track Details" /></summary>
+                <div className="panel-content">{metadata}</div>
+              </details>
+              <div className="track-details-actions">{deleteTrack}</div>
+            </div>
+          )}
           <Bay
             title={<PanelLegend label="画面与特效" legend="Stage & FX" />}
             flush
@@ -170,50 +171,46 @@ export function StageFxView({ embedded = false, compact = false }: { embedded?: 
             }
           >
             <div className="fx-bank">
-              <div className={txActive ? 'fx-block active' : 'fx-block'}>
-                <div className="fx-block-head">
-                  <div className="fx-block-title">
-                    <span>TRANSITION</span>
-                  </div>
-                  <span className="te-tag">{txActive ? 'OVERRIDE' : 'INHERIT'}</span>
-                </div>
-                <select
-                  className="te-select"
-                  data-testid="fx-transition-select"
-                  aria-label="转场"
-                  value={activeSong.transition_style || 'inherit'}
-                  onChange={(e) => updateActiveSongField('transition_style', e.target.value)}
-                >
-                  <option value="inherit">跟随全局默认转场 (Inherit)</option>
-                  {TRANSITION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <div className="fx-block fx-selectors">
+                <label className={txActive ? 'fx-select-field active' : 'fx-select-field'}>
+                  <span className="fx-block-head">
+                    <span className="fx-block-title">TRANSITION</span>
+                    <span className="te-tag">{txActive ? 'CUSTOM' : 'INHERIT'}</span>
+                  </span>
+                  <select
+                    className="te-select"
+                    data-testid="fx-transition-select"
+                    aria-label="转场"
+                    title={transitionLabel ?? '跟随全局默认转场'}
+                    value={transitionStyle}
+                    onChange={(e) => updateActiveSongField('transition_style', e.target.value)}
+                  >
+                    <option value="inherit">跟随全局</option>
+                    {TRANSITION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </label>
 
-              <div className={visualActive ? 'fx-block active' : 'fx-block'}>
-                <div className="fx-block-head">
-                  <div className="fx-block-title">
-                    <span>{clipScoped ? `CLIP ${activeClipIdx + 1} FX` : 'VISUAL STAGE'}</span>
-                  </div>
-                  <span className="te-tag">{visualActive ? 'CUSTOM' : 'AUTO'}</span>
-                </div>
-                <select
-                  className="te-select"
-                  data-testid="fx-visual-select"
-                  aria-label="舞台效果"
-                  value={effect}
-                  onChange={(e) => setClipVisualEffect(e.target.value)}
-                >
-                  {clipScoped && <option value="inherit">Use track effect</option>}
-                  {VISUAL_EFFECT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                <label className={visualActive ? 'fx-select-field active' : 'fx-select-field'}>
+                  <span className="fx-block-head">
+                    <span className="fx-block-title">{clipScoped ? `CLIP ${activeClipIdx + 1} FX` : 'VISUAL STAGE'}</span>
+                    <span className="te-tag">{effect === 'inherit' ? 'INHERIT' : visualActive ? 'CUSTOM' : 'AUTO'}</span>
+                  </span>
+                  <select
+                    className="te-select"
+                    data-testid="fx-visual-select"
+                    aria-label="舞台效果"
+                    title={visualLabel ?? '跟随曲目效果'}
+                    value={effect}
+                    onChange={(e) => setClipVisualEffect(e.target.value)}
+                  >
+                    {clipScoped && <option value="inherit">跟随曲目</option>}
+                    {VISUAL_EFFECT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.value === 'auto' ? '自动' : opt.label}</option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               <div className={modsActive ? 'fx-block active' : 'fx-block'}>
@@ -231,6 +228,7 @@ export function StageFxView({ embedded = false, compact = false }: { embedded?: 
                         key={mod.id}
                         type="button"
                         data-testid={`fx-mod-${mod.id}`}
+                        title={`${on ? '关闭' : '开启'} ${mod.label} (${mod.code})`}
                         aria-pressed={on}
                         className={on ? 'mod-key on' : 'mod-key'}
                         onClick={() => toggleVisualModifier(mod.id)}
@@ -279,12 +277,8 @@ export function StageFxView({ embedded = false, compact = false }: { embedded?: 
               </div>
             </div>
           </Bay>
-          {compact ? (
-            <details className="panel-box track-details-drawer" open>
-              <summary className="panel-head"><PanelLegend label="曲目资料" legend="Track Details" /></summary>
-              {trackDetails}
-            </details>
-          ) : trackDetails}
+          {!compact && <Bay title="TRACK DETAILS" right={deleteTrack}>{metadata}</Bay>}
+          {children}
 
           <details className="panel-box asset-diagnostics">
             <summary className="panel-head">

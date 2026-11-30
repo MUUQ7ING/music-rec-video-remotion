@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { NeteaseSongSearch } from '../components/NeteaseSongSearch';
 import { Bay } from '../components/ui/Bay';
 import { SafeImage } from '../components/ui/SafeImage';
 import { Segmented } from '../components/ui/Segmented';
@@ -8,6 +9,7 @@ import { coverSrc } from '../utils/time';
 
 export function SourceMatrixView() {
   const {
+    playlist,
     activeIdx,
     activeSong,
     activeMediaUrl,
@@ -140,7 +142,7 @@ export function SourceMatrixView() {
                 />
                 <TactileButton
                   size="sm"
-                  disabled={loadingCandidates}
+                  disabled={loadingCandidates || !customQuery.trim()}
                   data-testid="cand-search-btn"
                   onClick={() => searchCandidates()}
                 >
@@ -169,7 +171,7 @@ export function SourceMatrixView() {
                     </div>
                   ) : activeCandidates.length === 0 ? (
                     <div className="cand-empty">
-                      <span>NO CANDIDATES FOUND · TRY CUSTOM QUERY</span>
+                      <span>{customQuery.trim() ? 'NO CANDIDATES FOUND · TRY CUSTOM QUERY' : '输入关键词检索视频'}</span>
                     </div>
                   ) : (
                     <div className="cand-grid">
@@ -503,6 +505,8 @@ export function SourceMatrixView() {
               ) : null}
             </div>
           </Bay>
+
+          <NeteaseSongSearch key={JSON.stringify([playlist.project_id, activeIdx])} song={activeSong} />
 
           <Bay title="AUDIO AUX">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
