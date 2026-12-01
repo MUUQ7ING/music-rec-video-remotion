@@ -14,7 +14,7 @@ export function useWorkstationMove() {
 
   const move = useCallback((x: number, y: number) => {
     const shell = handle.current?.closest<HTMLElement>('.shell');
-    if (!shell) return;
+    if (!shell || shell.hasAttribute('data-workstation3d')) return;
 
     const rect = shell.getBoundingClientRect();
     const left = rect.left - offset.current.x;
@@ -34,9 +34,12 @@ export function useWorkstationMove() {
     const fit = () => move(offset.current.x, offset.current.y);
     const observer = new ResizeObserver(fit);
     observer.observe(shell);
+    const viewObserver = new MutationObserver(fit);
+    viewObserver.observe(shell, { attributeFilter: ['data-workstation3d'] });
     window.addEventListener('resize', fit);
     return () => {
       observer.disconnect();
+      viewObserver.disconnect();
       window.removeEventListener('resize', fit);
     };
   }, [move]);

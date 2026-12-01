@@ -1,3 +1,4 @@
+import { revealInScroller } from './workstation3d/coordinates';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { coverSrc, formatSongDuration } from '../utils/time';
@@ -30,11 +31,11 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
   const rackExpanded = rackOverride ?? !compactRack;
 
   useLayoutEffect(() => {
-    const shell = rackRef.current?.closest('.shell');
+    const shell = rackRef.current?.closest<HTMLElement>('.shell');
     if (!shell) return;
     let compact: boolean | undefined;
     const update = () => {
-      const next = shell.getBoundingClientRect().width <= 1120;
+      const next = shell.offsetWidth <= 1120;
       if (next === compact) return;
       compact = next;
       setCompactRack(next);
@@ -48,13 +49,10 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
 
   useLayoutEffect(() => {
     if (!followSelection) return;
-    const list = rackRef.current?.querySelector('.rack-list');
-    const selected = list?.querySelector('.rack-item.active');
+    const list = rackRef.current?.querySelector<HTMLElement>('.rack-list');
+    const selected = list?.querySelector<HTMLElement>('.rack-item.active');
     if (!list || !selected) return;
-    const viewport = list.getBoundingClientRect();
-    const item = selected.getBoundingClientRect();
-    if (item.top < viewport.top) list.scrollTop -= viewport.top - item.top;
-    if (item.bottom > viewport.bottom) list.scrollTop += item.bottom - viewport.bottom;
+    revealInScroller(list, selected, 'y');
   }, [activeIdx, activeView, filteredSongs, followSelection]);
 
   useLayoutEffect(() => {
@@ -72,7 +70,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
   return (
     <aside ref={rackRef} className="rack" data-testid="track-rack" data-expanded={rackExpanded}>
       <div className="rack-header">
-        <span className="panel-legend">TRACK RACK</span>
+        <span className="panel-legend print-legend">TRACK RACK</span>
         <TactileButton
           size="xs"
           className="rack-width-key"
@@ -117,10 +115,10 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
             <span className="rack-artist">
               {playlist.transition?.video_style || 'cross_dissolve'}
             </span>
-          </span>
-          <span className="rack-right">
-            <span className="rack-dur">{introEnabled ? `${introDur}s` : 'OFF'}</span>
-            <span className={introEnabled ? 'te-led green' : 'te-led off'} />
+            <span className="rack-telemetry">
+              <span className="rack-dur">{introEnabled ? `${introDur}s` : 'OFF'}</span>
+              <span className={introEnabled ? 'te-led green' : 'te-led off'} />
+            </span>
           </span>
         </TactileButton>
 
@@ -179,21 +177,21 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
               <span className="rack-meta">
                 <span className="rack-song">{song.title || '未命名曲目'}</span>
                 <span className="rack-artist">{song.artist || '未知歌手'}</span>
-              </span>
-              <span className="rack-right">
-                <span className="rack-dur">
-                  {formatSongDuration(song)}
-                  {clipCount > 1 ? <span className="clip-tag">×{clipCount}</span> : null}
-                </span>
-                <span className="led-group">
-                  <span className="led-cell" title="视频素材">
-                    <span className={song.has_file ? 'te-led green' : 'te-led off'} />V
+                <span className="rack-telemetry">
+                  <span className="rack-dur">
+                    {formatSongDuration(song)}
+                    {clipCount > 1 ? <span className="clip-tag">×{clipCount}</span> : null}
                   </span>
-                  <span className="led-cell" title="-14 LUFS 响度标准化">
-                    <span className={song.has_normalized ? 'te-led green' : 'te-led off'} />N
-                  </span>
-                  <span className="led-cell" title="双语歌词">
-                    <span className={song.has_lyrics ? 'te-led green' : 'te-led off'} />L
+                  <span className="led-group">
+                    <span className="led-cell" title="视频素材">
+                      <span className={song.has_file ? 'te-led green' : 'te-led off'} />V
+                    </span>
+                    <span className="led-cell" title="-14 LUFS 响度标准化">
+                      <span className={song.has_normalized ? 'te-led green' : 'te-led off'} />N
+                    </span>
+                    <span className="led-cell" title="双语歌词">
+                      <span className={song.has_lyrics ? 'te-led green' : 'te-led off'} />L
+                    </span>
                   </span>
                 </span>
               </span>

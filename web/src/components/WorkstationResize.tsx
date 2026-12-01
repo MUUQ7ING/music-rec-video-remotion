@@ -1,10 +1,11 @@
+import { captureEditingCoordinates } from './workstation3d/coordinates';
 import { useLayoutEffect, useRef } from 'react';
 
 const storageKey = 'mrv_workstation_size';
 
 export function WorkstationResize() {
   const grip = useRef<HTMLButtonElement>(null);
-  const drag = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; width: number; height: number; local: ReturnType<typeof captureEditingCoordinates> } | null>(null);
   const shell = () => grip.current?.closest<HTMLElement>('.shell');
   const resize = (width: number, height: number) => {
     const node = shell();
@@ -32,14 +33,17 @@ export function WorkstationResize() {
     <button ref={grip} type="button" className="workstation-resize" aria-label="Resize workstation"
       title="Drag to resize. Double-click to reset."
       onPointerDown={event => {
-        const rect = shell()?.getBoundingClientRect();
-        if (!rect || event.button !== 0) return;
-        drag.current = { x: event.clientX, y: event.clientY, width: rect.width, height: rect.height };
+        const node = shell();
+        if (!node || event.button !== 0) return;
+        const local = captureEditingCoordinates(node);
+        drag.current = { ...local(event.clientX, event.clientY), width: node.offsetWidth, height: node.offsetHeight, local };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={event => {
-        if (!drag.current) return;
-        resize(drag.current.width + 2 * (event.clientX - drag.current.x), drag.current.height + 2 * (event.clientY - drag.current.y));
+        const start = drag.current;
+        if (!start) return;
+        const point = start.local(event.clientX, event.clientY);
+        resize(start.width + 2 * (point.x - start.x), start.height + 2 * (point.y - start.y));
       }}
       onLostPointerCapture={() => { drag.current = null; }}
       onDoubleClick={() => {
@@ -48,12 +52,12 @@ export function WorkstationResize() {
         localStorage.removeItem(storageKey);
       }}
       onKeyDown={event => {
-        const rect = shell()?.getBoundingClientRect();
-        if (!rect || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+        const node = shell();
+        if (!node || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.stopPropagation();
         event.preventDefault();
-        resize(rect.width + (event.key === 'ArrowRight' ? 24 : event.key === 'ArrowLeft' ? -24 : 0),
-          rect.height + (event.key === 'ArrowDown' ? 24 : event.key === 'ArrowUp' ? -24 : 0));
+        resize(node.offsetWidth + (event.key === 'ArrowRight' ? 24 : event.key === 'ArrowLeft' ? -24 : 0),
+          node.offsetHeight + (event.key === 'ArrowDown' ? 24 : event.key === 'ArrowUp' ? -24 : 0));
       }}
     />
   );

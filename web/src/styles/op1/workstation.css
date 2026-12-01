@@ -352,7 +352,6 @@
 }
 
 .shell .rack-item { gap: 5px; padding-inline: 5px; }
-.shell .rack-item.intro-item { padding-inline-start: 20px; }
 
 .shell .rack-footer {
   flex-wrap: wrap;
@@ -467,8 +466,7 @@
   .shell .workspace { grid-template-columns: 204px minmax(0, 1fr); }
   .shell .deck-body { padding: 7px; }
   .shell .rack { padding: 6px; }
-  .shell .rack-item { grid-template-columns: 7px 17px 28px minmax(0, 1fr) auto; }
-  .shell .rack-item.intro-item { grid-template-columns: 17px 28px minmax(0, 1fr) auto; padding-inline-start: 17px; }
+  .shell .rack-item { grid-template-columns: 7px 17px 28px minmax(0, 1fr); }
   .shell .rack-thumb { width: 28px; height: 28px; }
   .shell .trim-grid { grid-template-columns: minmax(0, 1fr); }
   .shell .monitor-col .screen-bezel { min-height: 0; }
@@ -659,14 +657,11 @@
 }
 
 .shell .rack-item {
-  grid-template-columns: 8px 19px 39px minmax(0, 1fr) auto;
+  grid-template-columns: 8px 19px 39px minmax(0, 1fr);
   gap: 7px;
   padding-block: 7px;
 }
 
-.shell .rack-item.intro-item {
-  grid-template-columns: 19px 39px minmax(0, 1fr) auto;
-}
 
 .shell .rack-thumb { width: 39px; height: 39px; }
 .shell .rack-song { font-size: var(--type-reading); }
@@ -719,8 +714,7 @@
   .shell .workspace { grid-template-columns: 222px minmax(0, 1fr); }
   .shell .trim-grid,
   .shell .source-grid { grid-template-columns: minmax(0, 1fr); }
-  .shell .rack-item { grid-template-columns: 7px 16px 32px minmax(0, 1fr) auto; gap: 5px; }
-  .shell .rack-item.intro-item { grid-template-columns: 16px 32px minmax(0, 1fr) auto; }
+  .shell .rack-item { grid-template-columns: 7px 16px 32px minmax(0, 1fr); gap: 5px; }
   .shell .rack-thumb { width: 32px; height: 32px; }
   .shell .topbar .te-btn { height: 33px; padding-inline: 7px; font-size: var(--type-label); }
   .shell .tab-btn { font-size: var(--type-label); }
@@ -1706,7 +1700,7 @@
   padding-inline: 0;
 }
 
-.shell .rack[data-expanded='false'] :is(.rack-header .panel-legend, .rack-header .andeus-tabs, .rack-meta, .rack-right, .drag-grip, .rack-footer > span, .rack-add-label) {
+.shell .rack[data-expanded='false'] :is(.rack-header .panel-legend, .rack-header .andeus-tabs, .rack-meta, .drag-grip, .rack-footer > span, .rack-add-label) {
   display: none;
 }
 

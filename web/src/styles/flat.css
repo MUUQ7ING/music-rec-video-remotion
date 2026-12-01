@@ -49,7 +49,9 @@
   margin: max(var(--shell-inset), calc((100dvh - min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)))) / 2)) auto 0;
   border: 0 !important;
   background: var(--bg-panel) linear-gradient(var(--case-top), var(--bg-panel) var(--workspace-header-height));
-  box-shadow: var(--shell-shadow);
+  box-shadow: var(--workbench-case-shadow);
+  outline: var(--workbench-case-outline);
+  outline-offset: -1px;
 }
 
 @media (min-width: 1061px) {
@@ -189,8 +191,21 @@
 }
 
 .shell .rack-thumb:has(img) {
+  border: 0;
   outline: 0;
   box-shadow: none;
+}
+
+.shell .rack[data-expanded="true"] .rack-list {
+  padding-inline: 0;
+}
+
+.shell .rack[data-expanded="true"] .rack-item {
+  column-gap: 4px;
+}
+
+.shell .rack[data-expanded="true"] .intro-item .rack-num {
+  grid-column: 2;
 }
 
 .shell .monitor-col,
@@ -284,7 +299,6 @@
   min-width: 0;
   padding: 3px 5px 8px;
   overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .clip-list > .clip-pill {
@@ -971,14 +985,14 @@
   margin: 0;
   max-width: min(260px, calc(100vw - 16px));
   padding: 5px 8px;
-  border: 1px solid var(--monitor-glass);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--monitor-glass);
+  background: var(--bg-paper);
   box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
   overflow: visible;
-  color: var(--monitor-glass-ink);
-  font-size: var(--type-legend);
-  font-weight: 500;
+  color: var(--ink);
+  font-size: var(--type-label);
+  font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
   pointer-events: none;

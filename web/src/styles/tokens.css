@@ -163,7 +163,7 @@
   --shadow: #26251e25;
   --orange: #fe813b;
   --bg-chassis: #cfcdc3;
-  --bg-panel: #e6e4dc;
+  --bg-panel: var(--workbench-case-reference);
   --bg-panel-alt: #efeee8;
   --bg-paper: #f7f6f1;
   --bg-well: #d2d0c5;

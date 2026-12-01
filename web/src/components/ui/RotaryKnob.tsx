@@ -1,3 +1,4 @@
+import { captureEditingCoordinates } from '../workstation3d/coordinates';
 import { useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import '../../styles/op1/knob.css';
@@ -24,7 +25,7 @@ interface RotaryKnobProps {
 export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, tone, compact = false, hideValue = false, exactMax = max, valueText, testId, onConfirm, onCancel, onChange }: RotaryKnobProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
-  const drag = useRef<{ y: number; value: number; moved: boolean } | null>(null);
+  const drag = useRef<{ y: number; value: number; moved: boolean; local: ReturnType<typeof captureEditingCoordinates> } | null>(null);
   const degrees = -135 + 270 * (value - min) / (max - min);
   const update = (next: number) => {
     const snapped = min + Math.round((next - min) / step) * step;
@@ -48,12 +49,13 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
           title={onConfirm ? 'Drag or use arrow keys. Press to confirm.' : 'Drag to adjust. Double-click to reset.'}
           onPointerDown={event => {
             if (event.button !== 0) return;
-            drag.current = { y: event.clientY, value, moved: false };
+            const local = captureEditingCoordinates(event.currentTarget);
+            drag.current = { y: local(event.clientX, event.clientY).y, value, moved: false, local };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerMove={event => {
             if (drag.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
-              const delta = drag.current.y - event.clientY;
+              const delta = drag.current.y - drag.current.local(event.clientX, event.clientY).y;
               if (Math.abs(delta) > 3) drag.current.moved = true;
               if (drag.current.moved || !onConfirm) {
                 update(drag.current.value + delta * (max - min) / 160);

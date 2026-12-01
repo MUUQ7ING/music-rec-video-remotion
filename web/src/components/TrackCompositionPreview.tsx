@@ -239,7 +239,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     <div className="deck-body full-edit">
       <div className="sequence-monitor">
         <div className="monitor-module-header">
-          <h2>Monitor</h2>
+          <h2 className="print-legend">Monitor</h2>
         </div>
         <MonitorScreen
           currentTime={fmtSec(position / fps)}
@@ -271,6 +271,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
               />
               <IconKey
                 icon="repeat"
+                data-testid="transport-loop"
                 label="Loop sequence"
                 active={sequenceLoop}
                 aria-pressed={sequenceLoop}

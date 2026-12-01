@@ -1,3 +1,4 @@
+import { editingRatio, revealInScroller } from '../components/workstation3d/coordinates';
 import { useShortcutActions } from '../state/shortcuts';
 import { useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
 import { IconKey } from '../components/ui/IconKey';
@@ -61,10 +62,7 @@ export function MonitorTrimView() {
     const list = clipListRef.current;
     const selectedClip = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
     if (!list || !selectedClip) return;
-    const viewport = list.getBoundingClientRect();
-    const clip = selectedClip.getBoundingClientRect();
-    if (clip.left < viewport.left) list.scrollLeft += clip.left - viewport.left;
-    else if (clip.right > viewport.right) list.scrollLeft += clip.right - viewport.right;
+    revealInScroller(list, selectedClip, 'x');
   }, [activeIdx, activeClipIdx, activeClips.length]);
 
   useEffect(() => {
@@ -105,9 +103,7 @@ export function MonitorTrimView() {
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!draggingRef.current || !sideStackRef.current) return;
-      const rect = sideStackRef.current.getBoundingClientRect();
-      if (rect.height <= 0) return;
-      const pct = Math.max(22, Math.min(78, ((e.clientY - rect.top) / rect.height) * 100));
+      const pct = Math.max(22, Math.min(78, editingRatio(sideStackRef.current, e, 'y') * 100));
       setSideSplitPct(Math.round(pct * 10) / 10);
     };
     const onUp = () => {
@@ -192,7 +188,8 @@ export function MonitorTrimView() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const button = document.getElementById(id);
     if (!button || button.getAnimations().length) return;
-    button.animate([{ transform: 'translateY(2px)' }, { transform: 'translateY(0)' }], { duration: 120, easing: 'ease-out' });
+    const press = getComputedStyle(button).getPropertyValue('--light-key-travel').trim() || 'translateY(2px)';
+    button.animate([{ transform: press }, { transform: 'translate(0, 0)' }], { duration: 120, easing: 'ease-out' });
   };
   const mark = (point: 'in' | 'out') => {
     setTrimPoint(point, sourcePosition());
@@ -232,7 +229,7 @@ export function MonitorTrimView() {
       <div className="trim-grid">
         <section className="monitor-col" aria-label="Monitor and trim">
           <div className="monitor-module-header">
-            <h2>Monitor</h2>
+            <h2 className="print-legend">Monitor</h2>
             <div className="clip-strip">
               <div className="clip-list" ref={clipListRef}>
                 {activeClips.map((clip, cIdx) => (

@@ -1,7 +1,11 @@
+import { createPortal } from 'react-dom';
+import { isPublicDemo } from './api/publicDemo';
 import { ShortcutProvider, useShortcutActions } from './state/shortcuts';
 import { Segmented } from '@andeus/ui';
+import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
 import { WorkstationResize } from './components/WorkstationResize';
-import { lazy, Suspense, useState } from 'react';
+import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
 import { Topbar } from './components/Topbar';
 import { TrackRack } from './components/TrackRack';
@@ -16,9 +20,18 @@ import { EmptyStateView } from './views/EmptyStateView';
 import { IntroGlobalView } from './views/IntroGlobalView';
 import { MonitorTrimView } from './views/MonitorTrimView';
 
+function WorkstationChunkFailure({ onFailure }: { onFailure: () => void }) {
+  useEffect(onFailure, [onFailure]);
+  return <></>;
+}
+
+const WorkstationViewport = lazy(() => import('./components/workstation3d/WorkstationViewport')
+  .catch(() => ({ default: WorkstationChunkFailure })));
+const desktopViewport = '(min-width: 1100px) and (min-height: 700px) and (pointer: fine)';
+
 const TrackCompositionPreview = lazy(() => import('./components/TrackCompositionPreview'));
 
-function StudioShell() {
+function StudioShell({ shellRef, projected }: { shellRef: RefObject<HTMLDivElement | null>; projected: boolean }) {
   const [fullEdit, setFullEdit] = useState(false);
   const {
     hydrated,
@@ -35,6 +48,9 @@ function StudioShell() {
     savePlaylist,
     applyTrimAndSave,
     stepTrack,
+    showNeteaseModal,
+    showBiliModal,
+    showNeteaseAudioModal,
   } = useStudioStore();
 
   const songs = playlist.songs || [];
@@ -54,10 +70,13 @@ function StudioShell() {
     fxTab: editingTrack && !sequenceEdit ? () => setActiveTab('stage') : undefined,
   });
 
-  if (!hydrated) return <div className="shell" />;
+  const modals = <><NeteaseImportModal /><BiliAuthModal /><NeteaseAudioModal /></>;
+  const modalOpen = showNeteaseModal || showBiliModal || showNeteaseAudioModal;
+
+  if (!hydrated) return <div ref={shellRef} className="shell" />;
 
   return (
-    <div className="shell">
+    <div ref={shellRef} className="shell">
       <Topbar fullEdit={fullEdit} onFullEditChange={setFullEdit} />
 
       <div className="workspace">
@@ -143,20 +162,62 @@ function StudioShell() {
         />
       </div>
 
+      <WorkstationPrintStrip />
       <WorkstationResize />
-      <NeteaseImportModal />
-      <BiliAuthModal />
-      <NeteaseAudioModal />
+      {projected
+        ? modalOpen && createPortal(<div className="shell workstation-modal-host">{modals}</div>, document.getElementById('root')!)
+        : modals}
     </div>
   );
 }
 
 export function App() {
+  const shellRef = useRef<HTMLDivElement>(null);
+  const [desktop, setDesktop] = useState(() => window.matchMedia(desktopViewport).matches);
+  const [view, setView] = useState<'flat' | 'loading' | 'projected'>('flat');
+  const [error, setError] = useState(false);
+  const onReady = useCallback(() => setView('projected'), []);
+  const onFailure = useCallback(() => {
+    setError(true);
+    setView('flat');
+  }, []);
+  useEffect(() => {
+    const query = window.matchMedia(desktopViewport);
+    const onResize = () => {
+      setDesktop(query.matches);
+      if (!query.matches) setView('flat');
+    };
+    const onFullscreen = () => {
+      if (document.fullscreenElement) setView('flat');
+    };
+    query.addEventListener('change', onResize);
+    document.addEventListener('fullscreenchange', onFullscreen);
+    return () => {
+      query.removeEventListener('change', onResize);
+      document.removeEventListener('fullscreenchange', onFullscreen);
+    };
+  }, []);
+
   return (
     <StudioProvider>
       <ShortcutProvider>
-        <StudioShell />
+        <WorkbenchBackdrop shellRef={shellRef} />
+        <StudioShell shellRef={shellRef} projected={view === 'projected'} />
         <ControlTooltip />
+        {!isPublicDemo && desktop && (
+          <button type="button" className="workstation-view-switch" data-testid="workstation-view-switch"
+            aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'} aria-pressed={view === 'projected'}
+            onClick={() => {
+              setError(false);
+              setView(view === 'flat' ? 'loading' : 'flat');
+            }}>{view === 'flat' ? '3D' : '2D'}</button>
+        )}
+        {error && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
+        {view !== 'flat' && (
+          <Suspense fallback={<span className="workstation-view-status" role="status">正在载入 3D…</span>}>
+            <WorkstationViewport shellRef={shellRef} onReady={onReady} onFailure={onFailure} />
+          </Suspense>
+        )}
       </ShortcutProvider>
     </StudioProvider>
   );

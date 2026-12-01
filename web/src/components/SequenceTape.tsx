@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { editingRatio } from './workstation3d/coordinates';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { loadPreviewWaveform, type PreviewWaveform } from '../api/client';
 import { useStudioStore } from '../state/useStudioStore';
@@ -82,6 +83,7 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, z
   zoomed: boolean;
   onSeek: (frame: number) => void;
 }) {
+  const projectedDrag = useRef<number | null>(null);
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
   const selected = segments[selectedIndex];
   const zoomClip = zoomed ? selected : undefined;
@@ -103,13 +105,12 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, z
 
   return (
     <>
-      <div className="tape-readout mono">TAPE</div>
+      <div className="tape-readout mono print-legend">TAPE</div>
       <div
         className="scrubber-track sequence-tape-track"
         onPointerMove={event => {
           if (event.pointerType === 'touch') return;
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / Math.max(1, bounds.width)));
+          const ratio = editingRatio(event.currentTarget, event, 'x');
           setHoverFrame(firstFrame + Math.round(ratio * (maxFrame - firstFrame)));
         }}
         onPointerLeave={() => setHoverFrame(null)}
@@ -144,6 +145,20 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, z
           max={maxFrame}
           value={shownFrame}
           onChange={event => onSeek(Number(event.target.value))}
+          onPointerDown={event => {
+            if (event.button !== 0 || !event.currentTarget.closest('[data-workstation3d]')) return;
+            event.preventDefault();
+            event.currentTarget.focus({ preventScroll: true });
+            projectedDrag.current = event.pointerId;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            onSeek(firstFrame + Math.round(editingRatio(event.currentTarget, event, 'x') * (maxFrame - firstFrame)));
+          }}
+          onPointerMove={event => {
+            if (projectedDrag.current === event.pointerId) {
+              onSeek(firstFrame + Math.round(editingRatio(event.currentTarget, event, 'x') * (maxFrame - firstFrame)));
+            }
+          }}
+          onLostPointerCapture={() => { projectedDrag.current = null; }}
         />
         {hoverFrame !== null && hoverFrame >= firstFrame && hoverFrame <= maxFrame && (
           <output className="sequence-tape-hint" aria-hidden="true">{describe(hoverFrame)}</output>

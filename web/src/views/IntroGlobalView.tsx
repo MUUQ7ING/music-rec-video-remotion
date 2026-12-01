@@ -1,9 +1,9 @@
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { RotaryKnob } from '../components/ui/RotaryKnob';
 import { Bay } from '../components/ui/Bay';
+import { IconKey } from '../components/ui/IconKey';
 import { Segmented } from '../components/ui/Segmented';
 import { Switch } from '../components/ui/Switch';
-import { TactileButton } from '../components/ui/TactileButton';
 import { useStudioStore } from '../state/useStudioStore';
 import { TRANSITION_OPTIONS, type IntroBgMode } from '../types/studio';
 
@@ -28,34 +28,35 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
 
   return (
     <>
-      <div className="deck-bar">
+      <div className="deck-bar intro-deck-bar">
         <div className="deck-bar-left">
           <div className="deck-id">
             <span className="deck-index">00</span>
             <div className="deck-title-wrap">
-              <div className="deck-title" data-testid="deck-title">
-                INTRO &amp; GLOBAL TRANSITION
+              <div className="deck-title" data-testid={embedded ? undefined : 'deck-title'}>
+                <PanelLegend label="开场白与全局转场" legend="Intro & Global Transition" />
               </div>
-              <div className="deck-sub">序列开场白与默认转场引擎</div>
             </div>
           </div>
         </div>
         <div className="deck-bar-right">
-          <TactileButton
+          <IconKey
+            icon="save"
+            label="保存全局配置"
             variant="accent"
+            size="icon"
             disabled={isSaving}
             data-testid="intro-save-btn"
             onClick={() => saveIntroConfig()}
-          >
-            保存全局配置
-          </TactileButton>
+          />
         </div>
       </div>
 
-      <div className="deck-body">
+      <div className={embedded ? 'deck-body' : 'deck-body intro-deck-body'}>
         <div className="meta-grid intro-grid">
           <Bay
-            title={embedded ? <PanelLegend label="开场白" legend="Intro" /> : "INTRO"}
+            className="intro-settings"
+            title={<PanelLegend label="开场白" legend="Intro" />}
             right={
               <span className="mono" data-testid="intro-page-badge">
                 {intro.enabled
@@ -64,7 +65,7 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
               </span>
             }
           >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="intro-fields">
               <div className="switch-row">
                 <span>启用片头开场白</span>
                 <Switch
@@ -89,8 +90,11 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
 
               <div className="field-grid-2 intro-dur-bg-grid">
                 <div className="field">
-                  <label className="field-label">DURATION (SEC)</label>
+                  <label className="field-label" htmlFor="intro-duration">
+                    <PanelLegend label="时长（秒）" legend="Duration (s)" />
+                  </label>
                   <input
+                    id="intro-duration"
                     type="number"
                     step="0.5"
                     min="2"
@@ -103,23 +107,30 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
                   />
                 </div>
                 <div className="field">
-                  <label className="field-label">BACKGROUND MODE</label>
-                  <Segmented<IntroBgMode>
-                    value={intro.bg_mode || 'blur_first_song'}
-                    onChange={setIntroBgMode}
-                    options={[
-                      { value: 'blur_first_song', label: 'BLUR TRK 01' },
-                      { value: 'black', label: 'BLACK' },
-                      { value: 'image', label: 'IMAGE' },
-                    ]}
-                  />
+                  <div className="field-label" id="intro-background-label">
+                    <PanelLegend label="背景模式" legend="Background" />
+                  </div>
+                  <div role="group" aria-labelledby="intro-background-label">
+                    <Segmented<IntroBgMode>
+                      value={intro.bg_mode || 'blur_first_song'}
+                      onChange={setIntroBgMode}
+                      options={[
+                        { value: 'blur_first_song', label: 'BLUR TRK 01', icon: 'blend', tooltip: '首曲背景模糊 · Blur Track 01' },
+                        { value: 'black', label: 'BLACK', icon: 'stop', tooltip: '纯黑背景 · Black' },
+                        { value: 'image', label: 'IMAGE', icon: 'image', tooltip: '自定义图片 · Image' },
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
 
               {intro.bg_mode === 'image' ? (
                 <div className="field">
-                  <label className="field-label">BG IMAGE PATH</label>
+                  <label className="field-label" htmlFor="intro-background-image">
+                    <PanelLegend label="背景图片路径" legend="Image Path" />
+                  </label>
                   <input
+                    id="intro-background-image"
                     type="text"
                     className="te-input mono"
                     value={intro.bg_image || ''}
@@ -129,9 +140,16 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
                 </div>
               ) : null}
 
-              <div className="field">
-                <label className="field-label">INTRO MONOLOGUE (空行分段分页)</label>
+              <div className="field intro-copy">
+                <div className="intro-copy-label">
+                  <label className="field-label" htmlFor="intro-copy">
+                    <PanelLegend label="开场白文案" legend="Intro Copy" />
+                  </label>
+                  <span id="intro-copy-hint" className="field-label">用空行分页</span>
+                </div>
                 <textarea
+                  id="intro-copy"
+                  aria-describedby="intro-copy-hint"
                   rows={6}
                   className="te-textarea"
                   data-testid="intro-text-input"
@@ -139,7 +157,7 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
                   onChange={(e) =>
                     updateIntroField({ text: e.target.value }, { recalc: true })
                   }
-                  placeholder="输入开场白内容，使用空行分隔多页..."
+                  placeholder="输入开场白内容…"
                 />
               </div>
             </div>
@@ -149,8 +167,11 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
             <Bay title={<PanelLegend label="全局转场" legend="Transition" />}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="field">
-                  <label className="field-label">GLOBAL VIDEO TRANSITION</label>
+                  <label className="field-label" htmlFor="intro-video-transition">
+                    <PanelLegend label="画面转场" legend="Video Transition" />
+                  </label>
                   <select
+                    id="intro-video-transition"
                     className="te-select"
                     data-testid="global-transition-select"
                     value={transition.video_style || 'cross_dissolve'}

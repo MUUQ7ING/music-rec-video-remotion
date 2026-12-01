@@ -1,5 +1,5 @@
 import {
-  Clock, Download, ExternalLink, FolderOpen, Grid2X2, Keyboard, Link, Link2, List, ListVideo, Maximize, Minimize, MonitorPlay, Moon,
+  Blend, Clock, Download, ExternalLink, FolderOpen, Grid2X2, Image, Keyboard, Link, Link2, List, ListVideo, Maximize, Minimize, MonitorPlay, Moon,
   PanelTop, Pause, Play, Plus, Repeat, RotateCw, Save, ScanLine, Search,
   SlidersHorizontal, Square, Stamp, StepBack, StepForward, Sun, Trash2, Upload, X,
   ZoomIn, ZoomOut,
@@ -7,6 +7,7 @@ import {
 
 const icons = {
   align: ScanLine,
+  blend: Blend,
   clock: Clock,
   close: X,
   download: Download,
@@ -15,6 +16,7 @@ const icons = {
   folder: FolderOpen,
   fullscreen: Maximize,
   grid: Grid2X2,
+  image: Image,
   'jump-in': StepBack,
   'jump-out': StepForward,
   layout: PanelTop,

@@ -1,3 +1,4 @@
+import { captureEditingCoordinates } from './workstation3d/coordinates';
 import { useLayoutEffect, useRef } from 'react';
 
 const columns = {
@@ -8,12 +9,12 @@ const columns = {
 
 export function ColumnDivider({ side }: { side: keyof typeof columns }) {
   const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; width: number } | null>(null);
+  const drag = useRef<{ x: number; width: number; local: ReturnType<typeof captureEditingCoordinates> } | null>(null);
   const key = `mrv_column_${side}`;
   const variable = `--${side}-width`;
   const column = columns[side];
   const container = () => ref.current?.closest<HTMLElement>(column.container);
-  const panelWidth = () => container()?.querySelector(column.panel)?.getBoundingClientRect().width ?? 0;
+  const panelWidth = () => container()?.querySelector<HTMLElement>(column.panel)?.offsetWidth ?? 0;
   const direction = side === 'rack' ? 1 : -1;
 
   useLayoutEffect(() => {
@@ -42,11 +43,15 @@ export function ColumnDivider({ side }: { side: keyof typeof columns }) {
       tabIndex={0}
       onPointerDown={event => {
         if (event.button !== 0) return;
-        drag.current = { x: event.clientX, width: panelWidth() };
+        const parent = container();
+        if (!parent) return;
+        const local = captureEditingCoordinates(parent);
+        drag.current = { x: local(event.clientX, event.clientY).x, width: panelWidth(), local };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={event => {
-        if (drag.current) resize(drag.current.width + (event.clientX - drag.current.x) * direction);
+        const start = drag.current;
+        if (start) resize(start.width + (start.local(event.clientX, event.clientY).x - start.x) * direction);
       }}
       onLostPointerCapture={() => { drag.current = null; }}
       onDoubleClick={() => {

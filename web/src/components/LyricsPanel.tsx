@@ -52,7 +52,7 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   return (
     <section className="panel-box lyrics-col" data-testid="lyrics-panel">
       <div className="panel-head lyrics-head">
-        <PanelLegend label="歌词" legend="Lyrics" />
+        <PanelLegend label="歌词" legend="Lyrics" printLegend />
         <div className="panel-head-group lyrics-toolbar">
           <span className="lyrics-offset-val" data-testid="lyrics-offset-readout">{offsetStr}</span>
           <RotaryKnob

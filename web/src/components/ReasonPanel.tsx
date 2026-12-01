@@ -40,7 +40,7 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime }: { onStamp?:
   return (
     <section className="panel-box reason-col" data-testid="reason-panel">
       <div className="panel-head">
-        {bilingual ? <PanelLegend label="文案" legend={`Copy · ${activeClipIdx + 1}`} /> : <span>COPY · {activeClipIdx + 1}</span>}
+        {bilingual ? <PanelLegend label="文案" legend="Copy" suffix={` · ${activeClipIdx + 1}`} printLegend /> : <span><span className="print-legend">COPY</span> · {activeClipIdx + 1}</span>}
         <Segmented
           value={reasonMode}
           onChange={setClipReasonMode}

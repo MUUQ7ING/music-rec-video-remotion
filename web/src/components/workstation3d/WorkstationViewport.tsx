@@ -1,0 +1,161 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { createWorkstationScene, initialPose } from './scene';
+
+export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
+  shellRef: RefObject<HTMLDivElement | null>;
+  onReady: () => void;
+  onFailure: () => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const resetRef = useRef<() => void>(() => {});
+
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    const canvas = canvasRef.current;
+    const surface = surfaceRef.current;
+    if (!shell || !canvas || !surface) return;
+
+    let scene;
+    try {
+      scene = createWorkstationScene(canvas, shell);
+    } catch {
+      onFailure();
+      return;
+    }
+    let pose = { ...initialPose };
+    let frame = 0;
+    let ready = false;
+    let failed = false;
+    let drag: { pointer: number; x: number; y: number; pan: boolean; target: HTMLElement } | undefined;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    const invalidate = () => {
+      if (frame || failed) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        try {
+          scene.render(pose, innerWidth, innerHeight, Boolean(drag));
+          if (!ready) {
+            ready = true;
+            shell.dataset.workstation3d = '';
+            onReady();
+          }
+        } catch {
+          failed = true;
+          onFailure();
+        }
+      });
+    };
+    const reset = () => {
+      pose = { yaw: 0, pitch: 0, zoom: 1, x: 0, y: 0 };
+      invalidate();
+    };
+    resetRef.current = reset;
+    const orbit = (x: number, y: number) => {
+      pose.yaw = Math.max(-30, Math.min(30, pose.yaw + x));
+      pose.pitch = Math.max(0, Math.min(30, pose.pitch + y));
+      invalidate();
+    };
+    const start = (event: PointerEvent) => {
+      if (event.button !== 0 || !event.isPrimary || !(event.currentTarget instanceof HTMLElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.focus({ preventScroll: true });
+      drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, pan: event.shiftKey, target: event.currentTarget };
+      drag.target.setPointerCapture(event.pointerId);
+      surface.dataset.dragging = '';
+      shell.dataset.workstationOrbiting = '';
+    };
+    const move = (event: PointerEvent) => {
+      if (drag?.pointer !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (drag.pan) {
+        pose.x = Math.max(-innerWidth / 2, Math.min(innerWidth / 2, pose.x + dx));
+        pose.y = Math.max(-innerHeight / 2, Math.min(innerHeight / 2, pose.y + dy));
+        invalidate();
+      } else orbit(dx / 5, dy / 5);
+    };
+    const finish = (event: PointerEvent) => {
+      if (drag?.pointer !== event.pointerId) return;
+      drag = undefined;
+      delete surface.dataset.dragging;
+      delete shell.dataset.workstationOrbiting;
+      invalidate();
+    };
+    const zoom = (event: WheelEvent) => {
+      event.preventDefault();
+      pose.zoom = Math.max(0.8, Math.min(1, pose.zoom - event.deltaY * (event.deltaMode ? 0.02 : 0.001)));
+      invalidate();
+    };
+    const keyboard = (event: KeyboardEvent) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Home') reset();
+      else orbit(event.key === 'ArrowLeft' ? -4 : event.key === 'ArrowRight' ? 4 : 0,
+        event.key === 'ArrowUp' ? -4 : event.key === 'ArrowDown' ? 4 : 0);
+    };
+    const contextLost = (event: Event) => {
+      event.preventDefault();
+      failed = true;
+      onFailure();
+    };
+    const brand = shell.querySelector<HTMLElement>('.brand-plate');
+    for (const handle of [surface, brand]) {
+      if (!handle) continue;
+      handle.addEventListener('pointerdown', start, { capture: true, signal });
+      handle.addEventListener('pointermove', move, { capture: true, signal });
+      handle.addEventListener('lostpointercapture', finish, { signal });
+      handle.addEventListener('wheel', zoom, { passive: false, signal });
+      handle.addEventListener('keydown', keyboard, { capture: true, signal });
+    }
+    canvas.addEventListener('webglcontextlost', contextLost, { signal });
+    window.addEventListener('resize', invalidate, { signal });
+    shell.addEventListener('scroll', invalidate, { capture: true, signal });
+    shell.addEventListener('pointerdown', invalidate, { capture: true, signal });
+    window.addEventListener('pointerup', invalidate, { signal });
+    window.addEventListener('pointercancel', invalidate, { signal });
+    shell.addEventListener('keydown', invalidate, { signal });
+    shell.addEventListener('keyup', invalidate, { signal });
+    const resize = new ResizeObserver(invalidate);
+    resize.observe(shell);
+    const changes = new MutationObserver(records => {
+      if (records.some(record => {
+        if (record.target === document.documentElement) return true;
+        if (record.type === 'childList') {
+          return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element);
+        }
+        return record.target instanceof Element && record.target.matches(
+          '.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .knob-grip, .transport-btns button',
+        );
+      })) invalidate();
+    });
+    changes.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'aria-pressed', 'aria-label', 'hidden'] });
+    changes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    invalidate();
+
+    return () => {
+      cancelAnimationFrame(frame);
+      listeners.abort();
+      resize.disconnect();
+      changes.disconnect();
+      delete shell.dataset.workstation3d;
+      delete shell.dataset.workstationOrbiting;
+      scene.dispose();
+    };
+  }, [shellRef, onReady, onFailure]);
+
+  return (
+    <>
+      <div ref={surfaceRef} className="workstation-orbit-surface" data-testid="workstation-orbit"
+        role="group" tabIndex={0} aria-label="旋转 3D 工作台，按 Home 回到正面" />
+      <canvas ref={canvasRef} className="workstation-model" data-testid="workstation-model" aria-hidden="true" />
+      <button className="workstation-front" type="button" data-testid="workstation-front"
+        onClick={() => resetRef.current()}>正面</button>
+    </>
+  );
+}

@@ -82,14 +82,15 @@ class RuntimeMonitor:
         assert self.http_errors == [], self.http_errors
 
 
-def _launch_browser(playwright_instance):
+def _launch_browser(playwright_instance, *, webgl=False):
+    args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if webgl else []
     exe = os.environ.get("MRV_CHROME_EXECUTABLE")
     if exe:
-        return playwright_instance.chromium.launch(headless=True, executable_path=exe)
+        return playwright_instance.chromium.launch(headless=True, executable_path=exe, args=args)
     try:
-        return playwright_instance.chromium.launch(headless=True, channel="chrome")
+        return playwright_instance.chromium.launch(headless=True, channel="chrome", args=args)
     except Exception:
-        return playwright_instance.chromium.launch(headless=True)
+        return playwright_instance.chromium.launch(headless=True, args=args)
 
 
 def _free_port():
@@ -167,12 +168,12 @@ def live_server_url(seeded_playlist):
 
 
 @pytest.fixture
-def browser_page(live_server_url):
+def browser_page(live_server_url, request):
     playwright_sync = pytest.importorskip("playwright.sync_api")
     runtime = RuntimeMonitor()
 
     with playwright_sync.sync_playwright() as p:
-        browser = _launch_browser(p)
+        browser = _launch_browser(p, webgl=getattr(request, "param", False))
         context = browser.new_context(viewport={"width": 1440, "height": 900})
         page = context.new_page()
         page.route(
@@ -857,6 +858,20 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
       button.matches(':focus-visible') &&
       getComputedStyle(button, '::after').content === 'none'
     """)
+    second_align.hover()
+    expect(tooltip).to_have_css("background-color", re.compile(r"^rgb\("))
+    light_background = tooltip.evaluate("element => getComputedStyle(element).backgroundColor")
+    _maybe_shot(page, "tooltip_lyric_light")
+
+    theme_toggle = page.get_by_test_id("theme-toggle")
+    theme_toggle.click()
+    second_align.hover()
+    expect(tooltip).to_have_text("Align lyric to playhead")
+    expect(tooltip).to_have_css("background-color", re.compile(r"^rgb\("))
+    assert tooltip.evaluate("element => getComputedStyle(element).backgroundColor") != light_background
+    _maybe_shot(page, "tooltip_lyric_dark")
+    theme_toggle.click()
+
     add_clip = page.get_by_test_id("add-clip-btn")
     add_clip.hover()
     expect(tooltip).to_have_text("Add clip")
@@ -909,7 +924,7 @@ def test_tactile_buttons_recess_when_pressed(browser_page):
         sequence_tab.click()
         assert sequence_tab.get_attribute("aria-selected") == "true"
         assert not is_recessed(sequence_tab)
-        assert sequence_tab.evaluate("""tab => {
+        assert sequence_tab.evaluate("""(tab, theme) => {
             const light = getComputedStyle(tab.lastElementChild);
             const style = getComputedStyle(tab);
             const palette = document.createElement('span');
@@ -917,11 +932,12 @@ def test_tactile_buttons_recess_when_pressed(browser_page):
             palette.style.backgroundColor = 'var(--selection-signal)';
             tab.append(palette);
             const expected = getComputedStyle(palette);
-            const matches = style.backgroundColor === expected.color &&
+            const color = theme === 'light' ? 'rgb(26, 26, 26)' : expected.color;
+            const matches = style.backgroundColor === color &&
                 light.backgroundColor === expected.backgroundColor;
             palette.remove();
             return matches && light.position === 'absolute' && light.top === '3px' && light.right === '3px';
-        }""")
+        }""", theme)
         track_tab.click()
 
     runtime.assert_clean()
@@ -1008,6 +1024,7 @@ def test_theme_persistence_and_shell_navigation(browser_page):
     page.get_by_test_id("theme-toggle").click()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
     _assert_no_layout_overflow(page, required_testids=("brand-plate", "theme-toggle", "deck-title"))
+    page.evaluate("() => document.fonts.ready")
     _maybe_shot(page, "night_trim")
 
     _reload_and_hydrate(page, has_songs=True)
@@ -1100,16 +1117,455 @@ def test_workstation_moves_without_a_toggle(browser_page):
     runtime.assert_clean()
 
 
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    _goto_studio(page, url)
+    if theme == "dark":
+        page.get_by_test_id("theme-toggle").click()
+    shell = page.locator(".shell")
+    marks = page.locator(".workbench-marks")
+    surface = page.locator(".workbench-surface")
+    coordinates = marks.locator(".workbench-coordinates")
+
+    def check_position():
+        page.wait_for_function("""() => {
+          const shell = document.querySelector('.shell').getBoundingClientRect();
+          const surface = document.querySelector('.workbench-surface');
+          const digits = [...document.querySelectorAll('.workbench-digits')].map(el => Number(el.textContent));
+          return digits[0] === Math.round(shell.left) && digits[1] === Math.round(shell.top)
+            && parseFloat(surface.style.getPropertyValue('--workbench-center-x')) === shell.x + shell.width / 2
+            && parseFloat(surface.style.getPropertyValue('--workbench-center-y')) === shell.y + shell.height / 2;
+        }""", timeout=3000)
+
+    expect(marks).to_have_css("pointer-events", "none")
+    expect(surface).to_have_css("pointer-events", "none")
+    if theme == "dark":
+        expect(surface).to_have_css("background-color", "rgb(35, 36, 38)")
+        expect(shell).to_have_css("box-shadow", "none")
+        expect(shell).to_have_css("outline-width", "1px")
+        assert page.evaluate("async () => (await document.fonts.load('700 11px \"Doto Variable\"', '012')).length > 0")
+    else:
+        expect(shell).to_have_css("background-color", "rgb(238, 238, 236)")
+        expect(page.get_by_test_id("seq-name-input")).to_have_css("background-color", "rgb(238, 238, 236)")
+        copy_panel = page.get_by_test_id("reason-panel")
+        copy_color = copy_panel.evaluate("el => getComputedStyle(el).backgroundColor")
+        expect(page.get_by_test_id("reason-textarea")).to_have_css("background-color", copy_color)
+        assert page.evaluate("""() => {
+          const surfaces = ['.rack', '.monitor-col', '.lyrics-col', '.reason-col'];
+          const textured = ['.seq-input', '.reason-textarea', '.reason-footer', '.rack-item.active', '.knob-grip',
+            '[data-testid="apply-trim-save-btn"]', '[data-testid="transport-play"]',
+            '.reason-col [role="tablist"]', '.reason-col [aria-selected="true"]'];
+          const flat = ['.screen-stage', '.scrubber-track', '.meter-strip', '.lyric-row', '.rack-thumb'];
+          return surfaces.every(selector => {
+            const panel = document.querySelector(selector);
+            const style = getComputedStyle(panel);
+            return style.backgroundImage.includes('data:image/png;base64,') && style.backgroundSize === '200px 200px';
+          }) && textured.every(selector => {
+            const el = document.querySelector(selector);
+            return el && getComputedStyle(el).backgroundImage.includes('data:image/png;base64,');
+          }) && flat.every(selector => {
+            const el = document.querySelector(selector);
+            return el && !getComputedStyle(el).backgroundImage.includes('data:image/png;base64,');
+          });
+        }""")
+        assert page.evaluate("""() => {
+          const panelGrain = getComputedStyle(document.querySelector('.rack')).backgroundImage;
+          return ['.knob-grip', '[data-testid="transport-play"]', '.reason-col [aria-selected="true"]']
+            .every(selector => {
+              const style = getComputedStyle(document.querySelector(selector));
+              return !style.backgroundImage.includes(panelGrain) && style.backgroundSize.includes('64px 64px');
+            });
+        }""")
+        assert shell.evaluate("el => getComputedStyle(el).backgroundImage.includes('data:image/png;base64,')")
+        expect(surface).to_have_css("background-color", "rgb(209, 210, 212)")
+        assert surface.evaluate("""el => {
+          const shell = document.querySelector('.shell').getBoundingClientRect();
+          const plate = getComputedStyle(el, '::after');
+          const transform = new DOMMatrixReadOnly(plate.transform);
+          return getComputedStyle(el).backgroundImage.includes('radial-gradient') &&
+            getComputedStyle(el, '::before').boxShadow.includes('10px 14px 22px -6px') &&
+            plate.maskImage.includes('56%') && plate.maskImage.includes('82%') &&
+            parseFloat(plate.width) === shell.width + 3 && transform.e === shell.left;
+        }""")
+        for section in [".rack-header", ".rack-list", ".rack-footer"]:
+            expect(page.locator(section)).to_have_css("box-shadow", "none")
+        nudge = page.get_by_role("button", name="Nudge earlier").first
+        set_in = page.get_by_role("button", name="Set I")
+        assert nudge.evaluate("el => getComputedStyle(el).boxShadow") == set_in.evaluate(
+            "el => getComputedStyle(el).boxShadow"
+        )
+        for control in [page.get_by_test_id("transport-play"), nudge, page.locator(".knob-grip").first]:
+            control.wait_for()
+            assert control.evaluate(r"""el => {
+              const shadow = getComputedStyle(el).boxShadow;
+              return shadow !== 'none' && shadow.split(/,(?![^()]*\))/).some(layer => !layer.includes('inset'));
+            }""")
+    check_position()
+    _maybe_shot(page, f"workbench-{theme}-center")
+    if theme == "light" and os.environ.get("MRV_SCREENSHOT_DIR"):
+        import base64
+
+        bounds = shell.bounding_box()
+        session = page.context.new_cdp_session(page)
+        shot = session.send("Page.captureScreenshot", {"clip": {
+            "x": bounds["x"] - 12, "y": bounds["y"] + bounds["height"] - 246,
+            "width": 690, "height": 274, "scale": 2,
+        }})
+        (Path(os.environ["MRV_SCREENSHOT_DIR"]) / "matte-shell-lower-left.png").write_bytes(base64.b64decode(shot["data"]))
+        corner = session.send("Page.captureScreenshot", {"clip": {
+            "x": bounds["x"] + bounds["width"] - 100, "y": bounds["y"] - 12,
+            "width": 142, "height": 164, "scale": 3,
+        }})
+        (Path(os.environ["MRV_SCREENSHOT_DIR"]) / "lighting-upper-right.png").write_bytes(base64.b64decode(corner["data"]))
+        controls = session.send("Page.captureScreenshot", {"clip": {
+            "x": bounds["x"] + 285, "y": bounds["y"] + bounds["height"] - 273,
+            "width": 940, "height": 253, "scale": 1.5,
+        }})
+        (Path(os.environ["MRV_SCREENSHOT_DIR"]) / "lighting-controls-detail.png").write_bytes(base64.b64decode(controls["data"]))
+        detail = session.send("Page.captureScreenshot", {"clip": {
+            "x": bounds["x"] - 10, "y": bounds["y"] + 164,
+            "width": 166, "height": 110, "scale": 3,
+        }})
+        (Path(os.environ["MRV_SCREENSHOT_DIR"]) / "matte-grain-300.png").write_bytes(base64.b64decode(detail["data"]))
+        metrics = {"width": 1600, "height": 1000, "mobile": False, "deviceScaleFactor": 2}
+        session.send("Emulation.setDeviceMetricsOverride", metrics)
+        page.wait_for_function("() => devicePixelRatio === 2")
+        hidpi = base64.b64decode(session.send("Page.captureScreenshot", {"captureBeyondViewport": False})["data"])
+        assert int.from_bytes(hidpi[16:20], "big") == 3200
+        (Path(os.environ["MRV_SCREENSHOT_DIR"]) / "matte-grain-light-2x.png").write_bytes(hidpi)
+        session.send("Emulation.setDeviceMetricsOverride", {**metrics, "deviceScaleFactor": 1})
+        session.detach()
+    if theme == "light":
+        play = page.get_by_test_id("transport-play")
+        editor = page.get_by_test_id("reason-textarea")
+        html = page.locator("html")
+        dial = page.locator(".knob-grip").first
+        lamp = dial.evaluate("el => getComputedStyle(el).backgroundImage")
+        assert "30% 30%" in lamp
+        surface_image = shell.evaluate("el => getComputedStyle(el).backgroundImage")
+        expect(play).to_have_css("box-shadow", re.compile(r" 3px 5px 6px"))
+        expect(editor).to_have_css("box-shadow", re.compile(r" 2px 2px 3px .*inset"))
+        html.evaluate("el => el.style.setProperty('--lx', '-1')")
+        expect(play).to_have_css("box-shadow", re.compile(r" -3px 5px 6px"))
+        expect(editor).to_have_css("box-shadow", re.compile(r" -2px 2px 3px .*inset"))
+        assert surface.evaluate("el => getComputedStyle(el, '::before').boxShadow.includes('-10px 14px 22px')")
+        assert "70% 30%" in dial.evaluate("el => getComputedStyle(el).backgroundImage")
+        assert shell.evaluate("el => getComputedStyle(el).backgroundImage") != surface_image
+        _maybe_shot(page, "lighting-mirrored")
+        html.evaluate("el => el.style.removeProperty('--lx')")
+
+        play.hover()
+        page.mouse.down()
+        expect(play).to_have_css("transform", "matrix(1, 0, 0, 1, 1, 1)")
+        assert play.evaluate("el => getComputedStyle(el).boxShadow.includes('1px 1px 2px') ")
+        if os.environ.get("MRV_SCREENSHOT_DIR"):
+            key = play.bounding_box()
+            page.screenshot(
+                path=str(Path(os.environ["MRV_SCREENSHOT_DIR"]) / "lighting-pressed.png"),
+                clip={"x": key["x"] - 10, "y": key["y"] - 30, "width": 204, "height": 80},
+            )
+        page.mouse.move(30, 50)
+        page.mouse.up()
+    handle = page.get_by_test_id("brand-plate").bounding_box()
+    x, y = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    initial = coordinates.inner_text()
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 79, y + 96, steps=6)
+    check_position()
+    assert coordinates.inner_text() != initial
+    during_drag = coordinates.inner_text()
+    page.mouse.up()
+    expect(coordinates).to_have_text(during_drag)
+    page.mouse.move(34, 56)
+    _maybe_shot(page, f"workbench-{theme}-moved")
+
+    for tab, container in [("source", ".source-panels"), ("stage", ".stage-layout")]:
+        page.get_by_test_id(f"tab-{tab}").click()
+        panels = page.locator(f"{container} .panel-box")
+        assert panels.count() >= 3
+        assert panels.evaluate_all("""(panels, light) => panels.every(panel => {
+          const { backgroundColor, backgroundImage } = getComputedStyle(panel);
+          return light ? backgroundColor === 'rgb(230, 230, 228)' &&
+            backgroundImage.includes('data:image/png;base64,') :
+            !backgroundImage.includes('data:image/png;base64,');
+        })""", theme == "light")
+        fields = page.locator(f"{container} :is(.te-input, .te-select, .te-textarea)")
+        assert fields.count() > 0
+        assert fields.evaluate_all("""(fields, light) => fields.every(field => {
+          const style = getComputedStyle(field);
+          const textured = style.backgroundImage.includes('data:image/png;base64,');
+          return light ? textured && style.backgroundColor === 'rgb(239, 239, 237)' &&
+            style.boxShadow.includes('2px 2px 3px') : !textured;
+        })""", theme == "light")
+        _maybe_shot(page, f"workbench-{theme}-{tab}")
+
+    page.set_viewport_size({"width": 900, "height": 700})
+    check_position()
+    for mark, position in zip(marks.locator(".workbench-crosshair").all(), [(12, 12), (876, 12), (12, 676), (876, 676)], strict=True):
+        assert mark.bounding_box() == dict(x=position[0], y=position[1], width=12, height=12)
+    runtime.assert_clean()
+
+
+def test_workstation_print_tracks_the_project(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    _goto_studio(page, url)
+    strip = page.get_by_test_id("workstation-print-strip")
+    expect(strip).to_be_visible()
+    expect(page.locator(".brand-print-jp")).to_be_visible()
+    expect(page.locator(".brand-letters")).to_have_css("color", "rgb(173, 53, 18)")
+    expect(page.locator(".brand-caption")).to_have_css("font-stretch", "125%")
+    expect(strip).to_have_css("pointer-events", "none")
+    assert strip.bounding_box()["x"] + strip.bounding_box()["width"] <= page.locator(".workstation-resize").bounding_box()["x"]
+    for key, value in [("save", "false"), ("media", "true"), ("norm", "false"), ("export", "false")]:
+        expect(page.get_by_test_id(f"print-{key}")).to_have_attribute("data-active", value)
+
+    name = page.get_by_test_id("seq-name-input")
+    name.fill("Printed workstation")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-active", "true")
+    name.press("Enter")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-active", "false")
+    (seeded_playlist / "processed" / "song_a_norm.mp4").unlink()
+    _reload_and_hydrate(page, has_songs=True)
+    expect(page.get_by_test_id("print-norm")).to_have_attribute("data-active", "true")
+
+    _maybe_shot(page, "workstation-print-overview")
+    if os.environ.get("MRV_SCREENSHOT_DIR"):
+        import base64
+
+        session = page.context.new_cdp_session(page)
+        for locator, filename in [(page.get_by_test_id("brand-plate"), "print-wordmark"), (strip, "print-label-strip")]:
+            bounds = locator.bounding_box()
+            if filename == "print-wordmark":
+                bounds["y"] -= 8
+                bounds["height"] += 22
+            image = session.send("Page.captureScreenshot", {"clip": {**bounds, "scale": 2}})
+            (Path(os.environ["MRV_SCREENSHOT_DIR"]) / f"{filename}.png").write_bytes(base64.b64decode(image["data"]))
+        session.detach()
+
+    page.set_viewport_size({"width": 470, "height": 850})
+    expect(strip).to_be_visible()
+    expect(page.locator(".print-dot-grille")).to_be_hidden()
+    page.set_viewport_size({"width": 390, "height": 850})
+    expect(strip).to_be_visible()
+    expect(page.locator(".print-hatch").first).to_be_hidden()
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    workspace = page.locator(".workspace")
+    height = workspace.bounding_box()["height"]
+    page.get_by_test_id("theme-toggle").click()
+    expect(strip).to_be_hidden()
+    expect(page.locator(".brand-print-jp")).to_be_hidden()
+    assert workspace.bounding_box()["height"] == pytest.approx(height, abs=1)
+    runtime.assert_clean()
+
+
+@pytest.mark.parametrize("browser_page", [True], indirect=True)
+def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _seed_sync_lyrics_media(seeded_playlist)
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    _goto_studio(page, url)
+    shell = page.locator(".shell")
+    mode = page.get_by_test_id("workstation-view-switch")
+    video = page.get_by_test_id("monitor-video")
+    video.evaluate("el => { window.projectedVideo = el; }")
+    page.wait_for_function("() => window.projectedVideo.readyState >= 1")
+    before_width = shell.evaluate("el => el.offsetWidth")
+    mode.click()
+    expect(shell).to_have_attribute("data-workstation3d", "", timeout=10000)
+    assert video.evaluate("el => el === window.projectedVideo")
+    assert shell.evaluate("el => el.offsetWidth") == before_width
+    expect(page.get_by_test_id("transport-play")).to_have_attribute("data-3d-keycap", "")
+    _maybe_shot(page, "workstation-3d-angle")
+
+    def point(locator, fx=0.5, fy=0.5):
+        return locator.evaluate("""(el, [fx, fy]) => {
+          const shell = el.closest('.shell');
+          const transformed = new DOMMatrix(getComputedStyle(shell).transform);
+          let x = el.offsetWidth * fx;
+          let y = el.offsetHeight * fy;
+          for (let node = el; node && node !== shell; node = node.offsetParent) {
+            x += node.offsetLeft;
+            y += node.offsetTop;
+            if (node.offsetParent !== shell) {
+              x += node.offsetParent?.clientLeft ?? 0;
+              y += node.offsetParent?.clientTop ?? 0;
+            }
+          }
+          for (let node = el.parentElement; node && node !== shell; node = node.parentElement) {
+            x -= node.scrollLeft;
+            y -= node.scrollTop;
+          }
+          const p = transformed.transformPoint(new DOMPoint(x, y));
+          return [p.x / p.w + shell.offsetLeft, p.y / p.w + shell.offsetTop];
+        }""", [fx, fy])
+
+    tape = page.locator(".monitor-col .scrubber-track")
+    angle = shell.evaluate("el => getComputedStyle(el).transform")
+    page.mouse.move(*point(tape, 0.25))
+    page.mouse.down()
+    page.mouse.move(*point(tape, 0.73), steps=4)
+    page.mouse.up()
+    assert video.evaluate("el => el.currentTime / el.duration") == pytest.approx(0.73, abs=0.04)
+    assert shell.evaluate("el => getComputedStyle(el).transform") == angle
+
+    reason = page.get_by_test_id("reason-textarea")
+    page.mouse.click(*point(reason))
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.insert_text("Edited while tilted")
+    expect(reason).to_have_value("Edited while tilted")
+    play = page.get_by_test_id("transport-play")
+    page.mouse.click(*point(play))
+    page.wait_for_function("() => !window.projectedVideo.paused")
+    page.mouse.click(*point(play))
+    page.wait_for_function("() => window.projectedVideo.paused")
+
+    orbit = page.get_by_test_id("workstation-orbit")
+    page.mouse.move(60, 100)
+    page.mouse.down()
+    page.mouse.move(285, 154, steps=10)
+    page.mouse.up()
+    page.wait_for_function("previous => getComputedStyle(document.querySelector('.shell')).transform !== previous", arg=angle)
+    _maybe_shot(page, "workstation-3d-opposite")
+    page.get_by_test_id("workstation-front").click()
+    expect(orbit).to_be_visible()
+    _maybe_shot(page, "workstation-3d-front")
+    page.mouse.move(62, 95)
+    page.mouse.down()
+    page.mouse.move(177, 175, steps=6)
+    page.mouse.up()
+
+    rack = page.get_by_test_id("track-rack")
+    divider = page.get_by_role("separator", name="调整曲目栏宽度")
+    rack_width = rack.evaluate("el => el.offsetWidth")
+    dx, dy = point(divider)
+    page.mouse.move(dx, dy)
+    page.mouse.down()
+    page.mouse.move(dx + 38, dy, steps=5)
+    page.mouse.up()
+    assert rack.evaluate("el => el.offsetWidth") > rack_width + 20
+
+    page.mouse.click(*point(page.get_by_test_id("tab-source")))
+    source = page.get_by_test_id("cand-search-input")
+    source.fill("Search from the 3D panel")
+    expect(source).to_have_value("Search from the 3D panel")
+    page.mouse.click(*point(page.get_by_test_id("tab-stage")))
+    dial = page.get_by_test_id("fx-transition-select")
+    expect(dial).to_have_attribute("data-3d-keycap", "")
+    initial_value = dial.get_attribute("aria-valuenow")
+    dx, dy = point(dial)
+    page.mouse.move(dx, dy)
+    page.mouse.down()
+    page.mouse.move(dx, dy - 55, steps=5)
+    page.mouse.up()
+    expect(dial).not_to_have_attribute("aria-valuenow", initial_value)
+    _maybe_shot(page, "workstation-3d-stage")
+    page.mouse.click(*point(page.get_by_test_id("tab-trim")))
+
+    paused_at = video.evaluate("el => el.currentTime")
+    mode.click()
+    expect(shell).not_to_have_attribute("data-workstation3d", "")
+    assert video.evaluate("el => el === window.projectedVideo")
+    assert video.evaluate("el => el.currentTime") == pytest.approx(paused_at)
+    expect(reason).to_have_value("Edited while tilted")
+
+    page.get_by_role("tab", name="Sequence Edit").click()
+    mode.click()
+    expect(shell).to_have_attribute("data-workstation3d", "")
+    playhead = page.get_by_role("slider", name="Sequence playhead")
+    playhead.wait_for()
+    maximum = int(playhead.get_attribute("max"))
+    sequence_tape = page.locator(".sequence-tape-track")
+    page.mouse.move(*point(sequence_tape, 0.25))
+    page.mouse.down()
+    page.mouse.move(*point(sequence_tape, 0.66), steps=5)
+    page.mouse.up()
+    actual = int(playhead.input_value())
+    assert actual == pytest.approx(maximum * 0.66, abs=2)
+    mode.click()
+    expect(shell).not_to_have_attribute("data-workstation3d", "")
+    expect(playhead).to_have_value(str(actual))
+    page.get_by_role("tab", name="Track Edit").click()
+    page.get_by_test_id("rack-song-0").click()
+    expect(reason).to_have_value("Edited while tilted")
+
+    mode.click()
+    expect(shell).to_have_attribute("data-workstation3d", "")
+    page.mouse.click(*point(page.get_by_test_id("batch-menu-btn")))
+    menu = page.get_by_test_id("batch-menu-panel")
+    menu.get_by_role("button", name=re.compile(r"网易云歌单|NetEase Playlist", re.I)).click()
+    modal = page.get_by_test_id("modal-netease-import")
+    expect(modal).to_be_visible()
+    assert modal.locator("..").evaluate("el => el.classList.contains('workstation-modal-host')")
+    modal.locator("input").first.fill("456")
+    expect(modal.locator("input").first).to_have_value("456")
+    page.keyboard.press("Escape")
+    expect(modal).to_be_hidden()
+
+    page.mouse.click(*point(page.get_by_test_id("fullscreen-btn")))
+    page.wait_for_function("() => document.fullscreenElement?.matches('.screen-stage')")
+    expect(shell).not_to_have_attribute("data-workstation3d", "")
+    page.evaluate("() => document.exitFullscreen()")
+    page.wait_for_function("() => !document.fullscreenElement")
+
+    mode.click()
+    expect(shell).to_have_attribute("data-workstation3d", "")
+    page.get_by_test_id("workstation-model").dispatch_event("webglcontextlost")
+    expect(shell).not_to_have_attribute("data-workstation3d", "")
+    expect(page.get_by_text("3D 暂不可用，已返回二维。")).to_be_visible()
+    expect(reason).to_have_value("Edited while tilted")
+    mode.click()
+    expect(shell).to_have_attribute("data-workstation3d", "")
+    page.mouse.click(*point(page.get_by_test_id("rack-song-1")))
+    page.mouse.click(*point(page.get_by_test_id("tab-source")))
+    page.mouse.click(*point(page.get_by_test_id("source-mode-local")))
+    import base64
+
+    data_transfer = page.evaluate_handle("""payload => {
+      const bytes = Uint8Array.from(atob(payload), char => char.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], 'tilted-drop.mp4', {type: 'video/mp4'}));
+      return transfer;
+    }""", base64.b64encode((FIXTURE_MEDIA_DIR / "color-video.mp4").read_bytes()).decode())
+    drop_area = page.locator(".stage-drop-hero")
+    drop_area.dispatch_event("dragover", {"dataTransfer": data_transfer})
+    with page.expect_response(lambda response: "/api/upload_media/1" in response.url) as uploaded:
+        drop_area.dispatch_event("drop", {"dataTransfer": data_transfer})
+    assert uploaded.value.ok
+    data_transfer.dispose()
+    expect(page.locator(".stage-video-wrap video")).to_be_visible(timeout=5000)
+    page.get_by_test_id("rack-song-1").drag_to(page.get_by_test_id("rack-song-0"))
+    expect(page.get_by_test_id("rack-song-0")).to_contain_text("Song B")
+    page.set_viewport_size({"width": 900, "height": 700})
+    expect(mode).to_have_count(0)
+    runtime.assert_clean()
+
+
 def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist):
     page, url, runtime = browser_page
     _goto_studio(page, url)
 
     page.get_by_test_id("rack-intro").click()
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
-    assert "INTRO" in page.get_by_test_id("deck-title").inner_text().upper()
+    deck_title = page.get_by_test_id("deck-title").inner_text()
+    assert "开场白与全局转场" in deck_title
+    assert "INTRO & GLOBAL TRANSITION" in deck_title.upper()
+    assert page.get_by_role("button", name="保存全局配置").locator("svg").count() == 1
 
     page.get_by_test_id("intro-enabled-switch").click()
-    intro_text = page.get_by_test_id("intro-text-input")
+    intro_text = page.get_by_role("textbox", name="开场白文案")
+    copy_rect = intro_text.bounding_box()
+    body_rect = page.locator(".intro-deck-body").bounding_box()
+    assert 0 <= body_rect["y"] + body_rect["height"] - copy_rect["y"] - copy_rect["height"] < 20
     intro_text.fill("第一段开场白文字内容\n\n第二段开场白文字内容\n---\n第三段开场白文字内容")
     intro_text.dispatch_event("change")
     assert "3" in page.get_by_test_id("intro-page-badge").inner_text()
@@ -1126,7 +1582,9 @@ def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist
     assert not dur_input.is_enabled()
 
     intro_main = page.locator("main")
-    intro_main.get_by_role("tab", name="IMAGE").click()
+    image_mode = intro_main.get_by_role("tab", name="IMAGE")
+    assert image_mode.locator("svg").count() == 1
+    image_mode.click()
     bg_img_input = intro_main.get_by_placeholder("covers/intro_bg.jpg")
     bg_img_input.wait_for(state="visible", timeout=3000)
     bg_img_input.fill("covers/song_a.png")
@@ -1429,6 +1887,13 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     page.get_by_test_id("add-clip-btn").click()
     page.get_by_test_id("clip-pill-1").wait_for(state="visible", timeout=3000)
     page.get_by_test_id("clip-pill-0").click()
+    page.wait_for_function("""() => {
+      return ['ink-grain', 'control-grain'].every((name, index) => {
+        const style = getComputedStyle(document.querySelector(`[data-testid=clip-pill-${index}]`));
+        const grain = style.getPropertyValue(`--${name}`).split('base64,')[1].split(/[")]/)[0];
+        return style.backgroundImage.includes(grain) && style.backgroundSize.startsWith('64px 64px');
+      });
+    }""")
     assert page.get_by_test_id("save-chip").get_attribute("data-state") == "dirty"
 
     in_handle = page.get_by_test_id("scrubber-handle-in").bounding_box()
@@ -1966,6 +2431,13 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     menu.get_by_role("button", name=re.compile(r"导入网易云|网易云歌单")).click()
     _assert_modal_unobstructed(page, "modal-netease-import", ("modal-close-btn",))
     import_dialog = page.get_by_test_id("modal-netease-import")
+    for field in import_dialog.locator(".te-input").all():
+        assert field.evaluate("""el => {
+          const style = getComputedStyle(el);
+          return style.backgroundImage.includes('data:image/png;base64,') &&
+            style.backgroundColor === 'rgb(239, 239, 237)' &&
+            style.boxShadow.includes('2px 2px 3px');
+        }""")
     for name in ("每个歌单建成独立项目", "追加到现有列表"):
         switch = import_dialog.get_by_role("switch", name=name)
         switch.hover()
@@ -2402,6 +2874,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
     page.route("**/api/remotion/render", _mock_render_start)
     page.get_by_test_id("export-btn").click()
     page.get_by_test_id("cancel-render-btn").wait_for(state="visible", timeout=5000)
+    assert page.get_by_test_id("print-export").get_attribute("data-active") == "true"
     tasks.set_progress(progress_percent=75)
     tasks.log("Rendered 75%")
     page.wait_for_function(

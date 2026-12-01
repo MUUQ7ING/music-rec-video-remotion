@@ -1,3 +1,4 @@
+import { editingRatio } from './workstation3d/coordinates';
 import { shortcutAria, useShortcuts } from '../state/shortcuts';
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
@@ -29,6 +30,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
   const seek = previewTransport?.seek ?? seekTo;
   const playing = previewTransport?.playing ?? isPlaying;
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const projectedDrag = useRef<number | null>(null);
   const draggingHandleRef = useRef<'in' | 'out' | null>(null);
 
   const startSec = parseSec(activeClip?.start);
@@ -45,9 +47,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
       const handle = draggingHandleRef.current;
       const track = trackRef.current;
       if (!handle || !track) return;
-      const rect = track.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const ratio = editingRatio(track, e, 'x');
       const sec = Math.round(ratio * total * 10) / 10;
       setScrubPoint(handle, sec);
     };
@@ -64,19 +64,27 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
 
   const onTrackClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!trackRef.current) return;
-    const rect = trackRef.current.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    seek(ratio * total);
+    seek(editingRatio(trackRef.current, e, 'x') * total);
   };
 
   return (
     <div className="scrubber-box" data-testid="tape-scrubber">
-      <div className="tape-readout mono">TAPE</div>
+      <div className="tape-readout mono print-legend">TAPE</div>
       <div
         ref={trackRef}
         className="scrubber-track"
         onClick={onTrackClick}
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.currentTarget.closest('[data-workstation3d]') ||
+              (event.target as Element).closest('.scrubber-handle')) return;
+          projectedDrag.current = event.pointerId;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          seek(editingRatio(event.currentTarget, event, 'x') * total);
+        }}
+        onPointerMove={event => {
+          if (projectedDrag.current === event.pointerId) seek(editingRatio(event.currentTarget, event, 'x') * total);
+        }}
+        onLostPointerCapture={() => { projectedDrag.current = null; }}
       >
         <TapeWaveform index={activeIdx} mediaUrl={activeMediaUrl} duration={trimTotalSec} />
         <div className="scrubber-ticks" />
@@ -148,7 +156,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
           return (
             <div className="io-box" data-testid={`io-${point}-box`} key={point}>
               <div className="io-top">
-                <span className="io-label">{isIn ? 'IN' : 'OUT'}</span>
+                <span className="io-label print-legend">{isIn ? 'IN' : 'OUT'}</span>
                 <span className="io-readout">{fmtSec(isIn ? startSec : endSec)}</span>
               </div>
               <div className="io-btns">

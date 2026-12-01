@@ -74,8 +74,9 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
           title="Drag to move. Double-click to center."
           {...workstationHandle}
         >
-          <span className="brand-name">MRV<span>–</span>02</span>
+          <span className="brand-name"><span className="brand-letters">MRV</span><span>–</span>02</span>
           <span className="brand-caption">{isPublicDemo ? 'Workstation · Online Demo' : 'Music Video Workstation'}</span>
+          <span className="brand-print-jp" lang="ja" aria-hidden="true">ミュージックビデオ ワークステーション</span>
         </div>
 
         {!isPublicDemo && <ProjectSelector />}
