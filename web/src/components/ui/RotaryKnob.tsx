@@ -17,7 +17,7 @@ interface RotaryKnobProps {
   exactMax?: number;
   valueText?: string;
   testId?: string;
-  onConfirm?: () => void;
+  onConfirm?: (source: 'pointer' | 'keyboard') => void;
   onCancel?: () => void;
   onChange: (value: number) => void;
 }
@@ -63,7 +63,7 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
             }
           }}
           onPointerUp={() => {
-            if (drag.current && !drag.current.moved) onConfirm?.();
+            if (drag.current && !drag.current.moved) onConfirm?.('pointer');
           }}
           onLostPointerCapture={() => { drag.current = null; }}
           onWheel={event => {
@@ -75,7 +75,7 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
           onKeyDown={event => {
             if ((event.key === 'Enter' || event.key === ' ') && onConfirm) {
               event.preventDefault();
-              onConfirm();
+              onConfirm('keyboard');
               return;
             }
             if (event.key === 'Escape' && onCancel) {

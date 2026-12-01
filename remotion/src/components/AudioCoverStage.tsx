@@ -16,6 +16,7 @@ interface AudioCoverStageProps {
   animateBeat?: boolean;
   float3d?: boolean;
   showParticles?: boolean;
+  backdropOverlay?: React.ReactNode;
   children?: React.ReactNode;
 }
 
@@ -53,6 +54,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   animateBeat = false,
   float3d = false,
   showParticles = true,
+  backdropOverlay,
   bassEnergy,
   midEnergy,
   highEnergy,
@@ -138,6 +140,8 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
         }}
       />
 
+      {backdropOverlay}
+
       {/* Layer 2: Smoothly Drifting Bokeh & Dust Particles */}
       {showParticles ? (
         <AbsoluteFill style={{ pointerEvents: 'none' }}>
@@ -196,6 +200,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
       {/* Layer 4: Centered Album Cover Card (605x605) */}
       {coverUrl ? (
         <div
+          data-testid="audio-stage-cover"
           style={{
             position: 'absolute',
             left: '50%',

@@ -53,6 +53,7 @@ export function MonitorTrimView() {
   const [showEffect, setShowEffect] = useState(isPublicDemo);
   const [effectPlaying, setEffectPlaying] = useState(false);
   const [effectMix, setEffectMix] = useState<MixReading | null>(null);
+  const monitorStageRef = useRef<HTMLDivElement>(null);
   const effectPlayer = useRef<PlayerRef>(null);
   const fxInitialSecRef = useRef<number | undefined>(undefined);
   const pendingSourceSecRef = useRef<number | null>(null);
@@ -223,6 +224,7 @@ export function MonitorTrimView() {
     stagePreset.onDraftChange(draft);
     if (draft?.kind === 'visual' && !showEffect) openEffectPreview();
   };
+  const focusMonitor = () => monitorStageRef.current?.focus({ preventScroll: true });
 
   return (
     <div className="deck-body fill-mode">
@@ -268,13 +270,17 @@ export function MonitorTrimView() {
               size="xs"
               active={showEffect}
               aria-pressed={showEffect}
-              onClick={toggleEffectPreview}
+              onClick={event => {
+                toggleEffectPreview();
+                if (event.detail > 0) focusMonitor();
+              }}
             >
               FX
             </TactileButton>
           </div>
 
           <MonitorScreen
+            stageRef={monitorStageRef}
             currentTime={fmtSec(trimCurrentSec)}
             duration={trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}
             label={`${showEffect ? 'FX' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
@@ -330,7 +336,9 @@ export function MonitorTrimView() {
           <ColumnDivider side="editor" />
           {activeTab !== 'trim' ? (
             <div className="song-inspector">
-              {activeTab === 'source' ? <SourceMatrixView /> : <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} />}
+              {activeTab === 'source' ? <SourceMatrixView /> : (
+                <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} onPointerApply={focusMonitor} />
+              )}
             </div>
           ) : <>
           <LyricsPanel onPreviewSeek={showEffect ? seekEffect : undefined} />

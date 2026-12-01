@@ -51,6 +51,7 @@ export type VisualEffectMode =
   | 'flow_lyrics'
   | 'ken_burns'
   | 'cyber_hud'
+  | 'spectrum_terrain'
   | 'waveform_aura';
 
 export type VisualModifierId = 'beat_pulse' | 'float_3d' | 'glitch' | 'retro_crt';
@@ -218,6 +219,7 @@ export const VISUAL_EFFECT_OPTIONS: Array<{ value: VisualEffectMode; label: stri
   { value: 'flow_lyrics', label: '流光歌词 (静态封面/光斑)' },
   { value: 'ken_burns', label: '电影推拉 (Ken Burns)' },
   { value: 'cyber_hud', label: '赛博频谱 (Cyber HUD)' },
+  { value: 'spectrum_terrain', label: '频谱地形' },
   { value: 'waveform_aura', label: '声波光环 (Waveform Aura)' },
 ];
 

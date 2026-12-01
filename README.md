@@ -6,7 +6,7 @@ MRV-02 是一套在浏览器里制作音乐推荐视频的工作台。导入歌�
 
 **[打开 MRV-02 在线工作台](https://muuq7ing.github.io/mrv-02/)**
 
-在线版可以试用 Track Edit、Sequence Edit、剪辑、文案、特效和快捷键设置。示例用封面代替原曲音视频，编辑保存在当前浏览器。3D 工作台、素材下载、Remotion Studio 与 MP4 导出需要运行本地版。
+在线版可以试用 Track Edit、Sequence Edit、剪辑、文案、特效和快捷键设置。支持 WebGL 的桌面浏览器可以切换到 3D 工作台。示例用封面代替原曲音视频，编辑保存在当前浏览器。素材下载、Remotion Studio 与 MP4 导出需要运行本地版。
 
 ## 项目结构
 

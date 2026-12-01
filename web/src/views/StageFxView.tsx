@@ -18,9 +18,10 @@ import {
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
-export function StageFxView({ embedded = false, compact = false, children, draft, onDraftChange }: {
+export function StageFxView({ embedded = false, compact = false, children, draft, onDraftChange, onPointerApply }: {
   embedded?: boolean; compact?: boolean; children?: ReactNode;
   draft: StagePresetDraft | null; onDraftChange: (draft: StagePresetDraft | null) => void;
+  onPointerApply?: () => void;
 }) {
   const {
     activeSong,
@@ -95,9 +96,10 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                   preview={draft?.kind === 'transition' ? draft.value : undefined}
                   testId="fx-transition-select"
                   onBrowse={value => onDraftChange(value === transitionStyle ? null : { kind: 'transition', value })}
-                  onConfirm={value => {
+                  onConfirm={(value, source) => {
                     updateActiveSongField('transition_style', value);
                     onDraftChange(null);
+                    if (source === 'pointer') onPointerApply?.();
                   }}
                   onCancel={() => onDraftChange(null)}
                 />
@@ -110,9 +112,10 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                   preview={draft?.kind === 'visual' ? draft.value : undefined}
                   testId="fx-visual-select"
                   onBrowse={value => onDraftChange(value === effect ? null : { kind: 'visual', value })}
-                  onConfirm={value => {
+                  onConfirm={(value, source) => {
                     setClipVisualEffect(value);
                     onDraftChange(null);
+                    if (source === 'pointer') onPointerApply?.();
                   }}
                   onCancel={() => onDraftChange(null)}
                 />
@@ -136,7 +139,10 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                         title={`${on ? '关闭' : '开启'} ${mod.label} (${mod.code})`}
                         aria-pressed={on}
                         className={on ? 'mod-key on' : 'mod-key'}
-                        onClick={() => toggleVisualModifier(mod.id)}
+                        onClick={event => {
+                          toggleVisualModifier(mod.id);
+                          if (event.detail > 0) onPointerApply?.();
+                        }}
                       >
                         <span className="mod-key-lead">
                           <span className={on ? 'te-led accent' : 'te-led off'} aria-hidden="true" />

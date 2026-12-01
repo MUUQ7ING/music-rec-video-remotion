@@ -33,6 +33,7 @@ ALL_VISUAL_EFFECTS = (
     "vinyl_spin",
     "flow_lyrics",
     "cyber_hud",
+    "spectrum_terrain",
     "waveform_aura",
 )
 ALL_VISUAL_MODIFIERS = ("beat_pulse", "float_3d", "glitch", "retro_crt")
@@ -722,6 +723,48 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
     expect(page.get_by_test_id("transport-play")).to_have_accessible_name("Pause")
     page.keyboard.press("Space")
     expect(page.get_by_test_id("transport-play")).to_have_accessible_name("Play")
+    runtime.assert_clean()
+
+
+def test_track_transport_shortcuts_after_pointer_effect_edits(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    _seed_sync_lyrics_media(seeded_playlist)
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    stage = page.get_by_test_id("monitor-stage")
+    page.get_by_role("button", name="FX Preview", exact=True).click()
+    expect(stage).to_be_focused()
+    page.get_by_test_id("tab-stage").click()
+    _select_fx_preset(page, "fx-visual-select", "spectrum_terrain", confirm=False)
+    knob = page.get_by_test_id("fx-visual-select")
+    readout = page.get_by_test_id("fx-visual-select-readout")
+    knob.click()
+    expect(readout).to_have_attribute("data-pending", "false")
+    expect(stage).to_be_focused()
+    page.keyboard.press("Shift+ArrowLeft")
+    _expect_contains(page.locator(".monitor-playhead"), "0:01.0")
+    page.keyboard.press("ArrowRight")
+    _expect_contains(page.locator(".monitor-playhead"), "0:01.5")
+    play = page.get_by_test_id("transport-play")
+    page.keyboard.press("Space")
+    expect(play).to_have_accessible_name("Pause")
+    page.keyboard.press("Space")
+    expect(play).to_have_accessible_name("Play")
+
+    glitch = page.get_by_test_id("fx-mod-glitch")
+    glitch.click()
+    expect(stage).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(play).to_have_accessible_name("Pause")
+    expect(glitch).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Space")
+    expect(play).to_have_accessible_name("Play")
+    glitch.focus()
+    page.keyboard.press("Space")
+    expect(glitch).to_have_attribute("aria-pressed", "false")
+    expect(glitch).to_be_focused()
+    expect(play).to_have_accessible_name("Play")
     runtime.assert_clean()
 
 
@@ -1687,6 +1730,9 @@ def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist
 
 
 def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    _seed_sync_lyrics_media(seeded_playlist)
     page, url, runtime = browser_page
     _goto_studio(page, url)
     page.get_by_test_id("add-clip-btn").click()
@@ -1706,10 +1752,13 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     assert effect.get_attribute("data-pending") == "true"
     page.get_by_test_id("fx-visual-select").press("Escape")
     assert effect.get_attribute("data-value") == "inherit"
-    _select_fx_preset(page, "fx-visual-select", "cyber_hud", confirm=False)
+    _select_fx_preset(page, "fx-visual-select", "spectrum_terrain", confirm=False)
+    terrain = page.get_by_test_id("spectrum-terrain").first
+    terrain.wait_for(state="visible")
     page.get_by_test_id("fx-visual-select").click()
     assert effect.get_attribute("data-pending") == "false"
     expected = effect.get_attribute("data-value")
+    assert expected == "spectrum_terrain"
     modifier = page.get_by_test_id("fx-mod-beat_pulse")
     sample_key = page.get_by_test_id("batch-menu-btn")
     background = "element => getComputedStyle(element).backgroundColor"
@@ -1724,25 +1773,164 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     assert modifier.evaluate("element => getComputedStyle(element).boxShadow") != sample_key.evaluate(
         "element => getComputedStyle(element).boxShadow"
     )
+    page.get_by_test_id("fx-mod-float_3d").click()
+    cover = page.get_by_test_id("audio-stage-cover").first
+    assert cover.evaluate("""element => {
+        const terrain = element.parentElement.querySelector('[data-testid="spectrum-terrain"]');
+        return Boolean(terrain?.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }""")
+    expect(cover).to_have_attribute("style", re.compile(r"perspective\(1200px\).*scale\(1\.0(?!000\))"))
     page.get_by_test_id("clip-pill-0").click()
     assert start.input_value() == "0:01.0"
-    assert end.input_value() == "0:05.0"
+    assert end.input_value() == "0:04.5"
     assert effect.get_attribute("data-value") == "inherit"
+    terrain.wait_for(state="detached")
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "false"
     page.get_by_test_id("clip-pill-1").click()
     assert start.input_value() == "0:02.2"
     assert end.input_value() == "0:03.3"
     assert effect.get_attribute("data-value") == expected
+    terrain.wait_for(state="visible")
+    crest = terrain.locator("path").last
+    page.wait_for_function(
+        """() => {
+            const path = document.querySelector('[data-testid="spectrum-terrain"] path:last-child');
+            const heights = path?.getAttribute('d').split(/[ML]/).slice(1).map(point => point.split(',')[1]);
+            return new Set(heights).size > 1;
+        }""",
+        timeout=5000,
+    )
+    page.get_by_test_id("monitor-stage").focus()
+    page.keyboard.press("Shift+ArrowLeft")
+    _expect_contains(page.locator(".monitor-playhead"), "0:02.2")
+    initial_crest = crest.get_attribute("d")
+    page.keyboard.press("ArrowRight")
+    _expect_contains(page.locator(".monitor-playhead"), "0:02.7")
+    expect(crest).not_to_have_attribute("d", initial_crest)
+    page.keyboard.press("ArrowLeft")
+    expect(crest).to_have_attribute("d", initial_crest)
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "true"
     page.get_by_test_id("meta-save-btn").click()
     _expect_contains(page.get_by_test_id("save-chip"), "SAVED")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     first, second = saved["songs"][0]["clips"]
-    assert (first["start"], first["end"]) == ("0:01.0", "0:05.0")
+    assert (first["start"], first["end"]) == ("0:01.0", "0:04.5")
     assert (second["start"], second["end"]) == ("0:02.2", "0:03.3")
     assert not first.get("visual_effect")
     assert second["visual_effect"] == expected
-    assert second["visual_modifiers"] == ["beat_pulse"]
+    assert second["visual_modifiers"] == ["beat_pulse", "float_3d"]
+    runtime.assert_clean()
+
+
+def test_fx_preview_aura_has_visible_amplitude(browser_page, seeded_playlist):
+    _seed_sync_lyrics_media(seeded_playlist)
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-stage").click()
+    _select_fx_preset(page, "fx-visual-select", "waveform_aura", confirm=False)
+    page.wait_for_function(
+        """() => document.querySelector('[data-testid="aura-waveform"] path:last-child')?.getBBox().height > 45""",
+        timeout=5000,
+    )
+    runtime.assert_clean()
+
+
+def test_fx_preview_cyber_spectrum_responds_to_different_frequency_bands(browser_page, seeded_playlist):
+    import math
+    import struct
+    import wave
+
+    from playwright.sync_api import expect
+
+    sample_rate = 16000
+    samples = bytearray()
+    for index in range(sample_rate * 3):
+        time_sec = index / sample_rate
+        frequency = 110 if time_sec < 1.25 else 1800
+        sample = round(12000 * math.sin(math.tau * frequency * time_sec))
+        samples.extend(struct.pack("<h", sample))
+    with wave.open(str(seeded_playlist / "audio" / "bands.wav"), "wb") as audio:
+        audio.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+        audio.writeframes(samples)
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["songs"][0].update(
+        file_path="", normalized_path="", audio_path="audio/bands.wav", media_source="local", end="0:02.8"
+    )
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-stage").click()
+    _select_fx_preset(page, "fx-visual-select", "cyber_hud", confirm=False)
+    cover = page.get_by_test_id("hud-cover")
+    expect(cover).to_have_css("width", "408px")
+    expect(cover).to_have_css("height", "408px")
+    page.get_by_test_id("monitor-stage").focus()
+    page.keyboard.press("Shift+ArrowLeft")
+    _expect_contains(page.locator(".monitor-playhead"), "0:01.0")
+    peak_in_band = """high => {
+        const path = document.querySelector('[data-testid="hud-spectrum"] path:nth-last-child(2)');
+        const tips = Array.from((path?.getAttribute('d') ?? '').matchAll(/V([0-9.]+)/g), match => Number(match[1]));
+        const peak = Math.min(...tips);
+        return peak < 64 && Math.max(...tips) - peak > 40 && (tips.indexOf(peak) >= 23) === high;
+    }"""
+    page.wait_for_function(peak_in_band, arg=False, timeout=5000)
+    page.keyboard.press("ArrowRight")
+    _expect_contains(page.locator(".monitor-playhead"), "0:01.5")
+    page.wait_for_function(peak_in_band, arg=True, timeout=5000)
+    runtime.assert_clean()
+
+
+def test_fx_preview_glitch_triggers_without_scaling(browser_page, seeded_playlist):
+    import math
+    import struct
+    import wave
+
+    from playwright.sync_api import expect
+
+    sample_rate = 16000
+    samples = bytearray()
+    for index in range(sample_rate * 3):
+        time_sec = index / sample_rate
+        level = 0.85 if 1.493 <= time_sec < 1.55 else float(2.45 <= time_sec < 2.55)
+        sample = round(30000 * level * math.sin(math.tau * 95 * (time_sec - 1.493)))
+        samples.extend(struct.pack("<h", sample))
+    with wave.open(str(seeded_playlist / "audio" / "glitch.wav"), "wb") as audio:
+        audio.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+        audio.writeframes(samples)
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["songs"][0].update(
+        file_path="", normalized_path="", audio_path="audio/glitch.wav", media_source="local",
+        end="0:02.8", visual_effect="none", visual_modifiers=["glitch"],
+    )
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_role("button", name="FX Preview", exact=True).click()
+    glitch = page.get_by_test_id("glitch-content")
+    expect(glitch).to_have_css("transform", "none")
+    page.get_by_test_id("monitor-stage").focus()
+    page.keyboard.press("ArrowRight")
+    _expect_contains(page.locator(".monitor-playhead"), "0:01.5")
+    expect(glitch).to_have_attribute("style", re.compile(r"transform: translate.*skewX"))
+    assert "scale(" not in glitch.get_attribute("style")
+    page.keyboard.press("ArrowRight")
+    _expect_contains(page.locator(".monitor-playhead"), "0:02.0")
+    expect(glitch).to_have_css("transform", "none")
+
+    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("fx-mod-beat_pulse").click()
+    expect(glitch).to_have_css("transform", "none")
+    page.get_by_test_id("monitor-stage").focus()
+    page.keyboard.press("ArrowLeft")
+    expect(glitch).to_have_attribute("style", re.compile(r"transform: translate.*skewX"))
+    assert "scale(" not in glitch.get_attribute("style")
+    expect(page.get_by_test_id("audio-stage-cover")).to_have_attribute("style", re.compile(r"scale\(1\.0(?!000\))"))
     runtime.assert_clean()
 
 

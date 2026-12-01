@@ -9,13 +9,13 @@ import {
   useVideoConfig,
 } from 'remotion';
 import {
-  createSmoothSvgPath,
   useWindowedAudioData,
   visualizeAudio,
-  visualizeAudioWaveform,
 } from '@remotion/media-utils';
 import type { LyricsFile } from '../types';
 import { AudioCoverStage, canDecodeAudioUrl } from './AudioCoverStage';
+import { SpectrumTerrain } from './SpectrumTerrain';
+import { AuraWaveform, HudSpectrum } from './StageWaveforms';
 import {
   FlowLyricsStage,
   buildWordsFromLine,
@@ -31,6 +31,7 @@ export type VisualEffectType =
   | 'glitch'
   | 'vinyl_spin'
   | 'cyber_hud'
+  | 'spectrum_terrain'
   | 'waveform_aura'
   | 'float_3d'
   | 'retro_crt'
@@ -106,9 +107,8 @@ const AudioDrivenEffectInner: React.FC<{
   let bassEnergy = 0;
   let midEnergy = 0;
   let frequencies: number[] = [];
-  let waveformPath = '';
 
-  if (audioData) {
+  if (audioData && mode !== 'glitch') {
     frequencies = visualizeAudio({
       fps,
       frame: audioFrame,
@@ -126,26 +126,14 @@ const AudioDrivenEffectInner: React.FC<{
       midSlice.reduce((sum, v) => sum + v, 0) / Math.max(1, midSlice.length);
     bassEnergy = Math.min(1, Math.pow(bassAvg * 1.8, 0.75));
     midEnergy = Math.min(1, Math.pow(midAvg * 2.4, 0.75));
-
-    if (mode === 'cyber_hud' || mode === 'waveform_aura') {
-      const wave = visualizeAudioWaveform({
-        fps,
-        frame: audioFrame,
-        audioData,
-        numberOfSamples: 128,
-        windowInSeconds: 0.08,
-        dataOffsetInSeconds,
-      });
-      const waveW = mode === 'cyber_hud' ? 1200 : width;
-      const waveH = mode === 'cyber_hud' ? 170 : 180;
-      const amp = mode === 'cyber_hud' ? 0.47 : 0.42;
-      const points = wave.map((y, i) => ({
-        x: (i / Math.max(1, wave.length - 1)) * waveW,
-        y: waveH / 2 + Math.max(-1, Math.min(1, y * 1.55)) * (waveH * amp),
-      }));
-      waveformPath = createSmoothSvgPath({ points });
-    }
   }
+
+  const waveform = audioData?.channelWaveforms[0];
+  const waveformInput = mode === 'waveform_aura' && waveform && audioData ? {
+    samples: waveform,
+    sampleRate: audioData.sampleRate,
+    time: audioFrame / fps - dataOffsetInSeconds,
+  } : null;
 
   if (mode === 'beat_pulse') {
     const scale = 1.02 + bassEnergy * 0.065;
@@ -189,12 +177,12 @@ const AudioDrivenEffectInner: React.FC<{
 
     const isRawTransient = (f: number): boolean => {
       const curr = getBassAt(f);
-      if (curr < 0.66) return false;
+      if (curr < 0.58) return false;
       const prev = getBassAt(f - 1);
       if (curr < prev) return false;
       const baseline =
         (getBassAt(f - 3) + getBassAt(f - 4) + getBassAt(f - 5) + getBassAt(f - 6)) / 4;
-      return curr - baseline > 0.30;
+      return curr - baseline > 0.25;
     };
 
     // Enforce an 18-frame (~300ms) cooldown so only major kick/drop hits trigger
@@ -226,8 +214,11 @@ const AudioDrivenEffectInner: React.FC<{
     return (
       <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#000' }}>
         <AbsoluteFill
+          data-testid="glitch-content"
           style={{
-            transform: `scale(${(1.02 + bassEnergy * 0.03 + glitchIntensity * 0.02).toFixed(4)}) translate(${jitterX.toFixed(2)}px, ${jitterY.toFixed(2)}px) skewX(${skewX.toFixed(2)}deg)`,
+            transform: isGlitching
+              ? `translate(${jitterX.toFixed(2)}px, ${jitterY.toFixed(2)}px) skewX(${skewX.toFixed(2)}deg)`
+              : undefined,
             filter: isGlitching
               ? `contrast(${(1 + 0.22 * glitchIntensity).toFixed(2)}) saturate(${(1 + 0.5 * glitchIntensity).toFixed(2)}) drop-shadow(${(-5 * glitchIntensity).toFixed(1)}px 0 0 rgba(255,0,85,0.65)) drop-shadow(${(5 * glitchIntensity).toFixed(1)}px 0 0 rgba(0,240,255,0.65))`
               : undefined,
@@ -389,8 +380,7 @@ const AudioDrivenEffectInner: React.FC<{
           {children}
         </FullCoverBlurredBackdrop>
 
-        {/* Full-width glowing oscilloscope waveform behind cover */}
-        {waveformPath ? (
+        {waveformInput ? (
           <AbsoluteFill
             style={{
               justifyContent: 'center',
@@ -399,23 +389,7 @@ const AudioDrivenEffectInner: React.FC<{
               pointerEvents: 'none',
             }}
           >
-            <svg width={width} height={180} viewBox={`0 0 ${width} 180`}>
-              <path
-                d={waveformPath}
-                fill="none"
-                stroke="rgba(255, 255, 255, 0.32)"
-                strokeWidth={8}
-                strokeLinecap="round"
-                style={{ filter: 'blur(6px)' }}
-              />
-              <path
-                d={waveformPath}
-                fill="none"
-                stroke="rgba(255, 255, 255, 0.9)"
-                strokeWidth={3}
-                strokeLinecap="round"
-              />
-            </svg>
+            <AuraWaveform source={waveformInput} width={width} />
           </AbsoluteFill>
         ) : null}
 
@@ -451,6 +425,18 @@ const AudioDrivenEffectInner: React.FC<{
   const diamondScale = 1 + bassEnergy * 0.05;
   const particleCount = 68;
   const timeSec = frame / fps;
+  const spectrumSize = 2048;
+  const hudSpectrum = audioData && waveform && waveform.length >= spectrumSize * 2
+    ? visualizeAudio({
+        fps,
+        frame: audioFrame,
+        audioData,
+        numberOfSamples: spectrumSize,
+        optimizeFor: 'speed',
+        smoothing: false,
+        dataOffsetInSeconds,
+      })
+    : [];
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#05080f', overflow: 'hidden' }}>
@@ -514,18 +500,21 @@ const AudioDrivenEffectInner: React.FC<{
         </svg>
       </AbsoluteFill>
 
+      {audioData ? <HudSpectrum spectrum={hudSpectrum} sampleRate={audioData.sampleRate} /> : null}
+
       {/* Center 45° Diamond Cover Frame */}
       <AbsoluteFill
         style={{
           justifyContent: 'center',
           alignItems: 'center',
-          paddingBottom: 175,
+          paddingBottom: 215,
         }}
       >
         <div
+          data-testid="hud-cover"
           style={{
-            width: 340,
-            height: 340,
+            width: 408,
+            height: 408,
             transform: `rotate(45deg) scale(${diamondScale})`,
             borderRadius: 20,
             overflow: 'hidden',
@@ -546,40 +535,6 @@ const AudioDrivenEffectInner: React.FC<{
           ) : null}
         </div>
       </AbsoluteFill>
-
-      {/* High-Amplitude Dual-layer HUD Waveform */}
-      {waveformPath ? (
-        <div
-          style={{
-            position: 'absolute',
-            left: '50%',
-            bottom: 222,
-            transform: 'translateX(-50%)',
-            width: 1200,
-            height: 170,
-            pointerEvents: 'none',
-          }}
-        >
-          <svg width={1200} height={170} viewBox="0 0 1200 170">
-            <line x1={0} y1={85} x2={1200} y2={85} stroke="rgba(56, 189, 248, 0.22)" strokeWidth={1} strokeDasharray="6 6" />
-            <path
-              d={waveformPath}
-              fill="none"
-              stroke="rgba(56, 189, 248, 0.45)"
-              strokeWidth={8}
-              strokeLinecap="round"
-              style={{ filter: 'blur(6px)' }}
-            />
-            <path
-              d={waveformPath}
-              fill="none"
-              stroke="rgba(186, 230, 253, 0.96)"
-              strokeWidth={2.8}
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-      ) : null}
     </AbsoluteFill>
   );
 };
@@ -682,6 +637,33 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
     }
     return wrapped;
   };
+
+  if (resolvedEffect === 'spectrum_terrain') {
+    const terrain = canDecodeAudioUrl(audioSrc)
+      ? <SpectrumTerrain key={audioSrc} audioSrc={audioSrc} startSec={startSec} />
+      : null;
+    return wrapScreenModifiers(
+      coverUrl ? (
+        <AudioCoverStage
+          audioSrc={audioSrc}
+          startSec={startSec}
+          coverUrl={coverUrl}
+          coverBrightness={1}
+          animateBeat={hasBeatPulse}
+          float3d={hasFloat3d}
+          showParticles={false}
+          backdropOverlay={terrain}
+        >
+          {children}
+        </AudioCoverStage>
+      ) : (
+        <AbsoluteFill>
+          {children}
+          {terrain}
+        </AbsoluteFill>
+      ),
+    );
+  }
 
   if (
     (resolvedEffect === 'vinyl_spin' ||

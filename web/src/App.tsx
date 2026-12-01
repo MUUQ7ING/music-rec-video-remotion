@@ -1,5 +1,4 @@
 import { createPortal } from 'react-dom';
-import { isPublicDemo } from './api/publicDemo';
 import { ShortcutProvider, useShortcutActions } from './state/shortcuts';
 import { Segmented } from '@andeus/ui';
 import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
@@ -204,7 +203,7 @@ export function App() {
         <WorkbenchBackdrop shellRef={shellRef} />
         <StudioShell shellRef={shellRef} projected={view === 'projected'} />
         <ControlTooltip />
-        {!isPublicDemo && desktop && (
+        {desktop && (
           <button type="button" className="workstation-view-switch" data-testid="workstation-view-switch"
             aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'} aria-pressed={view === 'projected'}
             onClick={() => {

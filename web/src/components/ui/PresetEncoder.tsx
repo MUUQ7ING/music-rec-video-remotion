@@ -9,7 +9,7 @@ export function PresetEncoder({ label, tone, status, options, value, preview, te
   preview?: string;
   testId: string;
   onBrowse: (value: string) => void;
-  onConfirm: (value: string) => void;
+  onConfirm: (value: string, source: 'pointer' | 'keyboard') => void;
   onCancel: () => void;
 }) {
   const index = Math.max(0, options.findIndex(option => option.value === (preview ?? value)));
@@ -37,7 +37,7 @@ export function PresetEncoder({ label, tone, status, options, value, preview, te
           valueText={current.label}
           testId={testId}
           onChange={next => onBrowse(options[next].value)}
-          onConfirm={() => { if (pending) onConfirm(current.value); }}
+          onConfirm={source => { if (pending) onConfirm(current.value, source); }}
           onCancel={onCancel}
         />
         <div

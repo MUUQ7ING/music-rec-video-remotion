@@ -1,13 +1,14 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { IconKey } from './ui/IconKey';
 
-export function MonitorScreen({ currentTime, duration, label, meter, children, aspectRatio, onTogglePlayback }: {
+export function MonitorScreen({ currentTime, duration, label, meter, children, aspectRatio, stageRef, onTogglePlayback }: {
   currentTime: string;
   duration: string;
   label: string;
   meter: ReactNode;
   children: ReactNode;
   aspectRatio?: number;
+  stageRef?: Ref<HTMLDivElement>;
   onTogglePlayback: () => void;
 }) {
   return (
@@ -21,6 +22,7 @@ export function MonitorScreen({ currentTime, duration, label, meter, children, a
           <span>{label}</span>
         </div>
         <div
+          ref={stageRef}
           className="screen-stage"
           data-testid="monitor-stage"
           style={{ aspectRatio }}
