@@ -1,3 +1,4 @@
+import { ShortcutProvider, useShortcutActions } from './state/shortcuts';
 import { Segmented } from '@andeus/ui';
 import { WorkstationResize } from './components/WorkstationResize';
 import { lazy, Suspense, useState } from 'react';
@@ -31,15 +32,29 @@ function StudioShell() {
     toast,
     dismissToast,
     retrySave,
+    savePlaylist,
+    applyTrimAndSave,
+    stepTrack,
   } = useStudioStore();
-
-  if (!hydrated) {
-    return <div className="shell" />;
-  }
 
   const songs = playlist.songs || [];
   const sequenceEdit = fullEdit && songs.length > 0;
   const editingTrack = activeView === 'song' && activeSong;
+
+  useShortcutActions(!hydrated ? {} : {
+    save: () => {
+      if (editingTrack && activeTab === 'trim') void applyTrimAndSave();
+      else void savePlaylist({ silent: false });
+    },
+    mode: songs.length ? () => setFullEdit(next => !next) : undefined,
+    trackBack: () => stepTrack(-1),
+    trackNext: () => stepTrack(1),
+    lyricsTab: editingTrack && !sequenceEdit ? () => setActiveTab('trim') : undefined,
+    sourceTab: editingTrack && !sequenceEdit ? () => setActiveTab('source') : undefined,
+    fxTab: editingTrack && !sequenceEdit ? () => setActiveTab('stage') : undefined,
+  });
+
+  if (!hydrated) return <div className="shell" />;
 
   return (
     <div className="shell">
@@ -139,8 +154,10 @@ function StudioShell() {
 export function App() {
   return (
     <StudioProvider>
-      <StudioShell />
-      <ControlTooltip />
+      <ShortcutProvider>
+        <StudioShell />
+        <ControlTooltip />
+      </ShortcutProvider>
     </StudioProvider>
   );
 }

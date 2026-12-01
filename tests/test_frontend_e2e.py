@@ -639,6 +639,91 @@ def test_missing_filter_excludes_track_with_only_processed_video(browser_page, s
     runtime.assert_clean()
 
 
+def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _seed_sync_lyrics_media(seeded_playlist)
+    _goto_studio(page, url)
+    video = page.get_by_test_id("monitor-video")
+    page.wait_for_function("() => document.querySelector('[data-testid=monitor-video]')?.readyState >= 1")
+    video.evaluate("video => { video.currentTime = 1; }")
+
+    page.get_by_test_id("tab-stage").click()
+    page.keyboard.press("ArrowRight")
+    assert video.evaluate("video => video.currentTime") == pytest.approx(1.5, abs=0.05)
+    page.keyboard.press("Shift+ArrowRight")
+    assert video.evaluate("video => video.currentTime") == pytest.approx(3.5, abs=0.05)
+    page.get_by_test_id("meta-title-input").focus()
+    page.keyboard.press("ArrowLeft")
+    assert video.evaluate("video => video.currentTime") == pytest.approx(3.5, abs=0.05)
+    page.get_by_test_id("tab-trim").click()
+    page.keyboard.press("Equal")
+    _expect_contains(page.get_by_test_id("lyrics-offset-readout"), "+0.2")
+    page.get_by_test_id("monitor-stage").focus()
+    page.keyboard.press("X")
+    expect(page.get_by_role("button", name="Source Preview")).to_be_visible()
+    page.locator(".song-effect-preview video").first.wait_for()
+    page.keyboard.press("ArrowLeft")
+    _expect_contains(page.locator(".monitor-playhead"), "0:03.0")
+    page.keyboard.press("ArrowRight")
+    _expect_contains(page.locator(".monitor-playhead"), "0:03.5")
+    page.keyboard.press("X")
+    expect(page.get_by_role("button", name="FX Preview")).to_be_visible()
+
+
+    page.get_by_role("button", name="快捷键设置", exact=True).click()
+    settings = page.get_by_role("dialog", name="快捷键")
+    change = settings.get_by_role("button", name="修改快捷键：前进 0.5 秒", exact=True)
+    change.click()
+    page.keyboard.press("Space")
+    expect(settings.get_by_role("alert")).to_contain_text("播放 / 暂停")
+    page.keyboard.press("G")
+    expect(change).to_have_text("G")
+    change_save = settings.get_by_role("button", name="修改快捷键：保存", exact=True)
+    change_save.click()
+    page.keyboard.press("S")
+    expect(change_save).to_have_text("S")
+    settings.get_by_role("button", name="关闭快捷键设置").click()
+    expect(settings).to_be_hidden()
+    page.get_by_test_id("tab-trim").click()
+    page.keyboard.press("ArrowRight")
+    assert video.evaluate("video => video.currentTime") == pytest.approx(3.5, abs=0.05)
+    page.keyboard.press("G")
+    assert video.evaluate("video => video.currentTime") == pytest.approx(4.0, abs=0.05)
+
+    editor = page.get_by_test_id("reason-textarea")
+    editor.fill("copy")
+    editor.press("End")
+    page.keyboard.press("s")
+    expect(editor).to_have_value("copys")
+    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "dirty")
+
+    _reload_and_hydrate(page)
+    page.get_by_role("button", name="快捷键设置", exact=True).click()
+    expect(change).to_have_text("G")
+    settings.get_by_role("button", name="恢复默认").click()
+    expect(change).to_have_text("→")
+    settings.get_by_role("button", name="关闭快捷键设置").click()
+
+    page.get_by_role("tab", name="Sequence Edit").click()
+    stage = page.get_by_test_id("monitor-stage")
+    stage.focus()
+    playhead = page.get_by_role("slider", name="Sequence playhead")
+    before = int(playhead.input_value())
+    page.keyboard.press("ArrowRight")
+    assert int(playhead.input_value()) == before + 30
+    page.keyboard.press("Period")
+    assert int(playhead.input_value()) == before + 31
+    page.keyboard.press("Z")
+    expect(page.get_by_role("button", name="Clip Zoom")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Space")
+    expect(page.get_by_test_id("transport-play")).to_have_accessible_name("Pause")
+    page.keyboard.press("Space")
+    expect(page.get_by_test_id("transport-play")).to_have_accessible_name("Play")
+    runtime.assert_clean()
+
+
 def test_monitor_fullscreen_toggle_matches_transport_key_size(browser_page):
     from playwright.sync_api import expect
 
@@ -652,10 +737,12 @@ def test_monitor_fullscreen_toggle_matches_transport_key_size(browser_page):
     assert button_box["width"] == play_box["width"]
     assert button_box["height"] == play_box["height"]
 
-    button.click()
     stage = page.get_by_test_id("monitor-stage")
+    assert stage.evaluate("stage => getComputedStyle(stage).backgroundImage.startsWith('radial-gradient(')")
+    button.click()
     expect(stage).to_be_focused()
     assert stage.evaluate("""stage => document.fullscreenElement === stage &&
+        getComputedStyle(stage).backgroundImage === "none" &&
         stage.clientWidth === innerWidth && stage.clientHeight === innerHeight &&
         !stage.querySelector('.screen-bar, .meter-strip, .scrubber-box')""")
     video = stage.get_by_test_id("monitor-video")
@@ -684,10 +771,12 @@ def test_sequence_fullscreen_toggle_matches_transport_key_size(browser_page):
     assert button_box["width"] == play_box["width"]
     assert button_box["height"] == play_box["height"]
 
-    button.click()
     stage = page.get_by_test_id("monitor-stage")
+    assert stage.evaluate("stage => getComputedStyle(stage).backgroundImage.startsWith('radial-gradient(')")
+    button.click()
     expect(stage).to_be_focused()
     assert stage.evaluate("""stage => document.fullscreenElement === stage &&
+        getComputedStyle(stage).backgroundImage === "none" &&
         stage.clientWidth === innerWidth && stage.clientHeight === innerHeight &&
         !stage.querySelector('.screen-bar, .meter-strip, .scrubber-box')""")
     picture = stage.locator(":scope > div").first.bounding_box()
@@ -701,16 +790,49 @@ def test_sequence_fullscreen_toggle_matches_transport_key_size(browser_page):
     runtime.assert_clean()
 
 
-def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page):
+@pytest.mark.parametrize("play_key", ["Enter", "Space"])
+def test_track_play_shortcut_uses_new_song_after_rack_navigation(browser_page, seeded_playlist, play_key):
     from playwright.sync_api import expect
 
     page, url, runtime = browser_page
+    _seed_sync_lyrics_media(seeded_playlist)
+    shutil.copyfile(FIXTURE_MEDIA_DIR / "project-review.mp4", seeded_playlist / "raw" / "song_b.mp4")
+    pl_path = seeded_playlist / "playlist.json"
+    playlist = json.loads(pl_path.read_text(encoding="utf-8"))
+    playlist["songs"][1].update(start="0:01.5", end="0:04.5", file_path="raw/song_b.mp4")
+    save_playlist(playlist, pl_path)
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-0").click()
+    page.keyboard.press("ArrowDown")
+    expect(page.get_by_test_id("deck-title")).to_have_text("Song B")
+    expect(page.get_by_test_id("rack-song-1")).to_be_focused()
+    page.keyboard.press(play_key)
+    expect(page.get_by_test_id("deck-title")).to_have_text("Song B")
+    page.wait_for_function("""() => {
+      const video = document.querySelector('[data-testid=monitor-video]');
+      return video?.currentSrc.includes('/api/media/1?') && !video.paused && video.currentTime >= 1.5;
+    }""", timeout=5000)
+    page.keyboard.press(play_key)
+    assert page.get_by_test_id("monitor-video").evaluate("video => video.paused")
+
+    page.keyboard.press("M")
+    expect(page.get_by_role("tab", name="Sequence Edit")).to_have_attribute("aria-selected", "true")
+    page.keyboard.press("M")
+    expect(page.get_by_role("tab", name="Track Edit")).to_have_attribute("aria-selected", "true")
+    runtime.assert_clean()
+
+
+def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _seed_sync_lyrics_media(seeded_playlist)
     _goto_studio(page, url)
     tooltip = page.get_by_role("tooltip")
 
     track_tab = page.get_by_role("tab", name="Track Edit")
     track_tab.hover()
-    expect(tooltip).to_have_text("Track Edit")
+    expect(tooltip).to_have_text("Track Edit · M")
     expect(tooltip).to_be_visible()
     rail = track_tab.locator("..").bounding_box()
     assert tooltip.bounding_box()["y"] >= rail["y"] + rail["height"]
@@ -725,6 +847,23 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page):
     expect(tooltip).to_be_hidden()
 
     page.get_by_test_id("tab-trim").click()
+    first_align = page.get_by_test_id("lyric-row-0").get_by_role("button")
+    second_align = page.get_by_test_id("lyric-row-1").get_by_role("button")
+    first_align.focus()
+    page.keyboard.press("Tab")
+    expect(second_align).to_be_focused()
+    expect(tooltip).to_have_text("Align lyric to playhead")
+    assert second_align.evaluate("""button =>
+      button.matches(':focus-visible') &&
+      getComputedStyle(button, '::after').content === 'none'
+    """)
+    add_clip = page.get_by_test_id("add-clip-btn")
+    add_clip.hover()
+    expect(tooltip).to_have_text("Add clip")
+    expect(tooltip).to_have_attribute("data-side", "above")
+    bubble = tooltip.bounding_box()
+    assert bubble["y"] + bubble["height"] < add_clip.bounding_box()["y"]
+    assert tooltip.evaluate("element => element.matches(':popover-open') && getComputedStyle(element, '::after').width === '10px'")
     fullscreen = page.get_by_test_id("fullscreen-btn")
     fullscreen.click()
     page.wait_for_function("() => document.fullscreenElement")
@@ -1282,9 +1421,10 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     assert abs(ly_reset["height"] - rs_reset["height"]) <= 8
 
     del_btn = page.get_by_test_id("del-clip-btn")
-    if del_btn.is_enabled():
+    if del_btn.count():
         del_btn.click()
         assert page.get_by_test_id("clip-pill-0").is_visible()
+    assert del_btn.count() == 0
 
     page.get_by_test_id("add-clip-btn").click()
     page.get_by_test_id("clip-pill-1").wait_for(state="visible", timeout=3000)
@@ -1473,6 +1613,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
 
     page.get_by_test_id("del-clip-btn").click()
     assert page.get_by_test_id("clip-pill-1").count() == 0
+    assert del_btn.count() == 0
     page.get_by_test_id("apply-trim-save-btn").click()
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
@@ -3313,6 +3454,18 @@ def test_monitor_headers_align_with_inspector_in_both_edit_modes(browser_page):
     monitor = page.locator(".monitor-module-header")
     track_screen = page.locator(".monitor-col .screen-stage")
     track_screen.wait_for()
+    assert page.get_by_test_id("lyrics-offset-readout").evaluate("""readout => {
+      const original = readout.textContent;
+      readout.textContent = '+92.1s';
+      const header = readout.closest('.lyrics-head');
+      const title = header.querySelector('.panel-legend').getBoundingClientRect();
+      const toolbar = header.querySelector('.lyrics-toolbar').getBoundingClientRect();
+      const sameRow = Math.abs((title.top + title.bottom) - (toolbar.top + toolbar.bottom)) <= 2;
+      const noOverlap = title.right <= toolbar.left && toolbar.right <= header.getBoundingClientRect().right;
+      readout.textContent = original;
+      return sameRow && noOverlap;
+    }""")
+
     for tab in ("trim", "source", "stage"):
         page.get_by_test_id(f"tab-{tab}").click()
         right = page.locator(".side-stack .panel-head").first

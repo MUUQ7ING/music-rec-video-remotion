@@ -1,3 +1,4 @@
+import { useShortcutActions } from '../state/shortcuts';
 import { applyStagePreset, useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
 import { isPublicDemo } from '../api/publicDemo';
 import { ReasonPanel } from './ReasonPanel';
@@ -118,6 +119,29 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     player.current?.seekTo(frame);
     followFrame(frame);
   };
+
+  const seekRelative = (delta: number) => {
+    const instance = player.current;
+    if (instance) seekSequence(Math.max(0, Math.min(frames - 1, instance.getCurrentFrame() + delta)));
+  };
+  const seekPrevious = () => { if (previousSegment) seekSequence(previousSegment.start); };
+  const seekNext = () => { if (nextSegment) seekSequence(onIntro ? introFrames : nextSegment.start); };
+
+  useShortcutActions(!full || !frames ? {} : {
+    play: () => player.current?.toggle(),
+    back: () => seekRelative(-Math.round(fps / 2)),
+    forward: () => seekRelative(Math.round(fps / 2)),
+    backFast: () => seekRelative(-2 * fps),
+    forwardFast: () => seekRelative(2 * fps),
+    frameBack: () => seekRelative(-1),
+    frameNext: () => seekRelative(1),
+    clipBack: previousSegment ? seekPrevious : undefined,
+    clipNext: nextSegment ? seekNext : undefined,
+    jumpIn: chosen ? () => seekSequence(chosen.start) : undefined,
+    jumpOut: chosen ? () => seekSequence(chosen.next - 1) : undefined,
+    loop: () => setSequenceLoop(value => !value),
+    zoom: activeView === 'song' && chosen ? () => setClipZoom(value => !value) : undefined,
+  });
 
   useLayoutEffect(() => {
     if (!full) return;
@@ -256,13 +280,13 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                 icon="jump-in"
                 label="Previous clip"
                 disabled={!previousSegment}
-                onClick={() => previousSegment && seekSequence(previousSegment.start)}
+                onClick={seekPrevious}
               />
               <IconKey
                 icon="jump-out"
                 label="Next clip"
                 disabled={!nextSegment}
-                onClick={() => nextSegment && seekSequence(onIntro ? introFrames : nextSegment.start)}
+                onClick={seekNext}
               />
               <MonitorFullscreenKey target=".sequence-monitor" />
               {activeView === 'song' && chosen && (
@@ -279,6 +303,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
         {activeView === 'song' && chosen && (
           <ReasonPanel
             bilingual={false}
+            clipTime={Math.max(0, (position - chosen.start) / fps)}
             onStamp={index => {
               const current = player.current?.getCurrentFrame() ?? chosen.start;
               const clipFrame = Math.max(0, Math.min(chosen.durationFrames - 1, current - chosen.start));

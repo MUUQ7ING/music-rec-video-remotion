@@ -30,18 +30,22 @@ export function ControlTooltip() {
       tooltip.showPopover();
       const rect = control.getBoundingClientRect();
       const { offsetWidth: width, offsetHeight: height } = tooltip;
-      const gap = 6;
+      const gap = 8;
       const edge = 8;
+      const above = rect.top - height - gap;
       const below = rect.bottom + gap;
-      const top = below + height <= window.innerHeight - edge
-        ? below
-        : Math.max(edge, rect.top - height - gap);
+      const placeAbove = above >= edge && (
+        Boolean(control.closest('.monitor-module-header')) || below + height > window.innerHeight - edge
+      );
+      const center = rect.left + rect.width / 2;
       const left = Math.min(
-        Math.max(edge, rect.left + (rect.width - width) / 2),
+        Math.max(edge, center - width / 2),
         Math.max(edge, window.innerWidth - width - edge),
       );
-      tooltip.style.top = `${top}px`;
+      tooltip.dataset.side = placeAbove ? 'above' : 'below';
+      tooltip.style.top = `${placeAbove ? above : below}px`;
       tooltip.style.left = `${left}px`;
+      tooltip.style.setProperty('--tooltip-arrow-x', `${center - left}px`);
     };
 
     const leave = (event: PointerEvent | FocusEvent) => {

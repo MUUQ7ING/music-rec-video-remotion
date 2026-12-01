@@ -1,3 +1,4 @@
+import { useShortcutActions } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
 import { useEffect, useRef } from 'react';
@@ -28,6 +29,13 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
     return trimCurrentSec >= start && trimCurrentSec < end;
   });
   const offsetStr = `${offset >= 0 ? '+' : ''}${offset.toFixed(1)}s`;
+
+  useShortcutActions({
+    lyricEarlier: () => nudgeLyricsOffset(-0.2),
+    lyricLater: () => nudgeLyricsOffset(0.2),
+    lyricReset: resetLyricsOffset,
+    lyricAlign: activeLyricIdx >= 0 ? () => alignLyricToCurrent(lyricsLines[activeLyricIdx]) : undefined,
+  });
 
   const follow = isPlaying || onPreviewSeek !== undefined;
 

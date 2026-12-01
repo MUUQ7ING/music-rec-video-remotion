@@ -1,11 +1,13 @@
+import { shortcutLabel, useShortcutActions, useShortcuts } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
 import { useStudioStore } from '../state/useStudioStore';
-import { splitReasonParagraphs } from '../utils/time';
+import { parseSec, splitReasonParagraphs, syncTimingsArray } from '../utils/time';
 import { Segmented } from './ui/Segmented';
 
-export function ReasonPanel({ onStamp, bilingual = true }: { onStamp?: (index: number) => void; bilingual?: boolean } = {}) {
+export function ReasonPanel({ onStamp, bilingual = true, clipTime }: { onStamp?: (index: number) => void; bilingual?: boolean; clipTime?: number } = {}) {
   const {
+    playback,
     activeClipIdx,
     activeClip,
     isSaving,
@@ -20,6 +22,20 @@ export function ReasonPanel({ onStamp, bilingual = true }: { onStamp?: (index: n
   const reasonMode = activeClip?.reason_mode === 'manual' ? 'manual' : 'auto';
   const timings = Array.isArray(activeClip?.reason_timings) ? activeClip.reason_timings : [];
   const paragraphs = splitReasonParagraphs(reason);
+
+  const { binding } = useShortcuts();
+  const stamp = onStamp ?? stampClipReasonTiming;
+  useShortcutActions(activeClip ? {
+    timingMode: () => setClipReasonMode(reasonMode === 'manual' ? 'auto' : 'manual'),
+    stamp: reasonMode === 'manual' && paragraphs.length > 1 ? () => {
+      const focused = document.activeElement?.closest<HTMLElement>('[data-paragraph-index]');
+      const elapsed = clipTime ?? Math.max(0, playback.getSnapshot() - parseSec(activeClip.start));
+      const effectiveTimings = syncTimingsArray(timings, paragraphs.length, Math.max(4, parseSec(activeClip.end) - parseSec(activeClip.start)));
+      const current = effectiveTimings.reduce((best, time, index) =>
+        time <= elapsed && (effectiveTimings[best] === undefined || effectiveTimings[best] <= time) ? index : best, -1);
+      stamp(focused ? Number(focused.dataset.paragraphIndex) : Math.max(0, current));
+    } : undefined,
+  } : {});
 
   return (
     <section className="panel-box reason-col" data-testid="reason-panel">
@@ -52,6 +68,7 @@ export function ReasonPanel({ onStamp, bilingual = true }: { onStamp?: (index: n
                 key={pIdx}
                 className="timing-row"
                 data-testid={`timing-row-${pIdx}`}
+                data-paragraph-index={pIdx}
               >
                 <span className="mono">P{pIdx + 1}</span>
                 <span className="timing-snippet">{p}</span>
@@ -69,7 +86,7 @@ export function ReasonPanel({ onStamp, bilingual = true }: { onStamp?: (index: n
                   icon="stamp"
                   label="Stamp at playhead"
                   size="xs"
-                  onClick={() => (onStamp ?? stampClipReasonTiming)(pIdx)}
+                  onClick={() => stamp(pIdx)}
                 />
               </div>
             ))}
@@ -77,7 +94,7 @@ export function ReasonPanel({ onStamp, bilingual = true }: { onStamp?: (index: n
         ) : null}
 
         <div className="reason-footer">
-          <kbd className="transport-hint">⌘ / Ctrl + S</kbd>
+          <kbd className="transport-hint">{shortcutLabel(binding('save'))}</kbd>
           <IconKey
             icon="save"
             label="Save trim and copy"

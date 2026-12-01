@@ -407,7 +407,7 @@ export interface StudioStoreContextValue {
   switchTrimClip: (cIdx: number) => void;
   addTrimClip: () => void;
   removeTrimClip: (cIdx: number) => void;
-  setTrimPoint: (which: 'in' | 'out') => void;
+  setTrimPoint: (which: 'in' | 'out', seconds?: number) => void;
   nudgeTrim: (which: 'in' | 'out', delta: number) => void;
   setScrubPoint: (which: 'in' | 'out', sec: number) => void;
   setClipReason: (text: string) => void;
@@ -1077,14 +1077,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   );
 
   const setTrimPoint = useCallback(
-    (which: 'in' | 'out') => {
+    (which: 'in' | 'out', seconds?: number) => {
       const durRaw =
         videoRef.current && Number.isFinite(videoRef.current.duration)
           ? videoRef.current.duration
           : trimTotalSec;
       const hasDur = Number.isFinite(durRaw) && durRaw > 0;
       const maxDur = hasDur ? Math.max(0.1, Math.round(durRaw * 10) / 10) : Infinity;
-      const cur = videoRef.current ? videoRef.current.currentTime : getPlaybackTime();
+      const cur = seconds ?? (videoRef.current ? videoRef.current.currentTime : getPlaybackTime());
       const rawRounded = Math.max(0, Math.round((Number.isFinite(cur) ? cur : 0) * 10) / 10);
       const rounded = hasDur ? Math.min(maxDur, rawRounded) : rawRounded;
       updateActiveClip((clip) => {
@@ -2177,94 +2177,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [applyStatus, clearToastTimer, fetchBiliStatus, fetchNeteaseAudioCfg, fetchPlaylist, stopBiliPoll]);
 
   useEffect(() => {
-    const showKeyPress = (id: string) => {
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const button = document.getElementById(id);
-      if (!button || button.getAnimations().length) return;
-      button.animate(
-        [{ transform: 'translateY(2px)' }, { transform: 'translateY(0)' }],
-        { duration: 120, easing: 'ease-out' },
-      );
-    };
-
     const onKeydown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return;
-      if (e.key === 'Escape') {
-        neteaseAudioEpochRef.current += 1;
-        if (showBiliModal) closeBiliModal();
-        setShowNeteaseModal(false);
-        setShowNeteaseAudioModal(false);
-        setShowTools(false);
-        setShowLogs(false);
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (activeViewRef.current === 'song' && activeTabRef.current === 'trim') {
-          applyTrimAndSave();
-        } else {
-          savePlaylist({ silent: false });
-        }
-        return;
-      }
-
-      if (showNeteaseModal || showBiliModal || showNeteaseAudioModal) return;
-
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName ? target.tagName.toLowerCase() : '';
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
-        return;
-      }
-
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        stepTrack(1);
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        stepTrack(-1);
-        return;
-      }
-      if (activeViewRef.current === 'song' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (e.key === '1') {
-          setActiveTab('trim');
-          return;
-        }
-        if (e.key === '2') {
-          setActiveTab('source');
-          return;
-        }
-        if (e.key === '3') {
-          setActiveTab('stage');
-          return;
-        }
-      }
-
-      if (activeViewRef.current !== 'song' || activeTabRef.current !== 'trim') return;
-      if (!videoRef.current) return;
-
-      if (e.code === 'Space') {
-        if (videoRef.current.closest('[hidden]')) return;
-        e.preventDefault();
-        togglePlay();
-        showKeyPress('transport-play-key');
-      } else if (e.key === 'i' || e.key === 'I') {
-        e.preventDefault();
-        setTrimPoint('in');
-        showKeyPress('trim-set-in-key');
-      } else if (e.key === 'o' || e.key === 'O') {
-        e.preventDefault();
-        setTrimPoint('out');
-        showKeyPress('trim-set-out-key');
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        seekBy(-(e.shiftKey ? 2 : 0.5));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        seekBy(e.shiftKey ? 2 : 0.5);
-      }
+      if (e.isComposing || e.defaultPrevented || e.key !== 'Escape') return;
+      neteaseAudioEpochRef.current += 1;
+      if (showBiliModal) closeBiliModal();
+      setShowNeteaseModal(false);
+      setShowNeteaseAudioModal(false);
+      setShowTools(false);
+      setShowLogs(false);
     };
 
     const onDocClick = (e: MouseEvent) => {
@@ -2280,19 +2200,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('keydown', onKeydown);
       window.removeEventListener('click', onDocClick);
     };
-  }, [
-    applyTrimAndSave,
-    closeBiliModal,
-    savePlaylist,
-    seekBy,
-    setTrimPoint,
-    showBiliModal,
-    showNeteaseAudioModal,
-    showNeteaseModal,
-    showTools,
-    stepTrack,
-    togglePlay,
-  ]);
+  }, [closeBiliModal, showBiliModal, showTools]);
 
   const value: StudioStoreContextValue = {
     hydrated,

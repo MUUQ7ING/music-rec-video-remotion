@@ -1,3 +1,4 @@
+import { useShortcutActions } from '../state/shortcuts';
 import { useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
 import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
@@ -31,6 +32,9 @@ export function MonitorTrimView() {
     playlist,
     seekTo,
     togglePlay,
+    setTrimPoint,
+    trimLoopPlaying,
+    setTrimLoopPlaying,
     onFxTimeUpdate,
     activeMediaUrl,
     trimTotalSec,
@@ -74,19 +78,6 @@ export function MonitorTrimView() {
       seekTo(target);
     }
   }, [showEffect, seekTo]);
-
-  useEffect(() => {
-    if (!showEffect) return;
-    const onSpace = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat || !effectPlayer.current ||
-          (event.target instanceof Element && event.target.closest('input, textarea, select, button, [contenteditable], dialog'))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      effectPlayer.current.toggle();
-    };
-    window.addEventListener('keydown', onSpace, true);
-    return () => window.removeEventListener('keydown', onSpace, true);
-  }, [showEffect]);
 
   const seekEffect = (seconds: number) => {
     const player = effectPlayer.current;
@@ -168,6 +159,69 @@ export function MonitorTrimView() {
     setShowEffect(true);
   };
 
+  const sourcePosition = () => {
+    if (showEffect) {
+      const player = effectPlayer.current;
+      return player ? parseSec(activeClip?.start) + player.getCurrentFrame() / (playlist.fps || 60) : trimCurrentSec;
+    }
+    return videoRef.current?.currentTime ?? trimCurrentSec;
+  };
+
+  const toggleEffectPreview = () => {
+    if (!showEffect) {
+      openEffectPreview();
+      return;
+    }
+    const exactSec = sourcePosition();
+    effectPlayer.current?.pause();
+    pendingSourceSecRef.current = exactSec;
+    seekTo(exactSec);
+    setEffectPlaying(false);
+    setShowEffect(false);
+  };
+
+  const togglePlayback = () => {
+    if (showEffect) effectPlayer.current?.toggle();
+    else togglePlay();
+  };
+  const seek = showEffect ? seekEffect : seekTo;
+  const hasPlayback = showEffect || Boolean(activeMediaUrl);
+  const move = (delta: number) => seek(sourcePosition() + delta);
+  const frameSeconds = 1 / (playlist.fps || 60);
+  const pulse = (id: string) => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const button = document.getElementById(id);
+    if (!button || button.getAnimations().length) return;
+    button.animate([{ transform: 'translateY(2px)' }, { transform: 'translateY(0)' }], { duration: 120, easing: 'ease-out' });
+  };
+  const mark = (point: 'in' | 'out') => {
+    setTrimPoint(point, sourcePosition());
+    pulse(`trim-set-${point}-key`);
+  };
+  const playShortcut = hasPlayback ? () => {
+    togglePlayback();
+    pulse('transport-play-key');
+  } : undefined;
+  useShortcutActions({
+    play: playShortcut,
+    playTrack: playShortcut,
+    back: hasPlayback ? () => move(-0.5) : undefined,
+    forward: hasPlayback ? () => move(0.5) : undefined,
+    backFast: hasPlayback ? () => move(-2) : undefined,
+    forwardFast: hasPlayback ? () => move(2) : undefined,
+    frameBack: hasPlayback ? () => move(-frameSeconds) : undefined,
+    frameNext: hasPlayback ? () => move(frameSeconds) : undefined,
+    clipBack: activeClipIdx > 0 ? () => switchTrimClip(activeClipIdx - 1) : undefined,
+    clipNext: activeClipIdx + 1 < activeClips.length ? () => switchTrimClip(activeClipIdx + 1) : undefined,
+    markIn: hasPlayback ? () => mark('in') : undefined,
+    markOut: hasPlayback ? () => mark('out') : undefined,
+    jumpIn: hasPlayback ? () => seek(parseSec(activeClip?.start)) : undefined,
+    jumpOut: hasPlayback ? () => seek(parseSec(activeClip?.end)) : undefined,
+    loop: () => setTrimLoopPlaying(!trimLoopPlaying),
+    preview: toggleEffectPreview,
+    addClip: addTrimClip,
+  });
+
   const browseStagePreset = (draft: StagePresetDraft | null) => {
     stagePreset.onDraftChange(draft);
     if (draft?.kind === 'visual' && !showEffect) openEffectPreview();
@@ -200,15 +254,16 @@ export function MonitorTrimView() {
                 ))}
               </div>
               <IconKey icon="plus" label="Add clip" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
-              <IconKey
-                icon="trash"
-                label="Delete clip"
-                variant="danger"
-                size="xs"
-                disabled={activeClips.length <= 1}
-                data-testid="del-clip-btn"
-                onClick={() => removeTrimClip(activeClipIdx)}
-              />
+              {activeClips.length > 1 && (
+                <IconKey
+                  icon="trash"
+                  label="Delete clip"
+                  variant="danger"
+                  size="xs"
+                  data-testid="del-clip-btn"
+                  onClick={() => removeTrimClip(activeClipIdx)}
+                />
+              )}
             </div>
             <TactileButton
               className="icon-key"
@@ -216,22 +271,7 @@ export function MonitorTrimView() {
               size="xs"
               active={showEffect}
               aria-pressed={showEffect}
-              onClick={() => {
-                if (showEffect) {
-                  const player = effectPlayer.current;
-                  const fps = playlist.fps || 60;
-                  const exactSec = player
-                    ? parseSec(activeClip?.start) + player.getCurrentFrame() / fps
-                    : trimCurrentSec;
-                  player?.pause();
-                  pendingSourceSecRef.current = exactSec;
-                  seekTo(exactSec);
-                  setEffectPlaying(false);
-                  setShowEffect(false);
-                } else {
-                  openEffectPreview();
-                }
-              }}
+              onClick={toggleEffectPreview}
             >
               FX
             </TactileButton>
@@ -242,7 +282,7 @@ export function MonitorTrimView() {
             duration={trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}
             label={`${showEffect ? 'FX' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
             meter={showEffect ? <MixMeterStrip mix={effectMix} /> : <MeterStrip />}
-            onTogglePlayback={() => showEffect ? effectPlayer.current?.toggle() : togglePlay()}
+            onTogglePlayback={togglePlayback}
           >
             <div className="monitor-picture" hidden={showEffect}>
               {activeMediaUrl ? (
@@ -286,7 +326,7 @@ export function MonitorTrimView() {
               </div>
             )}
           </MonitorScreen>
-          <TapeScrubber previewTransport={showEffect ? { playing: effectPlaying, toggle: () => effectPlayer.current?.toggle(), seek: seekEffect } : undefined} />
+          <TapeScrubber previewTransport={showEffect ? { playing: effectPlaying, toggle: togglePlayback, seek: seekEffect, currentTime: sourcePosition } : undefined} />
         </section>
 
         <div ref={sideStackRef} className="side-stack" style={activeTab === 'trim' ? sideStackStyle : { gridTemplateRows: 'minmax(0, 1fr)' }}>

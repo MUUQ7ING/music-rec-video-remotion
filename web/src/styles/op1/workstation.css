@@ -760,10 +760,6 @@
 }
 
 .shell :is(.monitor-col, .sequence-monitor) .screen-stage {
-  background: #0f100f;
-}
-
-.shell :is(.monitor-col, .sequence-monitor) .screen-stage:has(.monitor-picture:not([hidden]) .screen-empty):not(:fullscreen) {
   background: radial-gradient(circle, #5b5c5533 .8px, transparent 1.2px) 0 0 / 5px 5px, #0f100f;
 }
 
@@ -1819,22 +1815,6 @@
   z-index: 2;
 }
 
-.shell .icon-key:focus-visible::after {
-  content: attr(title);
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-end: calc(100% + 4px);
-  padding: 3px 6px;
-  border-radius: var(--radius-panel);
-  background: var(--monitor-glass);
-  color: var(--monitor-glass-ink);
-  font-size: var(--type-legend);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.shell .transport-btns .icon-key:focus-visible::after { inset-inline: 0 auto; }
-
 .shell .topbar .te-btn.icon-key { padding-inline: 0; }
 
 .shell .topbar .icon-key:has(.icon-key-readout) {
@@ -1843,11 +1823,6 @@
 }
 
 .icon-key-readout { font-variant-numeric: tabular-nums; }
-
-.shell .topbar .icon-key:focus-visible::after {
-  inset-block: calc(100% + 4px) auto;
-  inset-inline: 0 auto;
-}
 
 .segment-icon { display: inline-flex; align-items: center; }
 .segment-icon-label {

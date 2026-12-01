@@ -1,3 +1,4 @@
+import { isPublicDemo } from '../api/publicDemo';
 import type { PlaylistConfig, SongClip, SongItem } from '../types/studio';
 
 export function parseSec(t: string | number | undefined): number {
@@ -139,6 +140,7 @@ export function computeTotalPlaylistDurationStr(playlist: PlaylistConfig): strin
 
 export function coverSrc(song: SongItem | null | undefined): string {
   if (!song) return '';
+  if (isPublicDemo) return song.cover_url?.replace(/^http:\/\//, 'https://') || '';
   if (song.cover_path && song.has_cover !== false) {
     const parts = song.cover_path.split('/');
     const last = parts[parts.length - 1] || '';

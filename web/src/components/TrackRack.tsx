@@ -57,6 +57,14 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
     if (item.bottom > viewport.bottom) list.scrollTop += item.bottom - viewport.bottom;
   }, [activeIdx, activeView, filteredSongs, followSelection]);
 
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    const rack = rackRef.current;
+    if (!focused?.matches('.rack-item') || !rack?.contains(focused)) return;
+    const selected = rack.querySelector<HTMLElement>('.rack-item.active');
+    if (selected !== focused) selected?.focus();
+  }, [activeIdx, activeView]);
+
   const totalCount = (playlist.songs || []).length;
   const introEnabled = Boolean(playlist.intro?.enabled);
   const introDur = Number(playlist.intro?.duration) || 8;
@@ -138,19 +146,6 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
               data-testid={`rack-song-${idx}`}
               className={itemClasses.join(' ')}
               onClick={() => selectSong(idx)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  selectSong(idx);
-                } else if (e.key === ' ') {
-                  if (isActive) {
-                    return;
-                  }
-                  e.preventDefault();
-                  e.stopPropagation();
-                  selectSong(idx);
-                }
-              }}
               onDragStart={() => setDragSrcIdx(idx)}
               onDragOver={(e) => {
                 e.preventDefault();

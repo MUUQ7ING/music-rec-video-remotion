@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { shortcutLabel, useShortcuts } from '../state/shortcuts';
 
 export function TransportKeycaps() {
+  const { binding } = useShortcuts();
   const [shiftHeld, setShiftHeld] = useState(false);
 
   useEffect(() => {
@@ -16,10 +18,13 @@ export function TransportKeycaps() {
     };
   }, []);
 
+  const regular = [binding('back'), binding('forward')].map(shortcutLabel).join(' / ');
+  const fast = [binding('backFast'), binding('forwardFast')].map(shortcutLabel).join(' / ');
+
   return (
     <div className="transport-keycaps" aria-label="剪辑快捷键">
-      <kbd data-testid="transport-seek-keycap" title="左右定位 0.5 秒，按住 Shift 定位 2 秒">
-        <span>← →</span><span>{shiftHeld ? '2 s' : '0.5 s'}</span>
+      <kbd data-testid="transport-seek-keycap" title={`${regular}：0.5 秒 · ${fast}：2 秒`}>
+        <span>{shiftHeld ? fast : regular}</span><span>{shiftHeld ? '2 s' : '0.5 s'}</span>
       </kbd>
     </div>
   );

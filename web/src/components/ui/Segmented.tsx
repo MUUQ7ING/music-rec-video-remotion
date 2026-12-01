@@ -6,6 +6,7 @@ export interface SegmentedOption<T extends string> {
   label: string;
   testId?: string;
   icon?: IconName;
+  tooltip?: string;
 }
 
 export interface SegmentedProps<T extends string> {
@@ -32,7 +33,7 @@ export function Segmented<T extends string>({
         options={options.map(option => ({
           value: option.value,
           label: option.icon ? (
-            <span className="segment-icon" data-testid={option.testId} data-control-tooltip={option.label}>
+            <span className="segment-icon" data-testid={option.testId} data-control-tooltip={option.tooltip ?? option.label}>
               <Icon name={option.icon} />
               <span className="segment-icon-label">{option.label}</span>
             </span>

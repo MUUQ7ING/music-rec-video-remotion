@@ -1,5 +1,5 @@
 import {
-  Clock, Download, ExternalLink, FolderOpen, Grid2X2, Link, Link2, List, ListVideo, Maximize, Minimize, MonitorPlay, Moon,
+  Clock, Download, ExternalLink, FolderOpen, Grid2X2, Keyboard, Link, Link2, List, ListVideo, Maximize, Minimize, MonitorPlay, Moon,
   PanelTop, Pause, Play, Plus, Repeat, RotateCw, Save, ScanLine, Search,
   SlidersHorizontal, Square, Stamp, StepBack, StepForward, Sun, Trash2, Upload, X,
   ZoomIn, ZoomOut,
@@ -18,6 +18,7 @@ const icons = {
   'jump-in': StepBack,
   'jump-out': StepForward,
   layout: PanelTop,
+  keyboard: Keyboard,
   link: Link,
   bind: Link2,
   list: List,

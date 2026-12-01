@@ -1,3 +1,5 @@
+import { shortcutLabel, useShortcuts } from '../state/shortcuts';
+import { ShortcutSettings } from './ShortcutSettings';
 import { ConsoleDrawer } from './ConsoleDrawer';
 import { isPublicDemo } from '../api/publicDemo';
 import { ProjectSelector } from './ProjectSelector';
@@ -11,6 +13,8 @@ import { TactileButton } from './ui/TactileButton';
 import { useWorkstationMove } from './useWorkstationMove';
 
 export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFullEditChange: (fullEdit: boolean) => void }) {
+  const modeShortcut = useShortcuts().binding('mode');
+  const modeHint = modeShortcut ? ` · ${shortcutLabel(modeShortcut)}` : '';
   const {
     theme,
     toggleTheme,
@@ -128,6 +132,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
         )}
 
         <ConsoleDrawer />
+        <ShortcutSettings />
         <span className="topbar-sep" />
         <Segmented
           className="edit-mode-keys"
@@ -135,8 +140,8 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
           value={fullEdit ? 'sequence' : 'track'}
           onChange={mode => onFullEditChange(mode === 'sequence')}
           options={[
-            { value: 'track', label: 'Track Edit', icon: 'sliders', testId: 'mode-track' },
-            { value: 'sequence', label: 'Sequence Edit', icon: 'layout', testId: 'mode-sequence' },
+            { value: 'track', label: 'Track Edit', tooltip: `Track Edit${modeHint}`, icon: 'sliders', testId: 'mode-track' },
+            { value: 'sequence', label: 'Sequence Edit', tooltip: `Sequence Edit${modeHint}`, icon: 'layout', testId: 'mode-sequence' },
           ]}
         />
 

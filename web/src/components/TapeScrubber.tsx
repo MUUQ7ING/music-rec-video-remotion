@@ -1,3 +1,4 @@
+import { shortcutAria, useShortcuts } from '../state/shortcuts';
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { fmtSec, parseSec } from '../utils/time';
@@ -7,7 +8,7 @@ import { IconKey } from './ui/IconKey';
 import { TapeWaveform } from './TapeWaveform';
 import { TactileButton } from './ui/TactileButton';
 
-export function TapeScrubber({ previewTransport }: { previewTransport?: { playing: boolean; toggle: () => void; seek: (seconds: number) => void } }) {
+export function TapeScrubber({ previewTransport }: { previewTransport?: { playing: boolean; toggle: () => void; seek: (seconds: number) => void; currentTime: () => number } }) {
   const {
     activeClip,
     activeIdx,
@@ -23,6 +24,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
     setScrubPoint,
   } = useStudioStore();
   const trimCurrentSec = usePlaybackTime();
+  const { binding } = useShortcuts();
 
   const seek = previewTransport?.seek ?? seekTo;
   const playing = previewTransport?.playing ?? isPlaying;
@@ -118,7 +120,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
             label={playing ? 'Pause' : 'Play'}
             id="transport-play-key"
             data-testid="transport-play"
-            aria-keyshortcuts="Space"
+            aria-keyshortcuts={shortcutAria(binding('play'))}
             onClick={previewTransport?.toggle ?? (() => togglePlay())}
           />
           <IconKey
@@ -179,8 +181,8 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
                   size="xs"
                   aria-label={isIn ? 'Set I' : 'Set O'}
                   title={isIn ? 'Set in point (I)' : 'Set out point (O)'}
-                  aria-keyshortcuts={isIn ? 'I' : 'O'}
-                  onClick={() => setTrimPoint(point)}
+                  aria-keyshortcuts={shortcutAria(binding(isIn ? 'markIn' : 'markOut'))}
+                  onClick={() => setTrimPoint(point, previewTransport?.currentTime())}
                 >
                   {isIn ? 'I' : 'O'}
                 </TactileButton>

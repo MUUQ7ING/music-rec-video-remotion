@@ -1,3 +1,4 @@
+import { useShortcutActions } from '../state/shortcuts';
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { IconKey } from './ui/IconKey';
@@ -15,6 +16,16 @@ export function MonitorFullscreenKey({ target }: { target: '.monitor-col' | '.se
     document.addEventListener('fullscreenchange', restoreFocus);
     return () => document.removeEventListener('fullscreenchange', restoreFocus);
   }, []);
+
+  useShortcutActions({
+    fullscreen: () => {
+      if (document.fullscreenElement?.matches(`${target} .screen-stage`)) {
+        void document.exitFullscreen();
+      } else {
+        document.querySelector<HTMLButtonElement>(`${target} [data-testid="fullscreen-btn"]`)?.click();
+      }
+    },
+  });
 
   const enterFullscreen = async (event: MouseEvent<HTMLButtonElement>) => {
     const stage = event.currentTarget.closest(target)?.querySelector<HTMLElement>('.screen-stage');

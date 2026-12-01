@@ -924,25 +924,32 @@
   min-height: var(--key-h-l);
 }
 
-.shell .lyrics-head {
+.shell .side-stack > .lyrics-col > .lyrics-head {
   flex-wrap: nowrap;
   gap: 8px;
+}
+
+.lyrics-head .panel-legend-secondary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .shell .lyrics-toolbar {
   display: inline-flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 5px;
-  min-width: 0;
+  gap: 4px;
+  flex: none;
 }
 
 .shell .lyrics-offset-val {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-dim);
-  min-width: 34px;
+  min-width: 6ch;
   text-align: right;
+  white-space: nowrap;
 }
 
 .shell .lyrics-toolbar .hardware-knob-compact {
@@ -963,16 +970,36 @@
   inset: auto;
   margin: 0;
   max-width: min(260px, calc(100vw - 16px));
-  padding: 3px 7px;
-  border: 0;
-  border-radius: 3px;
+  padding: 5px 8px;
+  border: 1px solid var(--monitor-glass);
+  border-radius: 6px;
   background: var(--monitor-glass);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
+  overflow: visible;
   color: var(--monitor-glass-ink);
   font-size: var(--type-legend);
   font-weight: 500;
   line-height: 1.25;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+
+.control-tooltip::after {
+  position: absolute;
+  left: clamp(7px, var(--tooltip-arrow-x, 50%), calc(100% - 7px));
+  bottom: calc(100% - 2px);
+  width: 10px;
+  height: 6px;
+  transform: translateX(-50%);
+  background: inherit;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  content: "";
+}
+
+.control-tooltip[data-side="above"]::after {
+  top: calc(100% - 2px);
+  bottom: auto;
+  transform: translateX(-50%) rotate(180deg);
 }
 
 .candidate-picker {
@@ -1096,3 +1123,55 @@
   color: var(--ink);
   text-decoration: none;
 }
+
+.shortcut-dialog {
+  width: min(460px, calc(100vw - 24px));
+  max-height: min(680px, calc(100dvh - 32px));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--ink);
+  box-shadow: var(--shell-shadow);
+}
+
+.shortcut-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.shortcut-dialog::backdrop { background: #11151bb8; }
+
+.shortcut-body {
+  overflow-y: auto;
+  padding: 0 12px 8px;
+}
+
+.shortcut-body p,
+.shortcut-body h3 {
+  font-size: var(--type-label);
+}
+
+.shortcut-conflict {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px;
+  background: var(--bg-panel);
+  color: var(--led-red);
+}
+
+.shortcut-row,
+.shortcut-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 5px 8px;
+}
+
+.shortcut-row + .shortcut-row,
+.shortcut-footer { border-top: 1px solid var(--border-hair); }
+
+.shortcut-row > button { min-width: 106px; }
+.shortcut-footer { padding: 7px 12px 10px; justify-content: end; }

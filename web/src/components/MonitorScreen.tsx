@@ -29,13 +29,6 @@ export function MonitorScreen({ currentTime, duration, label, meter, children, a
             if (document.fullscreenElement === event.currentTarget &&
                 event.target instanceof Element && !event.target.closest('button')) onTogglePlayback();
           }}
-          onKeyDown={event => {
-            if (document.fullscreenElement === event.currentTarget &&
-                event.target === event.currentTarget && event.code === 'Space') {
-              event.preventDefault();
-              onTogglePlayback();
-            }
-          }}
         >
           {children}
           <div className="fullscreen-controls">

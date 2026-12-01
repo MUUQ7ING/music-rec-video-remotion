@@ -1,18 +1,16 @@
-# 音乐推荐视频生成器 (`music-rec-video`)
+# MRV-02 音乐推荐视频工作台
 
-基于 **FastAPI + React + TypeScript + Remotion (React)** 的端到端音乐推荐视频制作工作台。完全脱离 Adobe Premiere Pro / After Effects，在浏览器中完成歌单导入、素材获取、多段定剪、双语逐词歌词同步、文案编排与实时预览，并直接在本地渲染输出 1080p 60fps MP4 成片。
+MRV-02 是一套在浏览器里制作音乐推荐视频的工作台。导入歌单后，可以绑定曲目和视频素材，为同一首歌剪出多个片段，编排双语歌词与推荐文案，预览转场和特效，然后在本机用 Remotion 渲染 MP4。默认输出为 1080p、60 fps。
 
----
+## 在线预览
 
-## 在线工作台
+**[打开 MRV-02 在线工作台](https://muuq7ing.github.io/mrv-02/)** · [下载《明日未定》示例歌单 JSON](examples/a-beautiful-future.json)
 
-[打开 MRV-02 工作台](https://muuq7ing.github.io/mrv-02/)。可试用选曲、剪辑、文案编辑、FX 和全片预览。编辑保存在当前浏览器。静态演示使用封面画面，原曲音视频、下载和 MP4 导出需要本地服务与素材。
+在线版可以试用 Track Edit、Sequence Edit、剪辑、文案、特效和快捷键设置。示例用封面代替原曲音视频，编辑保存在当前浏览器。素材下载、Remotion Studio 与 MP4 导出需要运行本地版。
 
-[下载《明日未定》示例歌单 JSON](examples/a-beautiful-future.json)
+## 项目结构
 
-本地版使用从 [Andeus Design 源码](https://github.com/ardey26/andeus-design/tree/94c08bb776db5412799ed3f75ac039bc6c5e8121) 构建的组件包。全片编辑可从左侧选曲，在磁带轴下方修改所选片段的推荐文案。
-
-## 📂 项目结构
+后端使用 FastAPI，工作台使用 React、TypeScript 和 Vite，渲染使用 Remotion。工作台界面参考 Teenage Engineering，组件包从 Andeus Design 的固定版本构建。[Andeus Design 源码](https://github.com/ardey26/andeus-design/tree/94c08bb776db5412799ed3f75ac039bc6c5e8121)
 
 ```text
 music-rec-video/
@@ -77,11 +75,12 @@ music-rec-video/
 
 ## 🚀 环境准备
 
-确保已安装 **Python 3.10+、Node.js 18+、FFmpeg**：
+安装 **Python 3.10+、Node.js 22.12+、FFmpeg**，然后在仓库根目录执行：
 
 ```bash
 # 1. 安装 Python 依赖
-pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 
 # 2. 安装 Remotion 依赖
 npm --prefix remotion ci
@@ -109,13 +108,18 @@ npm --prefix web run build
 
    用手机或另一台电脑打开终端显示的完整链接。链接中的令牌会换成浏览器会话，服务器重启后请使用新链接。需要从独立的 Web 前端跨源调用时，启动前用 `MRV_ALLOWED_ORIGINS` 填写逗号分隔的完整来源（协议、域名和端口）。内置工作台通过同源访问，无需额外配置。
 
-2. **三区工作台（Rack + Deck + Console）**：
-   - **左侧 `TRACK RACK`**：顶部为 `00 INTRO`（开场白与全局转场），下方为曲目机架列表，支持状态筛选、拖拽排序与状态指示灯。
-   - **`01 MONITOR & TRIM`**：内置监视器播放器、`Space` / `I` / `O` / `←` / `→` 快捷定剪、单曲多段高潮（`+ ADD CLIP`）、右侧可拖拽分栏的 **双语歌词实时同步** 与 **分段推荐语**（支持 `AUTO` 按字数 / `MANUAL` 手动打点）。
-   - **`02 SOURCE MATRIX`**：统一管理 **视频源（B站/YouTube 候选检索、本地上传）** 与 **网易云高音质音频 + 官方封面（`netease_cover`）**；网易云下载的 `.flac` 自动转码为 `320k AAC (.m4a)` 以兼容 Remotion 音频可视化。
-   - **`03 STAGE & FX`**：集中配置曲目信息、视觉动效、单曲转场与画面亮度检测。
+2. **在 Track Edit 管理单曲素材与剪辑**
+   - 从左侧 **Track Rack** 选曲。可用 ↑ / ↓ 切换曲目，也可拖拽排序。
+   - 在 **Source** 搜索并绑定网易云或 QQ 音乐曲目，也可以粘贴歌曲链接。绑定后在「曲目资料」查看封面、歌名、歌手和专辑。通过同一个下载按钮获取音频和歌词。
+   - 在「候选视频」用关键词搜索 B 站或 YouTube，或粘贴视频链接直接下载。也可以上传本地视频，或使用封面和音频合成封面视频。
+   - 在 **Monitor** 预览原画面和 FX，用 TAPE 波形和 IN / OUT 定位片段。点击「＋」为同一首歌添加片段。删除按钮在有多个片段时出现。
+   - 在 **Lyrics & Copy** 对齐双语歌词并编排推荐文案。文案可按字数自动分配时长，也可逐段手动打点。在 **Stage & FX** 设置转场、视觉舞台、特效与字幕对比度。
 
-3. **丰富视觉动效与精确逐词歌词**：
+3. **在 Sequence Edit 检查整片**
+   - 沿 TAPE 检查片段衔接，用 **Clip Zoom** 放大当前片段的波形。选中片段后，可以在磁带轴下方编辑推荐文案。
+   - 两种编辑模式都支持视频全屏。工作台内的 Monitor 在视频留白处显示点阵。
+
+4. **丰富视觉动效与精确逐词歌词**：
    - **网易云 `yrc` 逐词时间戳**：自动抓取并解析毫秒级逐词时间戳，无 `yrc` 曲目自动回退均匀切分。
    - **内置视觉动效**：
      - `cyber_hud`（赛博音频 HUD + 粒子 + 底部示波器）
@@ -123,11 +127,28 @@ npm --prefix web run build
      - `flow_lyrics`（流光逐词动力学舞台 + 中央专辑封面）
      - `waveform_aura`（声波光环）、`float_3d`（3D 悬浮卡片）、`vinyl_spin`（黑胶旋转）、`retro_crt`（复古 CRT）、`beat_pulse`（鼓点脉冲）、`glitch`（卡点故障）、`ken_burns`（缓慢推拉）。
 
-4. **实时预览与一键导出**：
+5. **实时预览与一键导出**：
    - 点击顶栏 **「STUDIO」** 在工作台内打开 Remotion Studio（`http://127.0.0.1:3022`）；
-   - 点击 **「EXPORT MP4」** 在本机渲染输出 1080p 60fps MP4 至 `output/` 目录，底部控制台实时输出进度日志并支持随时中断。
+   - 点击 **「MP4」** 在本机渲染输出 1080p 60fps MP4 至 `output/` 目录，顶栏控制台实时输出进度日志并支持随时中断。
 
 ---
+
+## 常用快捷键
+
+点击顶栏键盘图标或按 `?` 打开快捷键设置，可修改按键或恢复默认。按键设置保存在当前浏览器。
+
+| 默认按键 | 操作 |
+| --- | --- |
+| `M` | 在 Track Edit 和 Sequence Edit 之间切换 |
+| `↑` / `↓` | 上一首 / 下一首 |
+| `Space`，Track Edit 也可用 `Enter` | 播放 / 暂停 |
+| `←` / `→`，加 `Shift` | 后退 / 前进 0.5 秒，加 Shift 时为 2 秒 |
+| `[` / `]` | 上一片段 / 下一片段 |
+| `I` / `O` | 设置入点 / 出点（Track Edit） |
+| `X` / `A` | 切换原画面与 FX / 新增片段（Track Edit） |
+| `Z` | 切换 Clip Zoom（Sequence Edit） |
+| `F` | 切换视频全屏 |
+| `⌘/Ctrl + S` | 保存 |
 
 ## 🧪 测试与开发命令
 
