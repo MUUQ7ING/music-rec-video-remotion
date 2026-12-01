@@ -18,6 +18,7 @@ export function WorkbenchBackdrop({ shellRef }: { shellRef: RefObject<HTMLDivEle
     if (!shell || !surface || !x || !y) return;
 
     const readPosition = () => {
+      if (shell.hasAttribute('data-workstation3d')) return;
       const { left, top, width, height } = shell.getBoundingClientRect();
       x.textContent = formatPixel(left);
       y.textContent = formatPixel(top);

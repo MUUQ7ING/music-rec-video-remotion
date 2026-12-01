@@ -53,8 +53,8 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
     };
     resetRef.current = reset;
     const orbit = (x: number, y: number) => {
-      pose.yaw = Math.max(-30, Math.min(30, pose.yaw + x));
-      pose.pitch = Math.max(0, Math.min(30, pose.pitch + y));
+      pose.yaw = (((pose.yaw + x + 180) % 360) + 360) % 360 - 180;
+      pose.pitch = Math.max(-85, Math.min(85, pose.pitch + y));
       invalidate();
     };
     const start = (event: PointerEvent) => {
@@ -88,7 +88,7 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
     };
     const zoom = (event: WheelEvent) => {
       event.preventDefault();
-      pose.zoom = Math.max(0.8, Math.min(1, pose.zoom - event.deltaY * (event.deltaMode ? 0.02 : 0.001)));
+      pose.zoom = Math.max(0.7, Math.min(1.15, pose.zoom - event.deltaY * (event.deltaMode ? 0.02 : 0.001)));
       invalidate();
     };
     const keyboard = (event: KeyboardEvent) => {
@@ -113,9 +113,14 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
       handle.addEventListener('wheel', zoom, { passive: false, signal });
       handle.addEventListener('keydown', keyboard, { capture: true, signal });
     }
+    const ignoredPlaybackSubtree = '.screen-stage, .meter-strip, .monitor-time, .tape-waveform, .scrubber-head, .sequence-tape, .rack-list';
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(ignoredPlaybackSubtree)) return;
+      invalidate();
+    };
     canvas.addEventListener('webglcontextlost', contextLost, { signal });
     window.addEventListener('resize', invalidate, { signal });
-    shell.addEventListener('scroll', invalidate, { capture: true, signal });
+    shell.addEventListener('scroll', onScroll, { capture: true, signal });
     shell.addEventListener('pointerdown', invalidate, { capture: true, signal });
     window.addEventListener('pointerup', invalidate, { signal });
     window.addEventListener('pointercancel', invalidate, { signal });
@@ -126,15 +131,20 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
     const changes = new MutationObserver(records => {
       if (records.some(record => {
         if (record.target === document.documentElement) return true;
+        if (!(record.target instanceof Element)) return false;
+        if (record.target.closest(ignoredPlaybackSubtree)) return false;
         if (record.type === 'childList') {
           return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element);
         }
-        return record.target instanceof Element && record.target.matches(
-          '.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .knob-grip, .transport-btns button',
+        if (record.attributeName === 'style') {
+          return record.target.matches('.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .scrubber-handle');
+        }
+        return record.target.matches(
+          '.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .knob-grip, button, [role="tab"], .scrubber-handle',
         );
       })) invalidate();
     });
-    changes.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'aria-pressed', 'aria-label', 'hidden'] });
+    changes.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'aria-pressed', 'aria-selected', 'aria-label', 'hidden'] });
     changes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     invalidate();
 
@@ -145,6 +155,7 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
       changes.disconnect();
       delete shell.dataset.workstation3d;
       delete shell.dataset.workstationOrbiting;
+      delete shell.dataset.workstationBackside;
       scene.dispose();
     };
   }, [shellRef, onReady, onFailure]);

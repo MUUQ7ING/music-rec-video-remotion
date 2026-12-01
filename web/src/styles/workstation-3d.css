@@ -55,8 +55,27 @@
   outline: none;
 }
 
+.shell[data-workstation3d] .screen-frame,
+.shell[data-workstation3d] .screen-stage {
+  isolation: isolate;
+}
+
+.shell[data-workstation3d] .screen-stage * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.shell[data-workstation3d] :is(.brand-name, .brand-caption, .brand-print-jp, .print-legend, .workstation-print-strip) {
+  mix-blend-mode: normal;
+}
+
 .shell[data-workstation3d][data-workstation-orbiting] {
   box-shadow: 5px 11px 20px rgb(0 0 0 / 15%);
+}
+
+.shell[data-workstation3d][data-workstation-backside] {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 #root:has(.shell[data-workstation3d]) .workbench-surface::before,
@@ -64,12 +83,21 @@
 
 .shell[data-workstation3d] :is(.scrubber-track, .sequence-scrub) { touch-action: none; }
 
-.shell[data-workstation3d] [data-3d-keycap] {
+.shell[data-workstation3d] [data-3d-solid] {
   background: transparent !important;
   box-shadow: none !important;
+  border-color: transparent !important;
 }
 
-.shell[data-workstation3d] [data-3d-keycap] > svg,
-.shell[data-workstation3d] .knob-grip[data-3d-keycap]::after { visibility: hidden; }
+.shell[data-workstation3d] [data-3d-btn] {
+  translate: var(--k3d-x, 0px) var(--k3d-y, 0px);
+}
+
+.shell[data-workstation3d] .scrubber-handle[data-3d-solid] {
+  color: transparent !important;
+}
+
+.shell[data-workstation3d] [data-3d-solid] > svg,
+.shell[data-workstation3d] .knob-grip[data-3d-solid]::after { visibility: hidden; }
 
 .shell.workstation-modal-host { display: contents; }

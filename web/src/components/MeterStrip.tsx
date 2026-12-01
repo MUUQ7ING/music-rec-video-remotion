@@ -36,27 +36,38 @@ export function MeterStrip() {
     }
 
     let rafId = 0;
+    let lastTick = 0;
+    let lastKey = '';
     const tick = () => {
-      const next = sampleAudioMeter(videoRef.current);
       const now = performance.now();
-      const p = peakTimerRef.current;
+      if (now - lastTick >= 50) {
+        lastTick = now;
+        const next = sampleAudioMeter(videoRef.current);
+        const p = peakTimerRef.current;
 
-      if (next.segmentsL >= p.lVal || now - p.lAt > 900) {
-        p.lVal = next.segmentsL;
-        p.lAt = now;
-      }
-      if (next.segmentsR >= p.rVal || now - p.rAt > 900) {
-        p.rVal = next.segmentsR;
-        p.rAt = now;
-      }
-      if (next.isClipping) {
-        p.clipAt = now;
-      }
+        if (next.segmentsL >= p.lVal || now - p.lAt > 900) {
+          p.lVal = next.segmentsL;
+          p.lAt = now;
+        }
+        if (next.segmentsR >= p.rVal || now - p.rAt > 900) {
+          p.rVal = next.segmentsR;
+          p.rAt = now;
+        }
+        if (next.isClipping) {
+          p.clipAt = now;
+        }
 
-      setSnap(next);
-      setPeakSegL(p.lVal);
-      setPeakSegR(p.rVal);
-      setClipHold(next.isClipping || now - p.clipAt < 1200);
+        const nextClip = next.isClipping || now - p.clipAt < 1200;
+        const lufsRound = next.active && next.hasSignal ? next.lufs.toFixed(1) : '-';
+        const key = `${next.segmentsL}:${next.segmentsR}:${p.lVal}:${p.rVal}:${next.hasSignal ? 1 : 0}:${nextClip ? 1 : 0}:${lufsRound}`;
+        if (key !== lastKey) {
+          lastKey = key;
+          setSnap(next);
+          setPeakSegL(p.lVal);
+          setPeakSegR(p.rVal);
+          setClipHold(nextClip);
+        }
+      }
       rafId = window.requestAnimationFrame(tick);
     };
 

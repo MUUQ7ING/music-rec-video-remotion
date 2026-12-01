@@ -17,6 +17,9 @@ export function SequenceMix({ onMix, ...props }: PlaylistVideoProps & { onMix?: 
       node.fftSize = buffer.length;
       splitter.connect(node, index);
     });
+    let lastLeft = -999;
+    let lastRight = -999;
+    let lastClip = false;
     const timer = window.setInterval(() => {
       let clip = false;
       const levels = analysers.map(node => {
@@ -26,8 +29,12 @@ export function SequenceMix({ onMix, ...props }: PlaylistVideoProps & { onMix?: 
           sum += sample * sample;
           clip ||= Math.abs(sample) >= 1;
         }
-        return Math.max(-60, Math.min(0, 10 * Math.log10(sum / buffer.length)));
+        return Math.round(Math.max(-60, Math.min(0, 10 * Math.log10(sum / buffer.length))));
       });
+      if (levels[0] === lastLeft && levels[1] === lastRight && clip === lastClip) return;
+      lastLeft = levels[0];
+      lastRight = levels[1];
+      lastClip = clip;
       onMix({ left: levels[0], right: levels[1], clip });
     }, 80);
     return () => {

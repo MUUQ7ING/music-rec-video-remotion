@@ -1,18 +1,19 @@
 import { useShortcutActions } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { fmtSec } from '../utils/time';
 import { RotaryKnob } from './ui/RotaryKnob';
 import { TactileButton } from './ui/TactileButton';
+
+const SLOT_OFFSETS = [-1, 0, 1, 2] as const;
 
 export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: number) => void }) {
   const {
     activeSong,
     lyricsLines,
     loadingLyrics,
-    isPlaying,
     seekTo,
     nudgeLyricsOffset,
     resetLyricsOffset,
@@ -21,7 +22,10 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   } = useStudioStore();
   const trimCurrentSec = usePlaybackTime();
 
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const wheelAccumRef = useRef(0);
+  const [manualFocusIdx, setManualFocusIdx] = useState<number | null>(null);
+
   const offset = Number(activeSong?.lyrics_offset) || 0;
   const activeLyricIdx = lyricsLines.findIndex((line, idx) => {
     const start = (line.time || 0) + offset;
@@ -30,24 +34,42 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   });
   const offsetStr = `${offset >= 0 ? '+' : ''}${offset.toFixed(1)}s`;
 
+  const maxIdx = Math.max(0, lyricsLines.length - 1);
+  const autoFocusIdx = activeLyricIdx >= 0 ? activeLyricIdx : 0;
+  const focusIdx = Math.max(0, Math.min(maxIdx, manualFocusIdx ?? autoFocusIdx));
+
+  useEffect(() => {
+    setManualFocusIdx(null);
+    wheelAccumRef.current = 0;
+  }, [activeLyricIdx, activeSong?.title, lyricsLines.length]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (lyricsLines.length <= 1) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      wheelAccumRef.current += delta;
+      if (Math.abs(wheelAccumRef.current) < 32) return;
+      const step = Math.sign(wheelAccumRef.current);
+      wheelAccumRef.current = 0;
+      setManualFocusIdx(prev => {
+        const base = prev ?? autoFocusIdx;
+        return Math.max(0, Math.min(maxIdx, base + step));
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [autoFocusIdx, lyricsLines.length, maxIdx]);
+
   useShortcutActions({
     lyricEarlier: () => nudgeLyricsOffset(-0.2),
     lyricLater: () => nudgeLyricsOffset(0.2),
     lyricReset: resetLyricsOffset,
     lyricAlign: activeLyricIdx >= 0 ? () => alignLyricToCurrent(lyricsLines[activeLyricIdx]) : undefined,
   });
-
-  const follow = isPlaying || onPreviewSeek !== undefined;
-
-  useEffect(() => {
-    if (!follow || activeLyricIdx < 0) return;
-    const container = scrollRef.current;
-    if (!container) return;
-    const row = container.querySelector(`[data-lyric-idx="${activeLyricIdx}"]`);
-    if (row) {
-      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  }, [activeLyricIdx, follow]);
 
   return (
     <section className="panel-box lyrics-col" data-testid="lyrics-panel">
@@ -106,24 +128,32 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
         </div>
       </div>
 
-      <div ref={scrollRef} className="lyrics-scroll">
+      <div ref={viewportRef} className="lyrics-scroll">
         {loadingLyrics ? (
           <div className="lyrics-empty">LOADING LYRICS...</div>
         ) : lyricsLines.length === 0 ? (
           <div className="lyrics-empty">NO LYRICS LOADED</div>
         ) : (
-          lyricsLines.map((ln, lIdx) => {
+          SLOT_OFFSETS.map((rel, slotIdx) => {
+            const lIdx = focusIdx + rel;
+            const ln = lIdx >= 0 && lIdx < lyricsLines.length ? lyricsLines[lIdx] : null;
+            if (!ln) {
+              return <div key={`slot-${slotIdx}`} className="lyric-row lyric-row-empty" aria-hidden="true" />;
+            }
             const isActive = lIdx === activeLyricIdx;
             const isPrimaryAlign = isActive || (activeLyricIdx < 0 && lIdx === 0);
             const origText = ln.orig || ln.text || '';
             return (
               <div
-                key={`${lIdx}-${ln.time}`}
+                key={`slot-${slotIdx}`}
                 data-testid={`lyric-row-${lIdx}`}
                 data-lyric-idx={lIdx}
                 data-active={isActive ? 'true' : 'false'}
                 className={isActive ? 'lyric-row active' : 'lyric-row'}
-                onClick={() => (onPreviewSeek ?? seekTo)(Math.max(0, (ln.time || 0) + offset))}
+                onClick={() => {
+                  setManualFocusIdx(null);
+                  (onPreviewSeek ?? seekTo)(Math.max(0, (ln.time || 0) + offset));
+                }}
               >
                 <span className="lyric-time">{fmtSec(ln.time || 0)}</span>
                 <div className="lyric-text">

@@ -927,7 +927,6 @@
   min-width: 0;
 }
 
-.shell .lyrics-scroll,
 .shell .reason-body,
 .shell .reason-textarea {
   overflow: auto;

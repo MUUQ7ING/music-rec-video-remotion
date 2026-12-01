@@ -212,6 +212,11 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const initialFrame = !full && initialSourceSec !== undefined
     ? Math.max(0, Math.min(Math.max(1, frames) - 1, Math.round((initialSourceSec - sourceStart) * fps)))
     : 0;
+  const mixCallback = full ? setMix : onMix;
+  const playerInputProps = useMemo(
+    () => ({ ...inputProps, onMix: mixCallback }),
+    [inputProps, mixCallback],
+  );
   const canPreview = full || (isPublicDemo && activeSong?.cover_url) ||
     activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio;
   const preview = canPreview ? (
@@ -219,7 +224,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       ref={player}
       key={full ? 'full' : `${activeIdx}-${activeClipIdx}`}
       component={SequenceMix}
-      inputProps={{ ...inputProps, onMix: full ? setMix : onMix }}
+      inputProps={playerInputProps}
       durationInFrames={Math.max(1, frames)}
       initialFrame={initialFrame}
       compositionWidth={width}

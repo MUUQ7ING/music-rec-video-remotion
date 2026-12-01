@@ -4,9 +4,9 @@ MRV-02 是一套在浏览器里制作音乐推荐视频的工作台。导入歌�
 
 ## 在线预览
 
-**[打开 MRV-02 在线工作台](https://muuq7ing.github.io/mrv-02/)** · [下载《明日未定》示例歌单 JSON](examples/a-beautiful-future.json)
+**[打开 MRV-02 在线工作台](https://muuq7ing.github.io/mrv-02/)**
 
-在线版可以试用 Track Edit、Sequence Edit、剪辑、文案、特效和快捷键设置。示例用封面代替原曲音视频，编辑保存在当前浏览器。素材下载、Remotion Studio 与 MP4 导出需要运行本地版。
+在线版可以试用 Track Edit、Sequence Edit、剪辑、文案、特效和快捷键设置。示例用封面代替原曲音视频，编辑保存在当前浏览器。3D 工作台、素材下载、Remotion Studio 与 MP4 导出需要运行本地版。
 
 ## 项目结构
 
@@ -43,6 +43,7 @@ music-rec-video/
 │   └── analyze_visuals.py          ←    画面分区亮度分析（文字阴影自适应对比度）
 ├── web/                            ← 🖥️ React + TypeScript 工业风工作台（Teenage Engineering 风格）
 │   ├── src/                        ←    工作台组件、状态管理、样式与快捷键
+│   │   └── components/workstation3d/ ← Three.js 3D 硬件工作台（参数化机身、棚拍 PBR、侧面 I/O、3D 控件）
 │   ├── vendor/                     ←    从 Andeus 上游源码构建的组件包
 │   └── dist/                       ←    FastAPI 提供的前端构建文件
 ├── remotion/                       ← 🎬 Remotion 视频工程（React + TypeScript）
@@ -98,7 +99,7 @@ npm --prefix web run build
    ```bash
    .venv/bin/python server.py
    ```
-   浏览器打开 **[http://127.0.0.1:8022](http://127.0.0.1:8022)**，右上角支持一键切换 **亮色 / 暗色** Teenage Engineering 工业风主题。
+   浏览器打开 **[http://127.0.0.1:8022](http://127.0.0.1:8022)**，右上角支持一键切换 **亮色 / 暗色** Teenage Engineering 工业风主题，左下角可一键切换 **2D / 3D 硬件工作台**（支持 360° 旋转查看 EP-133 / OP-XY 风格机身、侧面 I/O 与背板细节，并在倾斜视角下直接操作 3D 按键、旋钮与推子）。
 
    如需同一局域网内的设备访问，先把示例 IP 换成本机的局域网 IPv4，再启动：
 
@@ -113,7 +114,7 @@ npm --prefix web run build
    - 在 **Source** 搜索并绑定网易云或 QQ 音乐曲目，也可以粘贴歌曲链接。绑定后在「曲目资料」查看封面、歌名、歌手和专辑。通过同一个下载按钮获取音频和歌词。
    - 在「候选视频」用关键词搜索 B 站或 YouTube，或粘贴视频链接直接下载。也可以上传本地视频，或使用封面和音频合成封面视频。
    - 在 **Monitor** 预览原画面和 FX，用 TAPE 波形和 IN / OUT 定位片段。点击「＋」为同一首歌添加片段。删除按钮在有多个片段时出现。
-   - 在 **Lyrics & Copy** 对齐双语歌词并编排推荐文案。文案可按字数自动分配时长，也可逐段手动打点。在 **Stage & FX** 设置转场、视觉舞台、特效与字幕对比度。
+   - 在 **Lyrics & Copy** 对齐双语歌词并编排推荐文案。歌词区采用固定 4 行等高队列（当前句固定在第 2 行，滚轮按行步进），文案可按字数自动分配时长或逐段手动打点。在 **Stage & FX** 设置转场、视觉舞台、特效与字幕对比度。
 
 3. **在 Sequence Edit 检查整片**
    - 沿 TAPE 检查片段衔接，用 **Clip Zoom** 放大当前片段的波形。选中片段后，可以在磁带轴下方编辑推荐文案。
