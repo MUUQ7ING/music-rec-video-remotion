@@ -5,7 +5,7 @@ export const CHASSIS_DEPTH = 72;
 export const UPPER_MID_Z = -19;
 export const FLOOR_Z = -72.5;
 
-function roundedRectShape(width: number, height: number, radius: number) {
+export function roundedRectShape(width: number, height: number, radius: number) {
   const x = width / 2;
   const y = height / 2;
   const r = Math.min(radius, x, y);

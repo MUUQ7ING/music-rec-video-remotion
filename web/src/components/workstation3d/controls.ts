@@ -230,18 +230,10 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
       shellWidth: number,
       shellHeight: number,
       dark: boolean,
-      visible: boolean,
       cameraLocal: THREE.Vector3,
     ) {
-      group.visible = visible;
       const nextSolids = new Set<HTMLElement>();
       const nextButtons = new Set<HTMLElement>();
-      if (!visible) {
-        buttonCaps.count = 0;
-        syncSolidAttrs(nextSolids);
-        syncButtonAttrs(nextButtons);
-        return;
-      }
 
       const knobElements = Array.from(shell.querySelectorAll<HTMLElement>('.hardware-knob .knob-grip'));
       let poolIndex = 0;

@@ -51,6 +51,7 @@
   z-index: 2;
   transform: var(--workstation-projection);
   transform-origin: 0 0;
+  clip-path: inset(0 round var(--radius-shell));
   box-shadow: none;
   outline: none;
 }
@@ -62,7 +63,6 @@
 
 .shell[data-workstation3d] .screen-stage * {
   backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 
 .shell[data-workstation3d] :is(.brand-name, .brand-caption, .brand-print-jp, .print-legend, .workstation-print-strip) {
@@ -70,6 +70,7 @@
 }
 
 .shell[data-workstation3d][data-workstation-orbiting] {
+  clip-path: inset(-40px);
   box-shadow: 5px 11px 20px rgb(0 0 0 / 15%);
 }
 

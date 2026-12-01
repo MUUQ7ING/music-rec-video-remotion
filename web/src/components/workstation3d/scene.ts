@@ -77,7 +77,7 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       const w = shell.offsetWidth;
       const h = shell.offsetHeight;
       if (!w || !h || !width || !height) return;
-      const pixelRatio = Math.min(window.devicePixelRatio, moving ? 0.6 : 1.5);
+      const pixelRatio = Math.min(window.devicePixelRatio, 1.5);
       if (width !== lastViewportWidth || height !== lastViewportHeight || pixelRatio !== lastPixelRatio) {
         renderer.setPixelRatio(pixelRatio);
         renderer.setSize(width, height, false);
@@ -125,17 +125,15 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
         0,
       );
       body.updateMatrixWorld();
-      const frontNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(body.quaternion);
-      const toCamera = camera.position.clone().sub(body.position).normalize();
-      const facingFront = frontNormal.dot(toCamera) > 0.06;
       const cameraLocal = camera.position.clone().applyMatrix4(body.matrixWorld.clone().invert());
+      const facingFront = cameraLocal.z > 1e-6;
       const dark = document.documentElement.dataset.theme === 'dark';
       lighting.setTheme(dark);
       materials.applyTheme(dark);
       floorMaterial.opacity = dark ? 0.36 : 0.24;
+      controls.update(w, h, dark, cameraLocal);
       if (facingFront) {
         delete shell.dataset.workstationBackside;
-        controls.update(w, h, dark, true, cameraLocal);
         const nextProjection = updateProjection(shell, camera, body, width, height);
         if (nextProjection !== lastProjection) {
           lastProjection = nextProjection;
@@ -143,12 +141,13 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
         }
       } else {
         shell.dataset.workstationBackside = '';
-        controls.update(w, h, dark, false, cameraLocal);
+        workstationProjections.delete(shell);
       }
       const showFloor = !moving && facingFront && pose.pitch > -12;
       floor.visible = showFloor;
+      lighting.key.shadow.intensity = showFloor ? 1 : 0;
       if (showFloor) {
-        const shadowKey = `${w}:${h}:${pose.yaw}:${pose.pitch}:${pose.zoom}:${pose.x}:${pose.y}:${dark ? 1 : 0}`;
+        const shadowKey = `${width}:${height}:${w}:${h}:${pose.yaw}:${pose.pitch}:${pose.zoom}:${pose.x}:${pose.y}:${dark ? 1 : 0}`;
         if (shadowKey !== lastShadowKey) {
           lastShadowKey = shadowKey;
           renderer.shadowMap.needsUpdate = true;

@@ -1367,6 +1367,30 @@ def test_workstation_print_tracks_the_project(browser_page, seeded_playlist):
 
 
 @pytest.mark.parametrize("browser_page", [True], indirect=True)
+def test_3d_workstation_disables_sequence_preview_backdrop_blur(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text(encoding="utf-8"))
+    playlist["intro"].update(enabled=True, text="Opening text", bg_mode="blur_first_song")
+    save_playlist(playlist, path)
+    _goto_studio(page, url)
+    page.get_by_role("tab", name="Sequence Edit").click()
+    page.get_by_test_id("rack-intro").click()
+    intro_blur = page.locator('.sequence-monitor .screen-stage [style*="backdrop-filter: blur(32px)"]')
+    expect(intro_blur).to_have_css("backdrop-filter", "blur(32px)")
+
+    mode = page.get_by_test_id("workstation-view-switch")
+    mode.click()
+    expect(page.locator(".shell")).to_have_attribute("data-workstation3d", "", timeout=15000)
+    expect(intro_blur).to_have_css("backdrop-filter", "none")
+    mode.click()
+    expect(intro_blur).to_have_css("backdrop-filter", "blur(32px)")
+    runtime.assert_clean()
+
+
+@pytest.mark.parametrize("browser_page", [True], indirect=True)
 def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seeded_playlist):
     from playwright.sync_api import expect
 
@@ -1382,6 +1406,7 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
     before_width = shell.evaluate("el => el.offsetWidth")
     mode.click()
     expect(shell).to_have_attribute("data-workstation3d", "", timeout=10000)
+    expect(shell).to_have_css("clip-path", "inset(0px round 18px)")
     assert video.evaluate("el => el === window.projectedVideo")
     assert shell.evaluate("el => el.offsetWidth") == before_width
     expect(page.get_by_test_id("transport-play")).to_have_attribute("data-3d-keycap", "")
@@ -1439,6 +1464,36 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
     page.get_by_test_id("workstation-front").click()
     expect(orbit).to_be_visible()
     _maybe_shot(page, "workstation-3d-front")
+
+    canvas = page.get_by_test_id("workstation-model")
+    canvas_width = canvas.evaluate("element => element.width")
+    for direction in (1, -1):
+        page.wait_for_function("""() => {
+            const matrix = new DOMMatrix(getComputedStyle(document.querySelector('.shell')).transform);
+            return matrix.m14 === 0 && matrix.m24 === 0;
+        }""")
+        start_x = 800
+        page.mouse.move(start_x, 30)
+        page.mouse.down()
+        expect(shell).to_have_css("clip-path", "inset(-40px)")
+        page.mouse.move(start_x + direction * 440, 30, steps=4)
+        page.wait_for_function("""() => {
+            const shell = document.querySelector('.shell');
+            return shell.getBoundingClientRect().width < 50;
+        }""")
+        expect(shell).to_be_visible()
+        assert canvas.evaluate("element => element.width") == canvas_width
+        if direction == 1:
+            _maybe_shot(page, "workstation-3d-side-front")
+        page.mouse.move(start_x + direction * 460, 30)
+        expect(shell).to_have_attribute("data-workstation-backside", "")
+        if direction == 1:
+            _maybe_shot(page, "workstation-3d-side-back")
+        page.mouse.move(start_x + direction * 440, 30)
+        expect(shell).to_be_visible()
+        page.mouse.up()
+        page.get_by_test_id("workstation-front").click()
+
     page.mouse.move(62, 95)
     page.mouse.down()
     page.mouse.move(177, 175, steps=6)

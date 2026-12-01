@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { UPPER_MID_Z } from './chassis';
+import { roundedRectShape, UPPER_MID_Z } from './chassis';
 import type { WorkstationMaterials } from './materials';
 
 function stadiumShape(length: number, height: number) {
@@ -297,12 +297,17 @@ function createBackplateLabel(): PartHandle {
 
 function createBackServiceBay(materials: WorkstationMaterials): PartHandle {
   const group = new THREE.Group();
+  const lidWidth = 262;
+  const lidHeight = 140;
+  const lidRadius = 0.8;
 
-  const recessGeo = new RoundedBoxGeometry(270, 148, 1.4, 2, 4);
-  const recess = new THREE.Mesh(recessGeo, materials.gasket);
-  recess.position.z = -0.2;
+  const frame = roundedRectShape(270, 148, 0.7);
+  frame.holes.push(roundedRectShape(lidWidth, lidHeight, lidRadius));
+  const frameGeo = new THREE.ExtrudeGeometry(frame, { depth: 1.4, bevelEnabled: false });
+  const frameMesh = new THREE.Mesh(frameGeo, materials.gasket);
+  frameMesh.position.z = -0.9;
 
-  const lidGeo = new RoundedBoxGeometry(262, 140, 1.6, 2, 3);
+  const lidGeo = new RoundedBoxGeometry(lidWidth, lidHeight, 1.6, 2, lidRadius);
   const lid = new THREE.Mesh(lidGeo, materials.lowerPan);
   lid.position.z = -0.5;
 
@@ -310,12 +315,12 @@ function createBackServiceBay(materials: WorkstationMaterials): PartHandle {
   const latch = new THREE.Mesh(latchGeo, materials.metalDark);
   latch.position.set(0, 62, -0.9);
 
-  group.add(recess, lid, latch);
+  group.add(frameMesh, lid, latch);
 
   return {
     object: group,
     dispose() {
-      recessGeo.dispose();
+      frameGeo.dispose();
       lidGeo.dispose();
       latchGeo.dispose();
     },
