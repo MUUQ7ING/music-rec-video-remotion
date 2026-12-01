@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadPreviewWaveform, type PreviewWaveform } from '../api/client';
 
 interface TapeWaveformProps {
@@ -7,54 +7,114 @@ interface TapeWaveformProps {
   duration: number;
 }
 
-export function drawTapePeak(position: number, peak: number) {
-  const x = (position * 1000).toFixed(2);
-  const amplitude = Math.max(0.8, Math.sqrt(peak) * 17);
-  return `M${x},${20 - amplitude}V${20 + amplitude}`;
+export interface WaveformSpan {
+  start: number;
+  end: number;
+  sourceStart: number;
+  waveform: PreviewWaveform;
 }
 
-export function TapeWaveformDisplay({ drawing, state, testId }: {
-  drawing: string;
-  state: 'empty' | 'loading' | 'ready';
+export function TapeWaveformDisplay({ spans, duration, loading, testId }: {
+  spans: WaveformSpan[];
+  duration: number;
+  loading: boolean;
   testId: string;
 }) {
+  const bounds = useRef<HTMLDivElement>(null);
+  const [columns, setColumns] = useState(0);
+
+  useEffect(() => {
+    const element = bounds.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setColumns(Math.max(1, Math.floor(entry.contentRect.width / 3)));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const drawing = useMemo(() => {
+    if (!columns || duration <= 0 || !spans.length) return null;
+    const step = duration / columns;
+    const samples = Array.from({ length: columns }, () => ({ min: 1, max: -1, energy: 0, rmsTime: 0 }));
+    for (const { start, end, sourceStart, waveform } of spans) {
+      const binSize = waveform.bin_seconds;
+      if (!(binSize > 0)) continue;
+      const from = Math.max(0, Math.floor(start / step));
+      const to = Math.min(columns, Math.ceil(end / step));
+      for (let column = from; column < to; column += 1) {
+        const low = sourceStart + Math.max(0, column * step - start);
+        const high = Math.min(waveform.duration, sourceStart + Math.min(end - start, (column + 1) * step - start));
+        const first = Math.max(0, Math.floor(low / binSize));
+        const last = Math.min(waveform.bins.length, Math.ceil(high / binSize));
+        const sample = samples[column];
+        for (let bin = first; bin < last; bin += 1) {
+          const overlap = Math.min(high, (bin + 1) * binSize) - Math.max(low, bin * binSize);
+          if (overlap <= 0) continue;
+          const [min, max, rms] = waveform.bins[bin];
+          sample.min = Math.min(sample.min, min);
+          sample.max = Math.max(sample.max, max);
+          if (rms !== null) {
+            sample.energy += rms * rms * overlap;
+            sample.rmsTime += overlap;
+          }
+        }
+      }
+    }
+
+    const peaks: string[] = [];
+    const rms: string[] = [];
+    const gaps: string[] = [];
+    samples.forEach((sample, column) => {
+      const x = ((column + 0.5) * 1000 / columns).toFixed(2);
+      if (sample.max < sample.min) {
+        gaps.push(`M${x},20V21`);
+        return;
+      }
+      peaks.push(`M${x},${(20 - sample.max * 17).toFixed(2)}V${(20 - sample.min * 17).toFixed(2)}`);
+      if (sample.rmsTime) {
+        const level = Math.max(0.5, Math.sqrt(sample.energy / sample.rmsTime) * 17);
+        rms.push(`M${x},${(20 - level).toFixed(2)}V${(20 + level).toFixed(2)}`);
+      }
+    });
+    return peaks.length ? { peaks: peaks.join(' '), rms: rms.join(' '), gaps: gaps.join(' ') } : null;
+  }, [spans, columns, duration]);
+
+  const state = drawing ? 'ready' : loading ? 'loading' : 'empty';
   return (
-    <div className="tape-waveform" data-testid={testId} data-state={state} aria-hidden="true">
+    <div className="tape-waveform" ref={bounds} data-testid={testId} data-state={state} aria-hidden="true">
       {drawing ? (
         <svg viewBox="0 0 1000 40" preserveAspectRatio="none">
-          <path d={drawing} />
+          <path className="tape-waveform-peaks" d={drawing.peaks} />
+          <path d={drawing.rms} />
+          <path className="tape-waveform-gaps" d={drawing.gaps} />
         </svg>
       ) : (
-        <span>{state === 'loading' ? 'Reading audio…' : 'No waveform'}</span>
+        <span>{loading ? 'Reading audio…' : 'No waveform'}</span>
       )}
     </div>
   );
 }
 
 export function TapeWaveform({ index, mediaUrl, duration }: TapeWaveformProps) {
-  const [result, setResult] = useState<{ mediaUrl: string; waveform: PreviewWaveform } | null>(null);
-  const waveform = result?.mediaUrl === mediaUrl ? result.waveform : null;
+  const [result, setResult] = useState<{ key: string; waveform: PreviewWaveform | null }>();
+  const key = `${index}:${mediaUrl}`;
+  const current = result?.key === key ? result : undefined;
 
   useEffect(() => {
     if (!mediaUrl) return;
     const controller = new AbortController();
     loadPreviewWaveform(index, controller.signal)
-      .then(response => {
-        if (!controller.signal.aborted) setResult({ mediaUrl, waveform: response });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setResult({ mediaUrl, waveform: { duration: 0, peaks: [] } });
+      .catch(() => null)
+      .then(waveform => {
+        if (!controller.signal.aborted) setResult({ key, waveform });
       });
     return () => controller.abort();
-  }, [index, mediaUrl]);
+  }, [index, key, mediaUrl]);
 
-  const drawing = useMemo(() => {
-    if (!waveform?.peaks.length || duration <= 0 || waveform.duration <= 0) return '';
-    const scale = waveform.duration / duration / waveform.peaks.length;
-    return waveform.peaks.map((peak, index) => drawTapePeak((index + 0.5) * scale, peak)).join(' ');
-  }, [waveform, duration]);
+  const spans = useMemo(() => current?.waveform?.bins.length
+    ? [{ start: 0, end: Math.min(duration, current.waveform.duration), sourceStart: 0, waveform: current.waveform }]
+    : [], [current, duration]);
 
-  const state = !mediaUrl ? 'empty' : !waveform ? 'loading' : drawing ? 'ready' : 'empty';
-
-  return <TapeWaveformDisplay drawing={drawing} state={state} testId="tape-waveform" />;
+  return <TapeWaveformDisplay spans={spans} duration={duration} loading={Boolean(mediaUrl && !current)} testId="tape-waveform" />;
 }

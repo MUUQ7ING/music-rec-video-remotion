@@ -3,14 +3,16 @@ import type { ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { loadPreviewWaveform, type PreviewWaveform } from '../api/client';
 import { useStudioStore } from '../state/useStudioStore';
 import { fmtSec, parseSec } from '../utils/time';
-import { drawTapePeak, TapeWaveformDisplay } from './TapeWaveform';
+import { TapeWaveformDisplay, type WaveformSpan } from './TapeWaveform';
 
 type TapeSegment = ExpandedSegment & {
   start: number;
   next: number;
 };
 
-function SequenceWaveform({ segments, fps, frames }: { segments: TapeSegment[]; fps: number; frames: number }) {
+function SequenceWaveform({ segments, fps, firstFrame, endFrame }: {
+  segments: TapeSegment[]; fps: number; firstFrame: number; endFrame: number;
+}) {
   const { mediaVersion, mediaSyncPending } = useStudioStore();
   const sources = useMemo(() => {
     const media = new Map<number, string>();
@@ -32,7 +34,7 @@ function SequenceWaveform({ segments, fps, frames }: { segments: TapeSegment[]; 
       for (const [index] of JSON.parse(sources) as [number, string][]) {
         const waveform = await loadPreviewWaveform(index, controller.signal).catch(() => null);
         if (controller.signal.aborted) return;
-        if (waveform?.peaks.length && waveform.duration > 0) {
+        if (waveform?.bins.length && waveform.duration > 0) {
           waveforms.set(index, waveform);
           setResult({ key: requestKey, waveforms: new Map(waveforms), loading: true });
         }
@@ -45,45 +47,50 @@ function SequenceWaveform({ segments, fps, frames }: { segments: TapeSegment[]; 
   }, [mediaSyncPending, requestKey, sources]);
 
   const current = !mediaSyncPending && result?.key === requestKey ? result : undefined;
-  const drawing = useMemo(() => {
-    if (!current || frames <= 0) return '';
-    const paths: string[] = [];
+  const spans = useMemo(() => {
+    const visible: WaveformSpan[] = [];
     for (const segment of segments) {
-      const waveform = current.waveforms.get(segment.songIndex);
-      if (!waveform) continue;
-
-      const start = Math.max(0, Math.round(parseSec(segment.clip.start) * fps)) / fps;
-      const end = Math.min(waveform.duration, start + (segment.next - segment.start) / fps);
-      if (end <= start) continue;
-
-      const binSeconds = waveform.duration / waveform.peaks.length;
-      const first = Math.floor(start / binSeconds);
-      const last = Math.min(waveform.peaks.length, Math.ceil(end / binSeconds));
-      for (let bin = first; bin < last; bin += 1) {
-        const center = (Math.max(start, bin * binSeconds) + Math.min(end, (bin + 1) * binSeconds)) / 2;
-        const frame = segment.start + (center - start) * fps;
-        paths.push(drawTapePeak(frame / frames, waveform.peaks[bin]));
-      }
+      const waveform = current?.waveforms.get(segment.songIndex);
+      const start = Math.max(firstFrame, segment.start);
+      const end = Math.min(endFrame, segment.next);
+      if (!waveform || end <= start) continue;
+      const sourceFrame = Math.max(0, Math.round(parseSec(segment.clip.start) * fps));
+      visible.push({
+        start: (start - firstFrame) / fps,
+        end: (end - firstFrame) / fps,
+        sourceStart: (sourceFrame + start - segment.start) / fps,
+        waveform,
+      });
     }
-    return paths.join(' ');
-  }, [current, fps, frames, segments]);
+    return visible;
+  }, [current, fps, firstFrame, endFrame, segments]);
 
-  const state = drawing ? 'ready' : sources !== '[]' && current?.loading !== false ? 'loading' : 'empty';
-  return <TapeWaveformDisplay drawing={drawing} state={state} testId="sequence-tape-waveform" />;
+  return <TapeWaveformDisplay
+    spans={spans}
+    duration={(endFrame - firstFrame) / fps}
+    loading={sources !== '[]' && current?.loading !== false}
+    testId="sequence-tape-waveform"
+  />;
 }
 
-export function SequenceTape({ segments, fps, frames, position, selectedIndex, onSeek }: {
+export function SequenceTape({ segments, fps, frames, position, selectedIndex, zoomed, onSeek }: {
   segments: TapeSegment[];
   fps: number;
   frames: number;
   position: number;
   selectedIndex: number;
+  zoomed: boolean;
   onSeek: (frame: number) => void;
 }) {
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
-  const maxFrame = Math.max(0, frames - 1);
-  const shownFrame = Math.min(maxFrame, position);
-  const percent = (frame: number) => `${100 * frame / Math.max(1, maxFrame)}%`;
+  const selected = segments[selectedIndex];
+  const zoomClip = zoomed ? selected : undefined;
+  const firstFrame = zoomClip?.start ?? 0;
+  const endFrame = zoomClip?.next ?? frames;
+  const maxFrame = Math.max(firstFrame, endFrame - 1);
+  const shownFrame = Math.max(firstFrame, Math.min(maxFrame, position));
+  const frameRange = Math.max(1, maxFrame - firstFrame);
+  const percent = (frame: number) => `${100 * (frame - firstFrame) / frameRange}%`;
   const describe = (frame: number) => {
     const index = segments.findIndex(segment => frame < segment.next);
     const segment = segments[index];
@@ -96,22 +103,20 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, o
 
   return (
     <>
-      <div className="tape-readout mono">
-        <span>TAPE</span>
-        <span>{fmtSec(shownFrame / fps)} / {fmtSec(frames / fps)}</span>
-      </div>
+      <div className="tape-readout mono">TAPE</div>
       <div
         className="scrubber-track sequence-tape-track"
         onPointerMove={event => {
           if (event.pointerType === 'touch') return;
           const bounds = event.currentTarget.getBoundingClientRect();
           const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / Math.max(1, bounds.width)));
-          setHoverFrame(Math.round(ratio * maxFrame));
+          setHoverFrame(firstFrame + Math.round(ratio * (maxFrame - firstFrame)));
         }}
         onPointerLeave={() => setHoverFrame(null)}
       >
         <div className="sequence-segment-marks" aria-hidden="true">
           {segments.map((segment, index) => {
+            if (zoomClip && index !== selectedIndex) return null;
             const transition = Math.max(segment.transitionAfterFrames, segment.overlayAfterFrames);
             return (
               <span
@@ -127,7 +132,7 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, o
             );
           })}
         </div>
-        <SequenceWaveform segments={segments} fps={fps} frames={frames} />
+        <SequenceWaveform segments={segments} fps={fps} firstFrame={firstFrame} endFrame={endFrame} />
         <div className="scrubber-ticks" aria-hidden="true" />
         <div className="scrubber-head" style={{ left: `min(${percent(shownFrame)}, calc(100% - 2px))` }} aria-hidden="true" />
         <input
@@ -135,12 +140,12 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, o
           type="range"
           aria-label="Sequence playhead"
           aria-valuetext={describe(shownFrame)}
-          min={0}
+          min={firstFrame}
           max={maxFrame}
           value={shownFrame}
           onChange={event => onSeek(Number(event.target.value))}
         />
-        {hoverFrame !== null && (
+        {hoverFrame !== null && hoverFrame >= firstFrame && hoverFrame <= maxFrame && (
           <output className="sequence-tape-hint" aria-hidden="true">{describe(hoverFrame)}</output>
         )}
       </div>

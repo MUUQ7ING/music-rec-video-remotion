@@ -29,8 +29,8 @@ export function ReasonPanel({ onStamp, bilingual = true }: { onStamp?: (index: n
           value={reasonMode}
           onChange={setClipReasonMode}
           options={[
-            { value: 'auto', label: 'Auto timing', icon: 'zap', testId: 'reason-mode-auto' },
-            { value: 'manual', label: 'Manual timing', icon: 'edit', testId: 'reason-mode-manual' },
+            { value: 'auto', label: 'AUTO', testId: 'reason-mode-auto' },
+            { value: 'manual', label: 'MANUAL', testId: 'reason-mode-manual' },
           ]}
         />
       </div>

@@ -46,11 +46,24 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export interface PreviewWaveform {
   duration: number;
-  peaks: number[];
+  bin_seconds: number;
+  bins: [min: number, max: number, rms: number | null][];
 }
 
-export function loadPreviewWaveform(index: number, signal: AbortSignal): Promise<PreviewWaveform> {
-  return requestJson<PreviewWaveform>(`/api/waveform/${index}`, { signal });
+export async function loadPreviewWaveform(index: number, signal: AbortSignal): Promise<PreviewWaveform | null> {
+  const response = await requestJson<(PreviewWaveform | { duration: number; peaks: number[] }) | null>(
+    `/api/waveform/${index}`, { signal },
+  );
+  if (!response || !Number.isFinite(response.duration) || response.duration <= 0) return null;
+  if ('bins' in response && Array.isArray(response.bins) && response.bin_seconds > 0) return response;
+  if ('peaks' in response && Array.isArray(response.peaks) && response.peaks.length) {
+    return {
+      duration: response.duration,
+      bin_seconds: response.duration / response.peaks.length,
+      bins: response.peaks.map(peak => [-peak, peak, null]),
+    };
+  }
+  return null;
 }
 
 export function normalizeSong(raw: Partial<SongItem>): SongItem {
@@ -200,11 +213,12 @@ export async function downloadSingleApi(
   idx: number,
   force = true,
   quality = '1080',
+  candidateUrl?: string,
 ): Promise<{ status: string; message?: string; queue_count?: number }> {
-  return requestJson('/api/download_single', {
+  return requestJson(candidateUrl ? '/api/download_candidate' : '/api/download_single', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ index: idx, force, quality }),
+    body: JSON.stringify({ index: idx, force, quality, candidate_url: candidateUrl }),
   });
 }
 

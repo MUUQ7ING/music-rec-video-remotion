@@ -144,13 +144,6 @@
   color: #f4f6fb;
 }
 
-.shell .te-btn[data-testid='transport-play']:not(.te-btn-ghost) {
-  --key-edge: #33704a;
-  background: linear-gradient(#a6eab7, #67c57f);
-  color: #122e1d;
-  border-color: #34744c;
-}
-
 .shell .te-input,
 .shell .te-select,
 .shell .te-textarea,
@@ -191,7 +184,6 @@
   color: #b2dbcb;
 }
 
-.shell .screen-bar span:last-child { color: #a9f6d7; }
 .shell .scrubber-track { box-shadow: var(--recess); }
 .shell .scrubber-handle { background: linear-gradient(#ffd4a8, #ed8c48); color: #3d2313; }
 
@@ -209,6 +201,7 @@
 .tape-readout {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 8px;
   color: var(--ink-dim);
   font-size: var(--type-legend);
@@ -235,7 +228,10 @@
 }
 
 .tape-waveform svg { width: 100%; height: 100%; }
-.tape-waveform path { fill: none; stroke: #85d8bd; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.tape-waveform path { fill: none; stroke: var(--monitor-signal); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+.tape-waveform .tape-waveform-peaks { stroke: #488f7e; }
+.tape-waveform .tape-waveform-gaps { stroke: #8f9b9c; }
 
 .tape-waveform span {
   font: var(--type-legend) var(--font-mono);
@@ -433,32 +429,6 @@
 
 .shell .monitor-col .screen-bezel { min-height: 150px; }
 
-.monitor-col:fullscreen,
-.sequence-monitor:fullscreen {
-  width: 100vw;
-  height: 100vh;
-  padding: 12px;
-  gap: 10px;
-  background: var(--module-face);
-}
-
-.sequence-monitor:fullscreen {
-  display: flex;
-  flex-direction: column;
-  container-type: size;
-}
-
-.monitor-col:fullscreen .screen-bezel,
-.sequence-monitor:fullscreen .screen-bezel { min-height: 0; flex: 1; }
-
-.monitor-col:fullscreen .screen-stage {
-  flex: 1;
-  height: auto;
-  max-height: none;
-}
-
-.sequence-monitor:fullscreen > .reason-col { display: none; }
-
 .shell .side-stack .panel-box {
   border-width: 1px;
   border-radius: var(--radius-panel);
@@ -592,21 +562,6 @@
   color: var(--ink);
   border-color: var(--border);
 }
-
-.shell .fx-bank .mod-key {
-  min-height: 37px;
-  background: var(--key-face);
-  box-shadow: var(--key-relief);
-}
-
-.shell .fx-bank .mod-key.on {
-  border-color: var(--border-ink);
-  color: var(--ink-dim);
-  font-weight: 400;
-  box-shadow: var(--key-relief);
-}
-
-.shell .fx-bank .mod-key.on .mod-key-code { color: var(--ink-mute); }
 
 .shell .fx-bank .mod-key.on .te-led {
   background: var(--signal-export);
@@ -796,13 +751,6 @@
   border-color: #a33812;
 }
 
-.shell .te-btn[data-testid='transport-play']:not(.te-btn-ghost) {
-  --key-edge: #181c21;
-  background: linear-gradient(#434340, #292927);
-  color: #f7f7f2;
-  border-color: #222220;
-}
-
 .shell .scrubber-range { background: #e5955030; border-color: #ecaa73; }
 .shell .scrubber-handle { background: linear-gradient(#f7f6ed, #c6cac2); color: #292d2a; }
 
@@ -812,21 +760,24 @@
 }
 
 .shell :is(.monitor-col, .sequence-monitor) .screen-stage {
+  background: #0f100f;
+}
+
+.shell :is(.monitor-col, .sequence-monitor) .screen-stage:has(.monitor-picture:not([hidden]) .screen-empty):not(:fullscreen) {
   background: radial-gradient(circle, #5b5c5533 .8px, transparent 1.2px) 0 0 / 5px 5px, #0f100f;
 }
 
 .shell :is(.monitor-col, .sequence-monitor) .monitor-glass-heading,
 .shell :is(.monitor-col, .sequence-monitor) .meter-strip {
-  background: linear-gradient(160deg, #1d201e, var(--monitor-glass));
+  background: var(--monitor-glass);
   border-color: #333630;
   color: #b9beb5;
 }
 
 .shell :is(.monitor-col, .sequence-monitor) .monitor-glass-heading {
-  min-height: 48px;
-  align-items: baseline;
+  min-height: 32px;
   gap: 8px;
-  padding: 6px 12px 7px;
+  padding: 3px 9px;
   font-size: var(--type-label);
   letter-spacing: .02em;
 }
@@ -844,14 +795,13 @@
 
 .monitor-playhead {
   color: var(--monitor-glass-ink);
-  font-size: clamp(var(--type-readout), 2.4vw, var(--type-display));
-  font-weight: 350;
+  font-size: clamp(16px, 1.4vw, 22px);
+  font-weight: 500;
   line-height: 1;
-  letter-spacing: -.055em;
+  letter-spacing: -.025em;
 }
 
 .monitor-duration { font-size: var(--type-label); }
-.shell .tape-readout > span:last-child,
 .shell .io-readout { font-variant-numeric: tabular-nums; }
 .shell .tape-readout,
 .shell .io-label,
@@ -912,7 +862,6 @@
 
 @media (max-width: 1060px) {
   .shell :is(.monitor-col, .sequence-monitor) .screen-stage { max-height: clamp(115px, 23vh, 198px); }
-  .shell :is(.monitor-col, .sequence-monitor) .monitor-glass-heading { min-height: 38px; }
 }
 
 .shell .workspace {
@@ -1227,7 +1176,7 @@
 
 .shell .full-edit {
   container-type: size;
-  --sequence-controls-space: 350px;
+  --sequence-controls-space: 320px;
   --sequence-gap: 6px;
   --sequence-size: clamp(310px, var(--sequence-width, var(--default-inspector-width)), 100% - 350px);
   gap: 0;
@@ -1264,11 +1213,6 @@
   flex: none;
   height: auto;
   max-height: max(160px, calc(100cqh - var(--sequence-controls-space)));
-}
-
-.shell .sequence-monitor:fullscreen .screen-stage {
-  flex: 1 1 0;
-  max-height: none;
 }
 
 .sequence-transport {
@@ -1438,8 +1382,7 @@
 }
 
 .shell .te-btn:not(.te-btn-ghost):active:not(:disabled),
-.shell .tab-btn:active,
-.shell .fx-bank .mod-key:active {
+.shell .tab-btn:active {
   transform: translateY(2px);
   box-shadow: var(--key-depressed);
 }
@@ -1576,23 +1519,6 @@
 
 .shell .andeus-tabs [role='tablist'] { max-width: 100%; }
 .shell .source-mode-seg [role='tablist'] { flex-wrap: wrap; }
-
-.shell .cand-card {
-  border-radius: var(--material-key-radius);
-  box-shadow: inset 0 1px 0 var(--highlight), 0 2px 0 var(--key-edge);
-}
-
-.shell .cand-select.andeus-key {
-  display: grid;
-  width: 100%;
-  padding: 3px;
-  text-align: start;
-  gap: 5px;
-}
-
-.shell .cand-card > .cand-foot {
-  padding: 5px 7px 7px;
-}
 
 .shell .asset-diagnostics > summary {
   margin: 3px;
@@ -1937,4 +1863,35 @@
   width: auto;
   min-width: 46px;
   padding-inline: 6px;
+}
+
+.fullscreen-controls {
+  display: none;
+}
+
+.shell :is(.monitor-col, .sequence-monitor) .screen-stage:fullscreen {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  background: #000;
+  outline: none;
+}
+
+.screen-stage:fullscreen .fullscreen-controls {
+  position: absolute;
+  inset: auto 0 0 auto;
+  z-index: 2;
+  display: flex;
+  padding: 14px;
+  opacity: 0;
+}
+
+.screen-stage:fullscreen .fullscreen-controls:hover,
+.screen-stage:fullscreen .fullscreen-controls:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .screen-stage:fullscreen .fullscreen-controls { opacity: 1; }
 }

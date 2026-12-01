@@ -191,6 +191,7 @@
   --shell-drop: 0 2px 0 #aaa79c, 0 4px 0 #8582776e, 0 16px 22px -10px #37352d69, 0 30px 55px -19px #37352d57;
   --signal-export: #c84617;
   --monitor-glass: #141615;
+  --monitor-signal: #85d8bd;
   --material-key-radius: 6px;
   --material-key-edge: inset 0 1px 0 var(--highlight), inset 0 -2px 0 var(--key-edge), 0 2px 0 var(--key-edge);
   --selection-signal: #e5521a;
@@ -204,7 +205,7 @@
   --lyrics-selection: color-mix(in srgb, var(--screen-blue) 65%, #6e777f);
   --tape-selection: color-mix(in srgb, var(--screen-orange) 35%, transparent);
   --tape-selection-edge: color-mix(in srgb, var(--screen-orange) 68%, var(--monitor-glass-ink));
-  --tape-transition-stripes: repeating-linear-gradient(135deg, var(--screen-yellow) 0 1px, color-mix(in srgb, var(--screen-yellow) 25%, transparent) 1px 3px);
+  --tape-transition-stripes: repeating-linear-gradient(135deg, #b9d3cb80 0 1px, #b9d3cb22 1px 3px);
 }
 
 [data-theme='dark'] .shell {

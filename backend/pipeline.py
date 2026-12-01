@@ -93,6 +93,8 @@ def worker_download_single(
     force: bool,
     quality: str,
     song_key: Optional[tuple[str, str, str]] = None,
+    candidate_url: str | None = None,
+    source_snapshot: tuple[str | None, str, str | None] | None = None,
 ) -> None:
     try:
         data = playlist_service.load_playlist()
@@ -105,7 +107,11 @@ def worker_download_single(
         song = songs[resolved_index]
         effective_key = song_key if song_key is not None else playlist_service.make_song_key(song)
         title, artist = song.get("title", ""), song.get("artist", "")
-        url = song.get("youtube_url", "").strip()
+        saved_url = (song.get("youtube_url") or "").strip()
+        if source_snapshot and source_snapshot != (data.get("project_id"), saved_url, song.get("media_source")):
+            tasks.log("歌曲来源已变化，跳过候选视频下载")
+            return
+        url = candidate_url or saved_url
         tasks.set_progress(current_song=f"{artist} - {title}", progress_percent=15)
 
         auto_found_url = False
@@ -133,6 +139,9 @@ def worker_download_single(
         if out_path is not None:
             with playlist_service.playlist_lock:
                 latest = playlist_service.load_playlist()
+                if source_snapshot and latest.get("project_id") != source_snapshot[0]:
+                    tasks.log("项目已变化，跳过绑定候选视频")
+                    return
                 latest_songs = latest.get("songs", [])
                 target_idx = playlist_service.resolve_song_index(latest_songs, resolved_index, effective_key)
                 if target_idx is None:
@@ -142,11 +151,15 @@ def worker_download_single(
                 if (target_song.get("youtube_url", "").strip() != song.get("youtube_url", "").strip()
                         or target_song.get("media_source") != song.get("media_source")):
                     return
-                if auto_found_url and not target_song.get("youtube_url", "").strip():
+                if candidate_url or (auto_found_url and not target_song.get("youtube_url", "").strip()):
                     target_song["youtube_url"] = url
                 target_model = schema.SongItem.model_validate(target_song)
                 new_raw = out_path.relative_to(settings.base_dir).as_posix()
                 previous_mv = source_media.replace_media(target_model, "video_url", new_raw)
+                if candidate_url:
+                    target_model.media_source = "video_url"
+                    target_model.file_path = new_raw
+                    target_model.normalized_path = ""
                 target_song.update(target_model.model_dump())
                 playlist_service.save_playlist(latest)
                 for path in playlist_service.cleanup_replaced_mv(previous_mv, new_raw, latest):

@@ -66,7 +66,7 @@ export function MeterStrip() {
     };
   }, [isPlaying, activeMediaUrl, videoRef]);
 
-  const lufsText = snap.active && snap.hasSignal ? `${snap.lufs.toFixed(1)} LUFS` : '-14 LUFS';
+  const lufsText = snap.active && snap.hasSignal ? `${snap.lufs.toFixed(1)} LUFS` : '— LUFS';
   const normReady = Boolean(activeSong?.has_normalized);
 
   return <MeterDisplay
@@ -76,7 +76,7 @@ export function MeterStrip() {
     peakRight={peakSegR}
     signal={snap.hasSignal}
     clipping={clipHold}
-    status={<><span>{lufsText}</span><span className={normReady ? 'te-led green' : 'te-led amber'} /><span>{normReady ? 'NORM READY' : 'RAW'}</span></>}
+    status={<><span>{lufsText}</span><span className={normReady ? 'te-led green' : 'te-led off'} /><span>{normReady ? 'NORM READY' : 'RAW'}</span></>}
   />;
 }
 
@@ -112,7 +112,7 @@ function MeterDisplay({ left, right, peakLeft = 0, peakRight = 0, signal, clippi
         </span>
       </div>
 
-      <div className="meter-bars">
+      <div className="meter-bars" title="Level scale: −60 to +6 dBFS">
         {([[left, peakLeft, 'L'], [right, peakRight, 'R']] as const).map(([level, peak, channel]) => (
           <div key={channel} className="meter-ch-row">
             <span className="meter-ch-label">{channel}</span>
@@ -120,21 +120,13 @@ function MeterDisplay({ left, right, peakLeft = 0, peakRight = 0, signal, clippi
               {SEGMENTS.map(idx => {
                 const lit = idx < level;
                 const peakMark = !lit && idx === peak - 1;
-                const zone = idx >= 20 ? 'hot' : idx >= 16 ? 'mid' : '';
-                return <span key={idx} className={`meter-seg ${zone}${lit ? ' lit' : ''}${peakMark ? ' peak' : ''}`} />;
+                const zone = idx >= 20 ? ' hot' : idx >= 16 ? ' mid' : '';
+                return <span key={idx} className={`meter-seg${zone}${lit ? ' lit' : ''}${peakMark ? ' peak' : ''}`} />;
               })}
             </div>
           </div>
         ))}
 
-        <div className="meter-scale">
-          <span style={{ left: '0%' }}>-60</span>
-          <span style={{ left: '54.5%', transform: 'translateX(-50%)' }}>-24</span>
-          <span style={{ left: '72.7%', transform: 'translateX(-50%)' }}>-12</span>
-          <span style={{ left: '81.8%', transform: 'translateX(-50%)' }}>-6</span>
-          <span style={{ left: '90.9%', transform: 'translateX(-50%)' }}>0</span>
-          <span style={{ right: '0%' }}>+6</span>
-        </div>
       </div>
 
       <div className="meter-status">{status}</div>

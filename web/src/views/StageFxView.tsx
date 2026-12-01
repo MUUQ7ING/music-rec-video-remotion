@@ -1,3 +1,5 @@
+import { PresetEncoder } from '../components/ui/PresetEncoder';
+import type { StagePresetDraft } from '../state/useStagePresetDraft';
 import { TrackDeleteKey, TrackDetailsFields } from '../components/TrackDetailsFields';
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { IconKey } from '../components/ui/IconKey';
@@ -16,7 +18,10 @@ import {
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
-export function StageFxView({ embedded = false, compact = false, children }: { embedded?: boolean; compact?: boolean; children?: ReactNode }) {
+export function StageFxView({ embedded = false, compact = false, children, draft, onDraftChange }: {
+  embedded?: boolean; compact?: boolean; children?: ReactNode;
+  draft: StagePresetDraft | null; onDraftChange: (draft: StagePresetDraft | null) => void;
+}) {
   const {
     activeSong,
     activeClip,
@@ -44,8 +49,6 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
   const transitionStyle = activeSong.transition_style || 'inherit';
   const txActive = transitionStyle !== 'inherit';
   const visualActive = effect !== 'auto' && effect !== 'inherit';
-  const transitionLabel = TRANSITION_OPTIONS.find(option => option.value === transitionStyle)?.label;
-  const visualLabel = VISUAL_EFFECT_OPTIONS.find(option => option.value === effect)?.label;
   const modsActive = mods.length > 0;
   const hudActive =
     activeSong.lyrics_enabled === false || (activeSong.shadow_boost || 'auto') !== 'auto';
@@ -74,7 +77,6 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
               <IconKey
                 icon="save"
                 label="保存修改"
-                variant="accent"
                 size="xs"
                 disabled={isSaving}
                 data-testid="meta-save-btn"
@@ -84,45 +86,36 @@ export function StageFxView({ embedded = false, compact = false, children }: { e
           >
             <div className="fx-bank">
               <div className="fx-block fx-selectors">
-                <label className={txActive ? 'fx-select-field active' : 'fx-select-field'}>
-                  <span className="fx-block-head">
-                    <span className="fx-block-title">TRANSITION</span>
-                    <span className="te-tag">{txActive ? 'CUSTOM' : 'INHERIT'}</span>
-                  </span>
-                  <select
-                    className="te-select"
-                    data-testid="fx-transition-select"
-                    aria-label="转场"
-                    title={transitionLabel ?? '跟随全局默认转场'}
-                    value={transitionStyle}
-                    onChange={(e) => updateActiveSongField('transition_style', e.target.value)}
-                  >
-                    <option value="inherit">跟随全局</option>
-                    {TRANSITION_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className={visualActive ? 'fx-select-field active' : 'fx-select-field'}>
-                  <span className="fx-block-head">
-                    <span className="fx-block-title">{clipScoped ? `CLIP ${activeClipIdx + 1} FX` : 'VISUAL STAGE'}</span>
-                    <span className="te-tag">{effect === 'inherit' ? 'INHERIT' : visualActive ? 'CUSTOM' : 'AUTO'}</span>
-                  </span>
-                  <select
-                    className="te-select"
-                    data-testid="fx-visual-select"
-                    aria-label="舞台效果"
-                    title={visualLabel ?? '跟随曲目效果'}
-                    value={effect}
-                    onChange={(e) => setClipVisualEffect(e.target.value)}
-                  >
-                    {clipScoped && <option value="inherit">跟随曲目</option>}
-                    {VISUAL_EFFECT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.value === 'auto' ? '自动' : opt.label}</option>
-                    ))}
-                  </select>
-                </label>
+                <PresetEncoder
+                  label="TRANSITION"
+                  tone="blue"
+                  status={txActive ? 'CUSTOM' : 'INHERIT'}
+                  options={[{ value: 'inherit', label: '跟随全局' }, ...TRANSITION_OPTIONS]}
+                  value={transitionStyle}
+                  preview={draft?.kind === 'transition' ? draft.value : undefined}
+                  testId="fx-transition-select"
+                  onBrowse={value => onDraftChange(value === transitionStyle ? null : { kind: 'transition', value })}
+                  onConfirm={value => {
+                    updateActiveSongField('transition_style', value);
+                    onDraftChange(null);
+                  }}
+                  onCancel={() => onDraftChange(null)}
+                />
+                <PresetEncoder
+                  label={clipScoped ? `CLIP ${activeClipIdx + 1} FX` : 'VISUAL STAGE'}
+                  tone="orange"
+                  status={effect === 'inherit' ? 'INHERIT' : visualActive ? 'CUSTOM' : 'AUTO'}
+                  options={clipScoped ? [{ value: 'inherit', label: '跟随曲目' }, ...VISUAL_EFFECT_OPTIONS] : VISUAL_EFFECT_OPTIONS}
+                  value={effect}
+                  preview={draft?.kind === 'visual' ? draft.value : undefined}
+                  testId="fx-visual-select"
+                  onBrowse={value => onDraftChange(value === effect ? null : { kind: 'visual', value })}
+                  onConfirm={value => {
+                    setClipVisualEffect(value);
+                    onDraftChange(null);
+                  }}
+                  onCancel={() => onDraftChange(null)}
+                />
               </div>
 
               <div className={modsActive ? 'fx-block active' : 'fx-block'}>

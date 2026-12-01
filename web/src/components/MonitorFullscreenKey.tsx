@@ -1,34 +1,40 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { IconKey } from './ui/IconKey';
 
 export function MonitorFullscreenKey({ target }: { target: '.monitor-col' | '.sequence-monitor' }) {
   const { notifyError } = useStudioStore();
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const trigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    const handleFullscreenChange = () => setIsFullscreen(document.fullscreenElement?.matches(target) ?? false);
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, [target]);
+    const restoreFocus = () => {
+      if (document.fullscreenElement || !trigger.current) return;
+      trigger.current.focus({ preventScroll: true });
+      trigger.current = null;
+    };
+    document.addEventListener('fullscreenchange', restoreFocus);
+    return () => document.removeEventListener('fullscreenchange', restoreFocus);
+  }, []);
 
-  const toggleFullscreen = async (event: MouseEvent<HTMLButtonElement>) => {
-    const monitor = event.currentTarget.closest<HTMLElement>(target);
-    if (!monitor) return;
+  const enterFullscreen = async (event: MouseEvent<HTMLButtonElement>) => {
+    const stage = event.currentTarget.closest(target)?.querySelector<HTMLElement>('.screen-stage');
+    if (!stage) return;
+    trigger.current = event.currentTarget;
     try {
-      if (document.fullscreenElement === monitor) await document.exitFullscreen();
-      else await monitor.requestFullscreen();
+      await stage.requestFullscreen();
+      stage.focus({ preventScroll: true });
     } catch {
+      trigger.current = null;
       notifyError('无法切换视频全屏');
     }
   };
 
   return (
     <IconKey
-      icon={isFullscreen ? 'exit-fullscreen' : 'fullscreen'}
-      label={isFullscreen ? 'Exit video fullscreen' : 'Fullscreen video'}
+      icon="fullscreen"
+      label="Fullscreen video"
       data-testid="fullscreen-btn"
-      onClick={toggleFullscreen}
+      onClick={enterFullscreen}
     />
   );
 }

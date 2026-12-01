@@ -2,7 +2,7 @@ import { ConsoleDrawer } from './ConsoleDrawer';
 import { isPublicDemo } from '../api/publicDemo';
 import { ProjectSelector } from './ProjectSelector';
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '@andeus/ui';
+import { Icon } from './ui/Icon';
 import { IconKey } from './ui/IconKey';
 import { Segmented } from './ui/Segmented';
 import { useStudioStore } from '../state/useStudioStore';
@@ -43,8 +43,6 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
   if (dirty || saveState !== 'saved') chipClasses.push('dirty');
   if (saveState === 'error') chipClasses.push('error');
 
-  const ledTone =
-    saveState === 'error' ? 'red' : saveState === 'dirty' || dirty ? 'accent' : 'green';
   const chipLabel =
     isSaving
       ? 'SAVING'
@@ -53,6 +51,9 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
         : saveState === 'dirty' || dirty
           ? 'UNSAVED'
           : 'SAVED';
+
+  const ledTone = chipLabel === 'SAVED' ? 'green' : chipLabel === 'SAVING' ? 'amber' : 'red';
+  const ledPulse = chipLabel === 'UNSAVED' ? ' pulse' : '';
 
   const authReady = biliUser.logged_in && neteaseAudioCfg.configured;
 
@@ -97,7 +98,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
           data-state={saveState}
           role="status"
         >
-          <span className={`te-led ${ledTone}`} />
+          <span className={`te-led ${ledTone}${ledPulse}`} aria-hidden="true" />
           <span>{chipLabel}</span>
         </span>
       </div>
@@ -162,7 +163,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
             title={isPublicDemo ? 'Requires the local MRV-02 server' : 'Export MP4'}
             onClick={() => renderRemotionVideo()}
           >
-            <Icon name="download" size={16} aria-hidden="true" /> MP4
+            <Icon name="download" size={16} /> MP4
           </TactileButton>
         ) : (
           <IconKey icon="stop" label="Cancel export" variant="danger" data-testid="cancel-render-btn" onClick={() => cancelRemotionRender()} />

@@ -1,3 +1,4 @@
+import { useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
 import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
@@ -29,6 +30,7 @@ export function MonitorTrimView() {
     activeClip,
     playlist,
     seekTo,
+    togglePlay,
     onFxTimeUpdate,
     activeMediaUrl,
     trimTotalSec,
@@ -39,9 +41,8 @@ export function MonitorTrimView() {
     onVideoLoaded,
     onVideoTimeUpdate,
     onVideoPlayState,
-    setActiveTab,
-    downloadSingle,
   } = useStudioStore();
+  const stagePreset = useStagePresetDraft(`${activeTab}:${activeIdx}:${activeClipIdx}`);
   const trimCurrentSec = usePlaybackTime();
 
   const [showEffect, setShowEffect] = useState(isPublicDemo);
@@ -157,6 +158,21 @@ export function MonitorTrimView() {
     gridTemplateRows: `calc(${sideSplitPct}% - var(--module-seam) / 2) var(--module-seam) calc(${100 - sideSplitPct}% - var(--module-seam) / 2)`,
   };
 
+  const openEffectPreview = () => {
+    const exactSec = videoRef.current && Number.isFinite(videoRef.current.currentTime)
+      ? videoRef.current.currentTime
+      : trimCurrentSec;
+    videoRef.current?.pause();
+    fxInitialSecRef.current = exactSec;
+    setEffectPlaying(false);
+    setShowEffect(true);
+  };
+
+  const browseStagePreset = (draft: StagePresetDraft | null) => {
+    stagePreset.onDraftChange(draft);
+    if (draft?.kind === 'visual' && !showEffect) openEffectPreview();
+  };
+
   return (
     <div className="deck-body fill-mode">
       <div className="trim-grid">
@@ -194,9 +210,9 @@ export function MonitorTrimView() {
                 onClick={() => removeTrimClip(activeClipIdx)}
               />
             </div>
-            <IconKey
-              icon={showEffect ? 'eye' : 'zap'}
-              label={showEffect ? 'Source Preview' : 'FX Preview'}
+            <TactileButton
+              className="icon-key"
+              aria-label={showEffect ? 'Source Preview' : 'FX Preview'}
               size="xs"
               active={showEffect}
               aria-pressed={showEffect}
@@ -213,16 +229,12 @@ export function MonitorTrimView() {
                   setEffectPlaying(false);
                   setShowEffect(false);
                 } else {
-                  const exactSec = videoRef.current && Number.isFinite(videoRef.current.currentTime)
-                    ? videoRef.current.currentTime
-                    : trimCurrentSec;
-                  videoRef.current?.pause();
-                  fxInitialSecRef.current = exactSec;
-                  setEffectPlaying(false);
-                  setShowEffect(true);
+                  openEffectPreview();
                 }
               }}
-            />
+            >
+              FX
+            </TactileButton>
           </div>
 
           <MonitorScreen
@@ -230,6 +242,7 @@ export function MonitorTrimView() {
             duration={trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}
             label={`${showEffect ? 'FX' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
             meter={showEffect ? <MixMeterStrip mix={effectMix} /> : <MeterStrip />}
+            onTogglePlayback={() => showEffect ? effectPlayer.current?.toggle() : togglePlay()}
           >
             <div className="monitor-picture" hidden={showEffect}>
               {activeMediaUrl ? (
@@ -255,21 +268,6 @@ export function MonitorTrimView() {
                     fallback={null}
                   />
                   <div className="mono">{isPublicDemo ? 'COVER ONLY · ONLINE DEMO' : `NO VIDEO SIGNAL FOR TRACK ${activeIdx + 1}`}</div>
-                  {!isPublicDemo && <div className="empty-card-actions">
-                    <TactileButton
-                      size="sm"
-                      onClick={() => setActiveTab('source')}
-                    >
-                      前往 02 SOURCE MATRIX
-                    </TactileButton>
-                    <TactileButton
-                      variant="accent"
-                      size="sm"
-                      onClick={() => downloadSingle(activeIdx)}
-                    >
-                      队列下载 MV
-                    </TactileButton>
-                  </div>}
                 </div>
               )}
             </div>
@@ -278,6 +276,7 @@ export function MonitorTrimView() {
                 <Suspense fallback={<p>Loading FX preview…</p>}>
                   <TrackCompositionPreview
                     transportRef={effectPlayer}
+                    trackDraft={stagePreset.draft}
                     initialSourceSec={fxInitialSecRef.current}
                     onPlaybackChange={setEffectPlaying}
                     onSourceTimeChange={onFxTimeUpdate}
@@ -294,7 +293,7 @@ export function MonitorTrimView() {
           <ColumnDivider side="editor" />
           {activeTab !== 'trim' ? (
             <div className="song-inspector">
-              {activeTab === 'source' ? <SourceMatrixView /> : <StageFxView embedded />}
+              {activeTab === 'source' ? <SourceMatrixView /> : <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} />}
             </div>
           ) : <>
           <LyricsPanel onPreviewSeek={showEffect ? seekEffect : undefined} />

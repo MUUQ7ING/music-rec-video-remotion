@@ -385,6 +385,21 @@ def _expect_exact(locator, text, timeout=5000):
     expect(locator).to_have_text(text, timeout=timeout)
 
 
+def _select_fx_preset(page, test_id, value, *, confirm=True):
+    knob = page.get_by_test_id(test_id)
+    readout = page.get_by_test_id(f"{test_id}-readout")
+    if readout.get_attribute("data-value") != value:
+        knob.press("Home")
+        for _ in range(int(knob.get_attribute("aria-valuemax"))):
+            if readout.get_attribute("data-value") == value:
+                break
+            knob.press("ArrowRight")
+    assert readout.get_attribute("data-value") == value
+    if confirm:
+        knob.press("Enter")
+        assert readout.get_attribute("data-pending") == "false"
+
+
 def _seed_sync_lyrics_media(seeded_playlist):
     video_src = FIXTURE_MEDIA_DIR / "project-review.mp4"
     shutil.copyfile(video_src, seeded_playlist / "raw" / "song_a.mp4")
@@ -440,6 +455,10 @@ def test_empty_playlist_and_add_track(browser_page, seeded_playlist):
     page.get_by_test_id("empty-add-btn").click()
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
     _expect_contains(page.get_by_test_id("deck-title"), "未命名曲目")
+    monitor = page.get_by_test_id("monitor-screen")
+    _expect_contains(monitor, "NO VIDEO SIGNAL FOR TRACK 1")
+    assert monitor.get_by_role("button", name="前往 02 SOURCE MATRIX").count() == 0
+    assert monitor.get_by_role("button", name="队列下载 MV").count() == 0
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
         timeout=5000,
@@ -500,8 +519,11 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     expect(search).to_have_value("")
     search.fill("搜索结果 正确歌手")
     search.press("Enter")
-    expect(page.get_by_role("list", name="音乐搜索结果")).to_contain_text("正式专辑")
-    page.get_by_role("button", name="绑定 搜索结果 · 12345").click()
+    music_results = page.get_by_role("list", name="音乐搜索结果")
+    expect(music_results).to_contain_text("搜索结果")
+    music_results.get_by_role("button", name="搜索结果 正确歌手").click()
+    expect(page.get_by_test_id("music-candidate-detail")).to_contain_text("正式专辑")
+    page.get_by_role("button", name="绑定 搜索结果").click()
     expect(page.get_by_test_id("music-search")).to_have_count(0)
     expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
     details = page.get_by_test_id("source-track-details")
@@ -533,7 +555,7 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     search.fill("https://y.qq.com/n/ryqq/songDetail/QqSong01")
     assert page.get_by_role("button", name="解析链接").is_visible()
     search.press("Enter")
-    page.get_by_role("button", name="绑定 QQ 曲目 · QqSong01").click()
+    page.get_by_role("button", name="绑定 QQ 曲目").click()
     expect(page.get_by_test_id("music-search")).to_have_count(0)
     expect(details.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
     expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
@@ -547,6 +569,23 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     expect(page.get_by_test_id("meta-artist-input")).to_have_value("其他歌手")
     expect(page.get_by_test_id("meta-album-input")).to_have_value("翻唱")
     expect(page.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
+    page.get_by_test_id("tab-source").click()
+    panel = page.get_by_test_id("source-track-panel")
+    panel.get_by_test_id("track-rebind-music").click()
+    expect(search).to_be_focused()
+    expect(page.get_by_role("tab", name="QQ 音乐")).to_have_attribute("aria-selected", "true")
+    panel.get_by_role("button", name="取消重新搜歌").click()
+    expect(details.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
+    panel.get_by_test_id("track-rebind-music").click()
+    page.get_by_role("tab", name="网易云音乐").click()
+    search.fill("搜索结果 正确歌手")
+    search.press("Enter")
+    page.get_by_role("list", name="音乐搜索结果").get_by_role("button", name="搜索结果 正确歌手").click()
+    page.get_by_role("button", name="绑定 搜索结果").click()
+    expect(details.get_by_role("img", name="搜索结果 封面")).to_have_attribute("src", first_cover)
+    saved = json.loads((seeded_playlist / "playlist.json").read_text())
+    assert saved["songs"][-1]["netease_id"] == "12345"
+    assert not saved["songs"][-1].get("qq_music_id")
     runtime.assert_clean()
 
 
@@ -614,10 +653,18 @@ def test_monitor_fullscreen_toggle_matches_transport_key_size(browser_page):
     assert button_box["height"] == play_box["height"]
 
     button.click()
-    page.wait_for_function("() => document.fullscreenElement?.classList.contains('monitor-col')", timeout=3000)
-    expect(page.get_by_test_id("monitor-video")).to_be_visible()
-    expect(page.get_by_role("button", name="Exit video fullscreen")).to_be_visible()
-    page.get_by_test_id("fullscreen-btn").click()
+    stage = page.get_by_test_id("monitor-stage")
+    expect(stage).to_be_focused()
+    assert stage.evaluate("""stage => document.fullscreenElement === stage &&
+        stage.clientWidth === innerWidth && stage.clientHeight === innerHeight &&
+        !stage.querySelector('.screen-bar, .meter-strip, .scrubber-box')""")
+    video = stage.get_by_test_id("monitor-video")
+    expect(video).to_be_visible()
+    stage.press("Space")
+    page.wait_for_function("() => !document.querySelector('[data-testid=monitor-video]').paused")
+    stage.press("Space")
+    page.wait_for_function("() => document.querySelector('[data-testid=monitor-video]').paused")
+    stage.get_by_test_id("exit-fullscreen-btn").click()
     page.wait_for_function("() => !document.fullscreenElement", timeout=3000)
     expect(page.get_by_role("button", name="Fullscreen video")).to_be_visible()
     runtime.assert_clean()
@@ -638,13 +685,17 @@ def test_sequence_fullscreen_toggle_matches_transport_key_size(browser_page):
     assert button_box["height"] == play_box["height"]
 
     button.click()
-    page.wait_for_function("() => document.fullscreenElement?.classList.contains('sequence-monitor')", timeout=3000)
-    expect(page.get_by_test_id("monitor-screen")).to_be_visible()
-    expect(page.get_by_role("button", name="Exit video fullscreen")).to_be_visible()
-    frame = page.locator(".sequence-monitor .screen-frame").bounding_box()
-    meter = page.get_by_test_id("meter-strip").bounding_box()
-    assert frame["y"] + frame["height"] == pytest.approx(meter["y"] + meter["height"], abs=1)
-    page.get_by_test_id("fullscreen-btn").click()
+    stage = page.get_by_test_id("monitor-stage")
+    expect(stage).to_be_focused()
+    assert stage.evaluate("""stage => document.fullscreenElement === stage &&
+        stage.clientWidth === innerWidth && stage.clientHeight === innerHeight &&
+        !stage.querySelector('.screen-bar, .meter-strip, .scrubber-box')""")
+    picture = stage.locator(":scope > div").first.bounding_box()
+    bounds = stage.bounding_box()
+    assert picture["width"] / picture["height"] == pytest.approx(16 / 9, abs=0.01)
+    assert picture["x"] + picture["width"] / 2 == pytest.approx(bounds["width"] / 2, abs=1)
+    assert picture["y"] + picture["height"] / 2 == pytest.approx(bounds["height"] / 2, abs=1)
+    stage.get_by_test_id("exit-fullscreen-btn").click()
     page.wait_for_function("() => !document.fullscreenElement", timeout=3000)
     expect(page.get_by_role("button", name="Fullscreen video")).to_be_visible()
     runtime.assert_clean()
@@ -678,11 +729,12 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page):
     fullscreen.click()
     page.wait_for_function("() => document.fullscreenElement")
     page.mouse.move(0, 0)
-    fullscreen.hover()
+    exit_button = page.get_by_test_id("exit-fullscreen-btn")
+    exit_button.hover()
     expect(tooltip).to_have_text("Exit video fullscreen")
     expect(tooltip).to_be_visible()
     assert tooltip.evaluate("element => element.matches(':popover-open')")
-    fullscreen.click()
+    exit_button.click()
     expect(tooltip).to_be_hidden()
     runtime.assert_clean()
 
@@ -776,11 +828,20 @@ def test_theme_persistence_and_shell_navigation(browser_page):
     page.get_by_test_id("seq-name-input").dispatch_event("change")
     assert page.get_by_test_id("save-chip").get_attribute("data-state") == "dirty"
 
+    led = page.get_by_test_id("save-chip").locator(".te-led")
+    assert led.evaluate("element => element.classList.contains('red')")
+    assert led.evaluate("element => getComputedStyle(element).animationIterationCount") == "infinite"
+    page.emulate_media(reduced_motion="reduce")
+    assert led.evaluate("element => getComputedStyle(element).animationName") == "none"
+    page.emulate_media(reduced_motion="no-preference")
+
     page.keyboard.press("Control+s")
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
         timeout=5000,
     )
+    assert led.evaluate("element => element.classList.contains('green')")
+    assert led.evaluate("element => getComputedStyle(element).animationName") == "none"
     _assert_no_layout_overflow(
         page,
         required_testids=(
@@ -988,19 +1049,38 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     }""")
     start.fill("0:02.2")
     end.fill("0:03.3")
-    effect = page.get_by_test_id("fx-visual-select")
-    effect.select_option("cyber_hud")
-    expected = effect.input_value()
-    page.get_by_test_id("fx-mod-beat_pulse").click()
+    effect = page.get_by_test_id("fx-visual-select-readout")
+    _select_fx_preset(page, "fx-visual-select", "cyber_hud", confirm=False)
+    assert effect.get_attribute("data-pending") == "true"
+    page.get_by_test_id("fx-visual-select").press("Escape")
+    assert effect.get_attribute("data-value") == "inherit"
+    _select_fx_preset(page, "fx-visual-select", "cyber_hud", confirm=False)
+    page.get_by_test_id("fx-visual-select").click()
+    assert effect.get_attribute("data-pending") == "false"
+    expected = effect.get_attribute("data-value")
+    modifier = page.get_by_test_id("fx-mod-beat_pulse")
+    sample_key = page.get_by_test_id("batch-menu-btn")
+    background = "element => getComputedStyle(element).backgroundColor"
+    raised_color = sample_key.evaluate(background)
+    assert modifier.evaluate(background) == raised_color
+    assert modifier.evaluate("element => getComputedStyle(element).boxShadow") == sample_key.evaluate(
+        "element => getComputedStyle(element).boxShadow"
+    )
+    modifier.click()
+    page.mouse.move(0, 0)
+    assert modifier.evaluate(background) == raised_color
+    assert modifier.evaluate("element => getComputedStyle(element).boxShadow") != sample_key.evaluate(
+        "element => getComputedStyle(element).boxShadow"
+    )
     page.get_by_test_id("clip-pill-0").click()
     assert start.input_value() == "0:01.0"
     assert end.input_value() == "0:05.0"
-    assert effect.input_value() == "inherit"
+    assert effect.get_attribute("data-value") == "inherit"
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "false"
     page.get_by_test_id("clip-pill-1").click()
     assert start.input_value() == "0:02.2"
     assert end.input_value() == "0:03.3"
-    assert effect.input_value() == expected
+    assert effect.get_attribute("data-value") == expected
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "true"
     page.get_by_test_id("meta-save-btn").click()
     _expect_contains(page.get_by_test_id("save-chip"), "SAVED")
@@ -1273,8 +1353,8 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     page.get_by_test_id("transport-play").click()
     page.get_by_test_id("transport-play").click()
 
-    auto_timing = page.get_by_role("tab", name="Auto timing")
-    manual_timing = page.get_by_role("tab", name="Manual timing")
+    auto_timing = page.get_by_role("tab", name="AUTO")
+    manual_timing = page.get_by_role("tab", name="MANUAL")
     auto_timing.click()
     assert auto_timing.get_attribute("aria-selected") == "true"
     manual_timing.click()
@@ -1421,7 +1501,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     runtime.assert_clean()
 
 
-def test_source_audio_and_lyrics_action_hides_after_sync(browser_page, seeded_playlist, monkeypatch):
+def test_source_track_details_downloads_audio_and_lyrics(browser_page, seeded_playlist, monkeypatch):
     from playwright.sync_api import expect
 
     page, url, runtime = browser_page
@@ -1440,10 +1520,12 @@ def test_source_audio_and_lyrics_action_hides_after_sync(browser_page, seeded_pl
     media = page.get_by_test_id("source-media-status")
     expect(media.get_by_text("NOT DOWNLOADED")).to_have_count(1)
     assert media.get_by_role("button", name="同步歌词", exact=True).count() == 0
-    action = media.get_by_role("button", name="下载音频和歌词", exact=True)
+    track_panel = page.get_by_test_id("source-track-panel")
+    action = track_panel.get_by_role("button", name="下载音乐和歌词", exact=True)
+    assert media.get_by_role("button", name="下载音频和歌词").count() == 0
     with page.expect_response(lambda response: "/api/netease_audio/download_single" in response.url and response.ok):
         action.click()
-    expect(action).to_have_count(0)
+    expect(action).to_be_visible()
     expect(media.get_by_text("READY", exact=True)).to_have_count(1)
     runtime.assert_clean()
 
@@ -1594,19 +1676,47 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("cand-search-input").fill("Song A live")
     page.get_by_test_id("cand-search-btn").click()
     page.get_by_test_id("cand-card-0").wait_for(state="visible", timeout=5000)
+    old_url = json.loads((seeded_playlist / "playlist.json").read_text())["songs"][0]["youtube_url"]
     page.get_by_test_id("cand-card-0").click()
-
-    page.get_by_test_id("locked-source-stage").wait_for(state="visible", timeout=5000)
-    download_video = page.get_by_role("button", name="下载视频", exact=True)
-    assert download_video.count() == 1
-    assert page.get_by_test_id("locked-source-stage").get_by_role("button", name="下载视频", exact=True).is_visible()
-    ext_link = page.get_by_test_id("cand-bay").locator("a[target='_blank']").first
-    assert ext_link.get_attribute("href") == "https://www.bilibili.com/video/BV1abc"
+    detail = page.get_by_test_id("video-candidate-detail")
+    _expect_contains(detail, "Channel X")
+    external = detail.get_by_role("link", name="原站查看")
+    assert external.get_attribute("href") == "https://www.bilibili.com/video/BV1abc"
+    assert external.inner_text() == ""
+    assert external.locator("svg").count() == 1
+    external.hover()
+    _expect_contains(page.get_by_role("tooltip"), "原站查看")
+    assert json.loads((seeded_playlist / "playlist.json").read_text())["songs"][0]["youtube_url"] == old_url
+    page.route("**/api/download_candidate", lambda route: route.fulfill(json={"status": "queued"}))
+    replace = detail.get_by_role("button", name="下载并替换")
+    assert replace.inner_text() == ""
+    assert replace.locator("svg").count() == 1
+    with page.expect_request("**/api/download_candidate") as queued:
+        replace.click()
+    assert queued.value.post_data_json["candidate_url"] == "https://www.bilibili.com/video/BV1abc"
+    assert json.loads((seeded_playlist / "playlist.json").read_text())["songs"][0]["youtube_url"] == old_url
+    locked_stage = page.get_by_test_id("locked-source-stage")
+    locked_stage.wait_for(state="visible", timeout=5000)
+    assert locked_stage.locator(".stage-focus-foot").count() == 0
+    toolbar = page.get_by_test_id("candidate-toolbar-actions")
+    original = toolbar.get_by_role("link", name="打开原视频")
+    assert original.get_attribute("href") == old_url
+    assert toolbar.inner_text() == ""
+    play = toolbar.get_by_role("button", name="播放预览")
+    assert play.locator("svg").count() == 1
+    search_size = toolbar.get_by_test_id("cand-search-btn").bounding_box()
+    for key in (original, play, toolbar.get_by_test_id("cand-switch-btn")):
+        bounds = key.bounding_box()
+        assert bounds["width"] == pytest.approx(search_size["width"])
+        assert bounds["height"] == pytest.approx(search_size["height"])
     _assert_no_layout_overflow(
         page,
         required_testids=("source-mode-video_url", "source-mode-local", "cand-switch-btn"),
     )
     _maybe_shot(page, "day_source_focus")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    original.click(button="right")
+    assert page.evaluate("navigator.clipboard.readText()") == old_url
 
     page.get_by_test_id("cand-switch-btn").click()
     page.get_by_test_id("cand-card-0").wait_for(state="visible", timeout=3000)
@@ -1652,16 +1762,10 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("meta-start-input").fill("0:01.5")
     page.get_by_test_id("meta-end-input").fill("0:04.5")
 
-    page.get_by_test_id("fx-transition-select").select_option("whip_pan")
-    visual_select = page.get_by_test_id("fx-visual-select")
-    available_effects = visual_select.evaluate(
-        "el => Array.from(el.options).map(o => o.value)"
-    )
+    _select_fx_preset(page, "fx-transition-select", "whip_pan")
     for fx in ALL_VISUAL_EFFECTS:
-        assert fx in available_effects, (fx, available_effects)
-        visual_select.select_option(fx)
-        assert visual_select.input_value() == fx
-    visual_select.select_option("cyber_hud")
+        _select_fx_preset(page, "fx-visual-select", fx)
+    _select_fx_preset(page, "fx-visual-select", "cyber_hud")
 
     for mod in ALL_VISUAL_MODIFIERS:
         page.get_by_test_id(f"fx-mod-{mod}").click()
@@ -1679,7 +1783,6 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         ),
         allow_vertical_scroll_testids=("fx-transition-select", "fx-visual-select", "fx-mod-beat_pulse", "fx-shadow-strong", "meta-save-btn"),
     )
-    page.get_by_role("button", name="FX Preview", exact=True).click()
     _expect_contains(page.get_by_test_id("monitor-screen"), "FX · Clip")
     page.locator(".song-effect-preview video").first.wait_for(state="visible")
     page.get_by_test_id("transport-play").click()
@@ -1698,8 +1801,8 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     _reload_and_hydrate(page, has_songs=True)
     page.get_by_test_id("tab-stage").click()
     assert page.get_by_test_id("meta-title-input").input_value() == "Song A Remastered"
-    assert page.get_by_test_id("fx-transition-select").input_value() == "whip_pan"
-    assert page.get_by_test_id("fx-visual-select").input_value() == "cyber_hud"
+    assert page.get_by_test_id("fx-transition-select-readout").get_attribute("data-value") == "whip_pan"
+    assert page.get_by_test_id("fx-visual-select-readout").get_attribute("data-value") == "cyber_hud"
     persisted = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
     s0 = persisted["songs"][0]
     assert set(s0["visual_modifiers"]) == set(ALL_VISUAL_MODIFIERS)
@@ -1709,7 +1812,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("tab-trim").click()
     assert page.get_by_test_id("meta-start-input").count() == 0
     page.get_by_test_id("tab-stage").click()
-    page.get_by_test_id("fx-visual-select").select_option("waveform_aura")
+    _select_fx_preset(page, "fx-visual-select", "waveform_aura")
     page.get_by_test_id("meta-save-btn").click()
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
@@ -1727,6 +1830,19 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         switch.hover()
         assert switch.get_attribute("title") is None
         assert import_dialog.evaluate("(dialog) => dialog.scrollWidth <= dialog.clientWidth")
+    page.emulate_media(reduced_motion="reduce")
+    append_switch = import_dialog.get_by_role("switch", name="追加到现有列表")
+    thumb = append_switch.locator(".switch-thumb")
+    bounds = append_switch.bounding_box()
+    assert bounds["width"] > bounds["height"]
+    was_checked = append_switch.get_attribute("aria-checked") == "true"
+    before = thumb.bounding_box()
+    append_switch.press("Space")
+    assert append_switch.get_attribute("aria-checked") == str(not was_checked).lower()
+    after = thumb.bounding_box()
+    assert after["y"] == pytest.approx(before["y"], abs=0.5)
+    assert (after["x"] < before["x"]) == was_checked
+    page.emulate_media(reduced_motion="no-preference")
     modal_input = page.get_by_test_id("modal-netease-import").locator("input").first
     modal_input.wait_for(state="visible", timeout=3000)
     modal_input.click()
@@ -1812,7 +1928,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         page.get_by_test_id("io-in-box").get_by_role("button", name="Nudge later", exact=True).click()
         _expect_exact(page.get_by_test_id("io-in-box").locator(".io-readout"), "0:01.1")
         page.get_by_test_id("tab-stage").click()
-        page.get_by_test_id("fx-visual-select").select_option("waveform_aura")
+        _select_fx_preset(page, "fx-visual-select", "waveform_aura")
         page.get_by_test_id("tab-trim").click()
         with page.expect_response(
             lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 500
@@ -1850,7 +1966,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
     assert page.get_by_test_id("reason-textarea").input_value() == "Unsaved Pending Copy"
     _expect_exact(page.get_by_test_id("io-in-box").locator(".io-readout"), "0:01.1")
     page.get_by_test_id("tab-stage").click()
-    assert page.get_by_test_id("fx-visual-select").input_value() == "waveform_aura"
+    assert page.get_by_test_id("fx-visual-select-readout").get_attribute("data-value") == "waveform_aura"
     page.get_by_test_id("tab-trim").click()
 
     studio_calls = 0
@@ -3244,13 +3360,18 @@ def test_sequence_preview_grows_with_workspace(browser_page):
     page.set_viewport_size({"width": 1920, "height": 900})
     page.goto(url)
     page.get_by_role("tab", name="Sequence Edit").click()
-    picture = page.locator(".sequence-monitor .screen-stage > div").first
+    stage = page.locator(".sequence-monitor .screen-stage")
+    picture = stage.locator(":scope > div").first
     picture.wait_for()
     short = picture.bounding_box()
+    short_stage = stage.bounding_box()
     page.set_viewport_size({"width": 1920, "height": 1280})
     tall = picture.bounding_box()
-    assert tall["height"] > short["height"] + 120
-    assert tall["width"] / tall["height"] == pytest.approx(16 / 9, abs=0.02)
+    tall_stage = stage.bounding_box()
+    assert tall["height"] > short["height"]
+    for video, viewport in ((short, short_stage), (tall, tall_stage)):
+        assert video["height"] == pytest.approx(min(viewport["height"], viewport["width"] * 9 / 16), abs=1)
+        assert video["width"] / video["height"] == pytest.approx(16 / 9, abs=0.02)
     divider = page.get_by_role("separator", name="调整全片编辑右栏宽度")
     divider.focus()
     divider.press("ArrowLeft")
@@ -3326,12 +3447,15 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     assert play_box["y"] >= tape_box["y"] + tape_box["height"]
     assert tape_box["height"] == pytest.approx(track_height, abs=1)
     assert tape.locator(".scrubber-ticks").count() == 1
-    waveform_path = page.locator('[data-testid="sequence-tape-waveform"][data-state="ready"] path')
+    waveform_path = page.locator('[data-testid="sequence-tape-waveform"][data-state="ready"] .tape-waveform-peaks')
     waveform_path.wait_for(state="attached")
     peaks = [float(x) for x in re.findall(r"M([\d.]+),", waveform_path.get_attribute("d"))]
-    assert len(peaks) > 100
-    assert min(peaks) < 1
+    column_width = 1000 / int(tape_box["width"] // 3)
+    assert len(peaks) > 20
+    assert peaks[0] == pytest.approx(column_width / 2, abs=0.01)
+    assert all(b - a == pytest.approx(column_width, abs=0.02) for a, b in zip(peaks, peaks[1:]))
     assert 150 < max(peaks) < 190
+    assert tape.locator(".tape-waveform-gaps").get_attribute("d")
     _maybe_shot(page, "sequence_tape")
     marks = tape.locator(".sequence-segment-mark")
     assert marks.count() == 2
@@ -3351,6 +3475,23 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     assert playhead.input_value() == playhead.get_attribute("max")
     assert page.get_by_test_id("rack-song-1").get_attribute("aria-pressed") == "true"
     page.get_by_test_id("rack-song-0").click()
+    zoom = transport.get_by_role("button", name="Clip Zoom")
+    play_key = transport.get_by_test_id("transport-play")
+    fullscreen_key = transport.get_by_test_id("fullscreen-btn")
+    assert zoom.bounding_box()["y"] == pytest.approx(play_key.bounding_box()["y"], abs=1)
+    background = "element => getComputedStyle(element).backgroundColor"
+    assert play_key.evaluate(background) == fullscreen_key.evaluate(background)
+    overview_end = int(playhead.get_attribute("max"))
+    zoom.click()
+    assert zoom.get_attribute("aria-pressed") == "true"
+    assert marks.count() == 1
+    assert int(playhead.get_attribute("max")) < overview_end
+    zoomed_bounds = tape.bounding_box()
+    tape.click(position={"x": zoomed_bounds["width"] / 2, "y": 10})
+    assert int(playhead.input_value()) / int(playhead.get_attribute("max")) == pytest.approx(0.5, abs=0.02)
+    zoom.click()
+    assert int(playhead.get_attribute("max")) == overview_end
+    assert marks.count() == 2
     title = page.get_by_test_id("meta-title-input")
     title.wait_for()
     details = page.locator(".track-details-drawer > summary")

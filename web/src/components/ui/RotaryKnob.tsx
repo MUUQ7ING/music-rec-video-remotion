@@ -14,13 +14,17 @@ interface RotaryKnobProps {
   compact?: boolean;
   hideValue?: boolean;
   exactMax?: number;
+  valueText?: string;
+  testId?: string;
+  onConfirm?: () => void;
+  onCancel?: () => void;
   onChange: (value: number) => void;
 }
 
-export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, tone, compact = false, hideValue = false, exactMax = max, onChange }: RotaryKnobProps) {
+export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, tone, compact = false, hideValue = false, exactMax = max, valueText, testId, onConfirm, onCancel, onChange }: RotaryKnobProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
-  const drag = useRef<{ y: number; value: number } | null>(null);
+  const drag = useRef<{ y: number; value: number; moved: boolean } | null>(null);
   const degrees = -135 + 270 * (value - min) / (max - min);
   const update = (next: number) => {
     const snapped = min + Math.round((next - min) / step) * step;
@@ -30,27 +34,34 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
   return (
     <div className={compact ? 'hardware-knob hardware-knob-compact' : 'hardware-knob'} data-tone={tone}>
       <span className="hardware-label" id={id}>{label}</span>
-      <div className="knob-dial">
+      <div className="knob-dial" style={{ '--angle': `${degrees}deg` } as CSSProperties}>
         <div
           className="knob-grip"
-          style={{ '--angle': `${degrees}deg` } as CSSProperties}
           role="slider"
+          data-testid={testId}
           tabIndex={0}
           aria-labelledby={id}
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={value}
-          aria-valuetext={`${value} ${unit}`}
-          title="Drag to adjust. Double-click to reset."
+          aria-valuetext={valueText ?? `${value} ${unit}`}
+          title={onConfirm ? 'Drag or use arrow keys. Press to confirm.' : 'Drag to adjust. Double-click to reset.'}
           onPointerDown={event => {
             if (event.button !== 0) return;
-            drag.current = { y: event.clientY, value };
+            drag.current = { y: event.clientY, value, moved: false };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerMove={event => {
             if (drag.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
-              update(drag.current.value + (drag.current.y - event.clientY) * (max - min) / 160);
+              const delta = drag.current.y - event.clientY;
+              if (Math.abs(delta) > 3) drag.current.moved = true;
+              if (drag.current.moved || !onConfirm) {
+                update(drag.current.value + delta * (max - min) / 160);
+              }
             }
+          }}
+          onPointerUp={() => {
+            if (drag.current && !drag.current.moved) onConfirm?.();
           }}
           onLostPointerCapture={() => { drag.current = null; }}
           onWheel={event => {
@@ -58,8 +69,18 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
               update(value - Math.sign(event.deltaY) * step);
             }
           }}
-          onDoubleClick={() => update(defaultValue)}
+          onDoubleClick={onConfirm ? undefined : () => update(defaultValue)}
           onKeyDown={event => {
+            if ((event.key === 'Enter' || event.key === ' ') && onConfirm) {
+              event.preventDefault();
+              onConfirm();
+              return;
+            }
+            if (event.key === 'Escape' && onCancel) {
+              event.preventDefault();
+              onCancel();
+              return;
+            }
             const adjustments: Record<string, number> = {
               ArrowUp: value + step,
               ArrowRight: value + step,

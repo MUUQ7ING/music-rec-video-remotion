@@ -264,7 +264,17 @@ function remapIndexRecordByIndexMap<T>(
   return next;
 }
 
-function mergeRuntimeFields(localPl: PlaylistConfig, serverPl: PlaylistConfig): PlaylistConfig {
+type PendingCandidate = {
+  url: string;
+  previousUrl: string;
+  previousMode: SongItem['media_source'];
+};
+
+function mergeRuntimeFields(
+  localPl: PlaylistConfig,
+  serverPl: PlaylistConfig,
+  pendingCandidates: ReadonlyMap<symbol, PendingCandidate>,
+): PlaylistConfig {
   const localSongs = localPl.songs || [];
   const serverSongs = serverPl.songs || [];
   const matches = matchSongsByPriority(localSongs, serverSongs);
@@ -282,7 +292,15 @@ function mergeRuntimeFields(localPl: PlaylistConfig, serverPl: PlaylistConfig): 
         }
       }
       next.media_by_source = { ...next.media_by_source, ...matched.media_by_source };
-      if (matched.media_source === song.media_source) {
+      const pending = pendingCandidates.get(getSongToken(song));
+      const candidateCompleted = pending && song.youtube_url === pending.previousUrl &&
+        song.media_source === pending.previousMode && matched.media_source === 'video_url' &&
+        matched.youtube_url === pending.url && matched.media_by_source?.video_url?.source_url === pending.url;
+      if (candidateCompleted) {
+        next.youtube_url = matched.youtube_url;
+        next.media_source = matched.media_source;
+      }
+      if (matched.media_source === next.media_source) {
         next.file_path = matched.file_path;
         next.normalized_path = matched.normalized_path;
       } else {
@@ -433,7 +451,7 @@ export interface StudioStoreContextValue {
   adoptCandidate: (cand: Pick<CandidateItem, 'url'>, autoDownload?: boolean) => Promise<void>;
   uploadingLocal: boolean;
   uploadLocalFile: (file: File) => Promise<void>;
-  downloadSingle: (idx?: number) => Promise<void>;
+  downloadSingle: (idx?: number, candidateUrl?: string) => Promise<boolean>;
   downloadAll: () => Promise<void>;
   runPreprocess: () => Promise<void>;
   analyzeAllVisuals: () => Promise<void>;
@@ -559,6 +577,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const activeViewRef = useRef(activeView);
   const activeTabRef = useRef(activeTab);
   const autoSearchedTokensRef = useRef<Set<symbol>>(new Set());
+  const pendingCandidatesRef = useRef(new Map<symbol, PendingCandidate>());
   const searchEpochByTokenRef = useRef<Map<symbol, number>>(new Map());
   const lyricsEpochRef = useRef(0);
   const pendingLyricsReloadRef = useRef(false);
@@ -1319,16 +1338,32 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
     if (!songSearchQuery(song)) autoSearchedTokensRef.current.add(getSongToken(song));
     mediaSyncEpochRef.current += 1;
+    const sameBinding = provider === 'qq_music'
+      ? song.qq_music_id === match.id
+      : !song.qq_music_id && song.netease_id === match.id;
+    if (!sameBinding) {
+      lyricsEpochRef.current += 1;
+      pendingLyricsReloadRef.current = true;
+      setLyricsLines([]);
+      setLoadingLyrics(false);
+    }
     updateSongAt(idx, current => ({
       ...current,
-      netease_id: provider === 'netease' ? match.id : '',
+      netease_id: provider === 'netease' ? match.id : sameBinding ? current.netease_id : '',
       qq_music_id: provider === 'qq_music' ? match.id : undefined,
       title: match.title,
       artist: match.artist,
       album: match.album,
-      cover_url: match.cover_url || (match.id === current.netease_id ? current.cover_url : ''),
-      cover_path: match.id === current.netease_id ? current.cover_path : '',
-      has_cover: match.id === current.netease_id && current.has_cover,
+      cover_url: match.cover_url || (sameBinding ? current.cover_url : ''),
+      cover_path: sameBinding ? current.cover_path : '',
+      has_cover: sameBinding && current.has_cover,
+      ...(!sameBinding ? {
+        audio_path: '',
+        audio_size_mb: 0,
+        lyrics_path: '',
+        has_audio: false,
+        has_lyrics: false,
+      } : {}),
     }));
     return savePlaylist({ successMessage: '已绑定歌曲' });
   }, [savePlaylist, updateSongAt]);
@@ -1610,15 +1645,30 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   );
 
   const downloadSingle = useCallback(
-    async (idx = activeIdxRef.current) => {
-      if (idx < 0) return;
+    async (idx = activeIdxRef.current, candidateUrl?: string) => {
+      if (idx < 0) return false;
+      const playlistAtRequest = playlistRef.current;
+      const song = playlistAtRequest.songs[idx];
+      const token = candidateUrl && song ? getSongToken(song) : undefined;
       const ok = await savePlaylist({ silent: true });
-      if (!ok) return;
+      if (!ok) return false;
+      const current = playlistRef.current;
+      const currentIdx = token ? findSongIndexByToken(current.songs, token) : idx;
+      if (token && (currentIdx < 0 || current.project_id !== playlistAtRequest.project_id)) return false;
+
+      if (token && song && candidateUrl) {
+        pendingCandidatesRef.current.set(token, {
+          url: candidateUrl, previousUrl: song.youtube_url, previousMode: song.media_source,
+        });
+      }
       try {
-        const data = await downloadSingleApi(idx, true, '1080');
+        const data = await downloadSingleApi(currentIdx, true, '1080', candidateUrl);
         notify(data.message || '已加入下载队列');
+        return true;
       } catch (err) {
+        if (token) pendingCandidatesRef.current.delete(token);
         notifyError(err instanceof Error ? err.message : '启动失败');
+        return false;
       }
     },
     [notify, notifyError, savePlaylist],
@@ -1777,6 +1827,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setMediaVersion(Date.now());
       setIsPlaying(false);
       setUndownloadedPickUrl('');
+      const finishedCandidates = new Map(pendingCandidatesRef.current);
       try {
         const serverPl = await fetchPlaylistApi();
         if (!dirtyRef.current) {
@@ -1828,9 +1879,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             setLoadingLyrics(false);
           }
         } else {
-          const merged = mergeRuntimeFields(playlistRef.current, serverPl);
+          const merged = mergeRuntimeFields(playlistRef.current, serverPl, finishedCandidates);
           playlistRef.current = merged;
           setPlaylist(merged);
+        }
+        for (const [token, pending] of finishedCandidates) {
+          if (pendingCandidatesRef.current.get(token) === pending) pendingCandidatesRef.current.delete(token);
         }
       } catch {
       }

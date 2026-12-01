@@ -1,10 +1,11 @@
-import { Icon, Segmented as AndeusSegmented } from '@andeus/ui';
+import { Segmented as AndeusSegmented } from '@andeus/ui';
+import { Icon, type IconName } from './Icon';
 
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
   testId?: string;
-  icon?: string;
+  icon?: IconName;
 }
 
 export interface SegmentedProps<T extends string> {
@@ -32,7 +33,7 @@ export function Segmented<T extends string>({
           value: option.value,
           label: option.icon ? (
             <span className="segment-icon" data-testid={option.testId} data-control-tooltip={option.label}>
-              <Icon name={option.icon} size={16} aria-hidden="true" />
+              <Icon name={option.icon} />
               <span className="segment-icon-label">{option.label}</span>
             </span>
           ) : <span className="segment-text" data-testid={option.testId}>{option.label}</span>,

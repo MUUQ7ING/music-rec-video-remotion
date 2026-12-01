@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -19,14 +20,41 @@ class DownloadSingleRequest(BaseModel):
     quality: str = "1080"
 
 
+class DownloadCandidateRequest(DownloadSingleRequest):
+    candidate_url: str
+
+
 @router.post("/api/download_single")
 def download_single_api(req: DownloadSingleRequest):
+    return _queue_mv_download(req)
+
+
+@router.post("/api/download_candidate")
+def download_candidate_api(req: DownloadCandidateRequest):
+    candidate_url = req.candidate_url.strip()
+    if not candidate_url:
+        raise HTTPException(status_code=400, detail="候选视频链接不能为空")
+    return _queue_mv_download(req, candidate_url)
+
+
+def _queue_mv_download(req: DownloadSingleRequest, candidate_url: str | None = None):
     data = playlist_service.load_playlist()
     songs = data.get("songs", [])
     if not (0 <= req.index < len(songs)):
         raise HTTPException(status_code=400, detail="无效的歌曲序号")
     target_song = songs[req.index]
     title = target_song.get("title", f"#{req.index + 1}")
+    if candidate_url:
+        try:
+            parsed = urlsplit(candidate_url)
+            host = parsed.hostname or ""
+        except ValueError:
+            raise HTTPException(status_code=400, detail="无效的候选视频链接") from None
+        if parsed.scheme not in ("http", "https") or not (
+            host in ("b23.tv", "youtu.be") or
+            any(host == domain or host.endswith(f".{domain}") for domain in ("bilibili.com", "youtube.com"))
+        ):
+            raise HTTPException(status_code=400, detail="候选视频需要使用 B 站或 YouTube 链接")
     queue_count = tasks.enqueue(
         f"下载 MV - {title}",
         pipeline.worker_download_single,
@@ -34,6 +62,8 @@ def download_single_api(req: DownloadSingleRequest):
         req.force,
         req.quality,
         playlist_service.make_song_key(target_song),
+        candidate_url,
+        (data.get("project_id"), (target_song.get("youtube_url") or "").strip(), target_song.get("media_source")) if candidate_url else None,
     )
     return {
         "status": "queued",

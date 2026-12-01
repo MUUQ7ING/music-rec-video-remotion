@@ -47,8 +47,8 @@ def song_waveform(index: int):
         path = preview_media_path(index, include_audio=True)
     except HTTPException:
         path = ""
-    duration, peaks = waveform_mod.get_waveform(path) if path else (0, ())
-    return {"duration": duration, "peaks": peaks}
+    duration, bins = waveform_mod.get_waveform(path) if path else (0, ())
+    return {"duration": duration, "bin_seconds": waveform_mod.BIN_SECONDS, "bins": bins}
 
 
 @router.post("/api/upload_media/{index}")

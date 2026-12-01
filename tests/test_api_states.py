@@ -1,4 +1,5 @@
 import shutil
+from math import ceil
 import json
 import os
 import re
@@ -334,13 +335,16 @@ def test_preview_waveform_follows_normalized_media_and_handles_missing(client, s
     assert response.status_code == 200
     waveform = response.json()
     assert 4 < waveform["duration"] < 5
-    assert len(waveform["peaks"]) == 240
-    assert 0 < max(waveform["peaks"]) <= 1
-    assert client.get("/api/waveform/1").json() == {"duration": 0, "peaks": []}
+    assert waveform["bin_seconds"] == 0.02
+    assert len(waveform["bins"]) == ceil(waveform["duration"] / waveform["bin_seconds"])
+    assert all(-1 <= low <= high <= 1 and 0 <= rms <= max(abs(low), abs(high))
+               for low, high, rms in waveform["bins"])
+    assert any(rms > 0 for _, _, rms in waveform["bins"])
+    assert client.get("/api/waveform/1").json() == {"duration": 0, "bin_seconds": 0.02, "bins": []}
 
     (seeded_playlist / "processed" / "song_a_norm.mp4").unlink()
     (seeded_playlist / "raw" / "song_a.mp4").unlink()
-    assert client.get("/api/waveform/0").json()["peaks"]
+    assert client.get("/api/waveform/0").json()["bins"]
     assert client.get("/api/media/0").status_code == 404
 
 
@@ -1058,7 +1062,7 @@ def test_batch_download_bounds_media_work_and_keeps_same_name_sources_separate(i
 
 
 @pytest.mark.parametrize("succeeds,shared", [(True, False), (False, False), (True, True)])
-def test_mv_replacement_cleans_only_unreferenced_previous_mv(seeded_playlist, monkeypatch, succeeds, shared):
+def test_mv_replacement_cleans_only_unreferenced_previous_mv(client, seeded_playlist, monkeypatch, succeeds, shared):
     playlist = schema_mod.load_playlist(settings.playlist_file)
     song = playlist.songs[0]
     old_raw = seeded_playlist / song.file_path
@@ -1079,26 +1083,38 @@ def test_mv_replacement_cleans_only_unreferenced_previous_mv(seeded_playlist, mo
             file_path="raw/song_a_cover.mp4", normalized_path="processed/song_a_cover_norm.mp4"
         ),
     }
-    song.youtube_url = "https://youtu.be/NewVideo001"
+    old_url = song.youtube_url
+    candidate_url = "https://youtu.be/NewVideo001"
     schema_mod.save_playlist(playlist, settings.playlist_file)
 
-    def download(_url, path, **_kwargs):
+    def download(url, path, **_kwargs):
+        assert url == candidate_url
+        current = schema_mod.load_playlist(settings.playlist_file).songs[0]
+        assert current.youtube_url == old_url and (seeded_playlist / current.file_path) == old_raw
         if succeeds:
             shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", path)
         return succeeds
 
     monkeypatch.setattr(download_mod, "download_mv", download)
     monkeypatch.setattr(preprocess_mod, "preprocess_song", lambda *_args, **_kwargs: (False, False))
-    pipeline.worker_download_single(0, force=True, quality="1080")
+    def run_inline(_label, worker, *args):
+        worker(*args)
+        return 1
+
+    monkeypatch.setattr(tasks, "enqueue", run_inline)
+    response = client.post("/api/download_candidate", json={"index": 0, "candidate_url": candidate_url})
+    assert response.status_code == 200
+    assert response.json()["status"] == "queued"
 
     assert old_raw.is_file() == (not succeeds or shared)
     assert old_norm.is_file() == (not succeeds or shared)
     assert cover_raw.is_file() and cover_norm.is_file()
+    updated = schema_mod.load_playlist(settings.playlist_file).songs[0]
+    assert updated.youtube_url == (candidate_url if succeeds else old_url)
     if succeeds:
-        updated = schema_mod.load_playlist(settings.playlist_file).songs[0]
         assert (seeded_playlist / updated.file_path).is_file()
         assert updated.file_path != old_raw.relative_to(seeded_playlist).as_posix()
-        assert updated.media_by_source["video_url"].source_url == song.youtube_url
+        assert updated.media_by_source["video_url"].source_url == candidate_url
 
 
 def test_worker_download_single_preserves_concurrent_playlist_edits(tmp_path, monkeypatch):

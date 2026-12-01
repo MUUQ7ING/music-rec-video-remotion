@@ -16,7 +16,7 @@ export function ControlTooltip() {
 
     const open = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return;
-      const control = target.closest<HTMLElement>('button');
+      const control = target.closest<HTMLElement>('button, a[data-control-tooltip]');
       const label = control?.dataset.controlTooltip
         ?? control?.querySelector<HTMLElement>('[data-control-tooltip]')?.dataset.controlTooltip;
       if (!control || !label) {

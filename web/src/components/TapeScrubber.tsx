@@ -70,10 +70,7 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
 
   return (
     <div className="scrubber-box" data-testid="tape-scrubber">
-      <div className="tape-readout mono">
-        <span>TAPE</span>
-        <span>{fmtSec(trimCurrentSec)} / {trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}</span>
-      </div>
+      <div className="tape-readout mono">TAPE</div>
       <div
         ref={trackRef}
         className="scrubber-track"
@@ -119,7 +116,6 @@ export function TapeScrubber({ previewTransport }: { previewTransport?: { playin
           <IconKey
             icon={playing ? 'pause' : 'play'}
             label={playing ? 'Pause' : 'Play'}
-            variant="dark"
             id="transport-play-key"
             data-testid="transport-play"
             aria-keyshortcuts="Space"

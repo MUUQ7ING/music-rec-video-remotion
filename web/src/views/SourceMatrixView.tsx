@@ -1,4 +1,5 @@
-import { Icon } from '@andeus/ui';
+import { CandidatePicker } from '../components/CandidatePicker';
+import { Icon } from '../components/ui/Icon';
 import { IconKey } from '../components/ui/IconKey';
 import { TrackDeleteKey, TrackDetailsFields } from '../components/TrackDetailsFields';
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
@@ -36,12 +37,16 @@ export function SourceMatrixView() {
     isSaving,
     saveMeta,
     neteaseAudioCfg,
+    notify,
+    notifyError,
   } = useStudioStore();
   const { activePlatform, activeCandidates, customQuery, loadingCandidates, lockedCandidate } = useActiveCandidates();
 
   const [localDragActive, setLocalDragActive] = useState(false);
   const [stagePlaying, setStagePlaying] = useState(false);
   const [submittingDirectUrl, setSubmittingDirectUrl] = useState(false);
+  const [rebindScope, setRebindScope] = useState<string>();
+  const [submittingCandidate, setSubmittingCandidate] = useState(false);
   const stageVideoRef = useRef<HTMLVideoElement | null>(null);
   const localUploadRef = useRef<HTMLInputElement | null>(null);
 
@@ -51,7 +56,13 @@ export function SourceMatrixView() {
 
   if (!activeSong) return null;
 
+  const trackScope = JSON.stringify([playlist.project_id, activeIdx]);
+  const musicBound = Boolean(activeSong.netease_id || activeSong.qq_music_id);
+  const rebinding = musicBound && rebindScope === trackScope;
+  const downloadMusic = () => downloadNeteaseAudioSingle(activeIdx, 'audio', neteaseAudioCfg.default_quality || 'flac');
+
   const videoUrl = getDirectVideoUrl(customQuery);
+  const originalVideoUrl = getDirectVideoUrl(activeSong.youtube_url);
   const candidateActionDisabled = videoUrl
     ? submittingDirectUrl || (sourceCanPlayVideo && videoUrl === activeSong.youtube_url)
     : loadingCandidates || !customQuery.trim();
@@ -67,6 +78,26 @@ export function SourceMatrixView() {
       await adoptCandidate({ url: videoUrl }, true);
     } finally {
       setSubmittingDirectUrl(false);
+    }
+  };
+
+  const queueCandidate = async (url: string) => {
+    if (submittingCandidate) return;
+    setSubmittingCandidate(true);
+    try {
+      const queued = await downloadSingle(activeIdx, url);
+      if (queued && activeSong.youtube_url) setSourceGalleryOpen(false);
+    } finally {
+      setSubmittingCandidate(false);
+    }
+  };
+
+  const copyOriginalVideoLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      notify('已复制原视频链接', 'success');
+    } catch {
+      notifyError('无法复制原视频链接');
     }
   };
 
@@ -105,21 +136,39 @@ export function SourceMatrixView() {
     <div className="deck-body fill-mode source-panels panel-stack">
       <Bay
         title={<PanelLegend label="曲目资料" legend="Track Details" />}
-        className={activeSong.netease_id || activeSong.qq_music_id ? 'netease-search-bay source-track-bound' : 'netease-search-bay'}
+        className={musicBound ? 'netease-search-bay source-track-bound' : 'netease-search-bay'}
         testId="source-track-panel"
         right={
           <>
-            {(activeSong.netease_id || activeSong.qq_music_id) && dirty && (
+            {musicBound && dirty && (
               <IconKey icon="save" label="保存修改" variant="accent" size="xs" disabled={isSaving} onClick={() => saveMeta()} />
+            )}
+            {musicBound && (
+              <>
+                <IconKey icon="download" label="下载音乐和歌词" size="xs" data-testid="track-download-music" disabled={isSaving} onClick={downloadMusic} />
+                <IconKey
+                  icon={rebinding ? 'close' : 'search'}
+                  label={rebinding ? '取消重新搜歌' : '重新搜歌绑定'}
+                  size="xs"
+                  aria-expanded={rebinding}
+                  data-testid="track-rebind-music"
+                  onClick={() => setRebindScope(rebinding ? undefined : trackScope)}
+                />
+              </>
             )}
             <TrackDeleteKey />
           </>
         }
       >
-        {activeSong.netease_id || activeSong.qq_music_id ? (
+        {musicBound && !rebinding ? (
           <TrackDetailsFields testId="source-track-details" />
         ) : (
-          <MusicSearch key={JSON.stringify([playlist.project_id, activeIdx])} song={activeSong} />
+          <MusicSearch
+            key={trackScope}
+            song={activeSong}
+            autoFocus={rebinding}
+            onBound={() => setRebindScope(scope => scope === trackScope ? undefined : scope)}
+          />
         )}
       </Bay>
       <Bay
@@ -193,29 +242,60 @@ export function SourceMatrixView() {
                       { value: 'youtube', label: 'YT' },
                     ]}
                   />
-                  <TactileButton
-                    size="sm"
-                    className="cand-submit-btn"
-                    disabled={candidateActionDisabled}
-                    data-testid="cand-search-btn"
-                    aria-label={videoUrl ? '下载链接视频' : '检索'}
-                    onClick={() => void submitCandidateInput()}
-                  >
-                    <Icon name={videoUrl ? 'download' : 'search'} size={16} aria-hidden="true" />
-                  </TactileButton>
-                  <TactileButton
-                    size="sm"
-                    data-testid="cand-switch-btn"
-                    onClick={() => {
-                      if (showCandidateGallery) {
-                        setSourceGalleryOpen(false);
-                      } else {
-                        openCandidateGallery();
-                      }
-                    }}
-                  >
-                    {showCandidateGallery ? '← 主视频' : '更换候选'}
-                  </TactileButton>
+                  <div className="cand-actions" data-testid="candidate-toolbar-actions">
+                    <IconKey
+                      size="sm"
+                      icon={videoUrl ? 'download' : 'search'}
+                      label={videoUrl ? '下载链接视频' : '检索'}
+                      disabled={candidateActionDisabled}
+                      data-testid="cand-search-btn"
+                      onClick={() => void submitCandidateInput()}
+                    />
+                    <IconKey
+                      size="sm"
+                      icon={showCandidateGallery ? 'main-video' : 'video-candidates'}
+                      label={showCandidateGallery ? '返回主视频' : '更换候选'}
+                      data-testid="cand-switch-btn"
+                      onClick={() => {
+                        if (showCandidateGallery) {
+                          setSourceGalleryOpen(false);
+                        } else {
+                          openCandidateGallery();
+                        }
+                      }}
+                    />
+                    {!showCandidateGallery && (
+                      <>
+                        {sourceCanPlayVideo ? (
+                          <IconKey
+                            icon={stagePlaying ? 'pause' : 'play'}
+                            label={stagePlaying ? '暂停预览' : '播放预览'}
+                            size="sm"
+                            onClick={toggleStagePlay}
+                          />
+                        ) : null}
+                        {originalVideoUrl && !sourceCanPlayVideo ? (
+                          <IconKey icon="download" label="下载视频" size="sm" onClick={() => downloadSingle(activeIdx)} />
+                        ) : null}
+                        {originalVideoUrl ? (
+                          <a
+                            href={originalVideoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="te-btn te-btn-sm icon-key candidate-link"
+                            aria-label="打开原视频"
+                            data-control-tooltip="打开原视频 · 右键复制链接"
+                            onContextMenu={event => {
+                              event.preventDefault();
+                              void copyOriginalVideoLink(originalVideoUrl);
+                            }}
+                          >
+                            <Icon name="external" />
+                          </a>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {showCandidateGallery ? (
@@ -229,39 +309,47 @@ export function SourceMatrixView() {
                         <span>{customQuery.trim() ? 'NO CANDIDATES FOUND · TRY CUSTOM QUERY' : '输入关键词检索视频'}</span>
                       </div>
                     ) : (
-                      <div className="cand-grid">
-                        {activeCandidates.map((cand, cIdx) => {
-                          const selected = activeSong.youtube_url === cand.url;
-                          return (
-                            <div key={`${cand.id}-${cIdx}`} className={selected ? 'cand-card selected' : 'cand-card'}>
-                              <TactileButton
-                                customLayout
-                                className="cand-select"
-                                data-testid={`cand-card-${cIdx}`}
-                                onClick={() => adoptCandidate(cand, false)}
-                              >
-                                <span className="cand-thumb">
-                                  <SafeImage
-                                    src={cand.thumbnail}
-                                    alt={cand.title}
-                                    fallback={<span className="mono">{cand.platform.toUpperCase()}</span>}
-                                  />
-                                  <span className="cand-badge tl">{cand.platform.toUpperCase()}</span>
-                                  <span className="cand-badge br">{cand.duration_str || '--'}</span>
-                                  {selected ? <span className="cand-badge tr">LOCKED</span> : null}
-                                </span>
-                                <span className="cand-title">{cand.title}</span>
-                              </TactileButton>
-                              <div className="cand-foot">
-                                <span className="cand-uploader">{cand.uploader || 'Unknown'}</span>
-                                <TactileButton size="xs" disabled={selected && sourceCanPlayVideo} onClick={() => adoptCandidate(cand, true)}>
-                                  下载
-                                </TactileButton>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <CandidatePicker
+                        key={`${playlist.project_id}:${activeIdx}:${activePlatform}`}
+                        items={activeCandidates}
+                        label="视频搜索结果"
+                        kind="video"
+                        initialId={activeSong.youtube_url}
+                        rowTestId={index => `cand-card-${index}`}
+                        summarize={candidate => {
+                          const platform = candidate.platform === 'bilibili' ? 'BILI' : 'YT';
+                          const status = [platform, candidate.duration_str, candidate.url === activeSong.youtube_url ? '已选用' : ''];
+                          return {
+                            id: candidate.url,
+                            title: candidate.title,
+                            image: candidate.thumbnail,
+                            badge: platform,
+                            caption: status.filter(Boolean).join(' · '),
+                            detail: [...status, candidate.uploader].filter(Boolean).join(' · '),
+                          };
+                        }}
+                        actions={candidate => (
+                          <>
+                            <a
+                              className="te-btn candidate-link"
+                              href={getDirectVideoUrl(candidate.url) || undefined}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label="原站查看"
+                              data-control-tooltip="原站查看"
+                            >
+                              <Icon name="external" />
+                            </a>
+                            <IconKey
+                              icon={submittingCandidate ? 'clock' : 'download'}
+                              size="xs"
+                              label={submittingCandidate ? '正在加入队列' : '下载并替换'}
+                              disabled={submittingCandidate || (candidate.url === activeSong.youtube_url && sourceCanPlayVideo)}
+                              onClick={() => void queueCandidate(candidate.url)}
+                            />
+                          </>
+                        )}
+                      />
                     )}
                   </div>
                 ) : (
@@ -301,7 +389,7 @@ export function SourceMatrixView() {
                                 />
                                 <div className="stage-overlay source-preview-overlay">
                                   <div className="mono">
-                                    {lockedCandidate?.title || activeSong.youtube_url || activeSong.title}
+                                    {lockedCandidate?.title || activeSong.title}
                                   </div>
                                   <span className="source-preview-note">下载后可在这里预览</span>
                                 </div>
@@ -309,40 +397,6 @@ export function SourceMatrixView() {
                             )}
                           </div>
                         </div>
-                      </div>
-                    </div>
-                    <div className="stage-focus-foot">
-                      <span className="telemetry-path mono">
-                        {activeSong.youtube_url || activeSong.file_path || 'NO SOURCE LINK'}
-                      </span>
-                      <div className="cand-actions">
-                        {sourceCanPlayVideo ? (
-                          <TactileButton
-                            variant="dark"
-                            size="sm"
-                            onClick={() => toggleStagePlay()}
-                          >
-                            <Icon name={stagePlaying ? 'pause' : 'play'} size={16} aria-hidden="true" />
-                            {stagePlaying ? 'PAUSE' : 'PREVIEW'}
-                          </TactileButton>
-                        ) : null}
-                        {activeSong.youtube_url && !sourceCanPlayVideo ? (
-                          <TactileButton variant="accent" size="sm" onClick={() => downloadSingle(activeIdx)}>
-                            <Icon name="download" size={16} aria-hidden="true" />
-                            下载视频
-                          </TactileButton>
-                        ) : null}
-                        {activeSong.youtube_url ? (
-                          <a
-                            href={activeSong.youtube_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="te-btn te-btn-sm te-btn-ghost"
-                          >
-                            <Icon name="link" size={16} aria-hidden="true" />
-                            打开原链接
-                          </a>
-                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -395,11 +449,11 @@ export function SourceMatrixView() {
                           size="sm"
                           onClick={() => toggleStagePlay()}
                         >
-                          <Icon name={stagePlaying ? 'pause' : 'play'} size={16} aria-hidden="true" />
+                          <Icon name={stagePlaying ? 'pause' : 'play'} size={16} />
                           {stagePlaying ? 'PAUSE' : 'PREVIEW'}
                         </TactileButton>
                         <TactileButton size="sm" disabled={uploadingLocal} onClick={() => localUploadRef.current?.click()}>
-                          <Icon name="upload" size={16} aria-hidden="true" />
+                          <Icon name="upload" size={16} />
                           {uploadingLocal ? '上传中…' : '更换视频'}
                         </TactileButton>
                       </div>
@@ -418,7 +472,7 @@ export function SourceMatrixView() {
                       onDragLeave={() => setLocalDragActive(false)}
                       onDrop={handleDrop}
                     >
-                      <Icon name="upload" size={24} aria-hidden="true" />
+                      <Icon name="upload" size={24} />
                       <span className="mono">{uploadingLocal ? '上传中…' : '拖放或点击选择本地视频（MP4 / MOV / MKV）'}</span>
                     </TactileButton>
                   )}
@@ -465,13 +519,13 @@ export function SourceMatrixView() {
                 <span className="telemetry-path">{activeSong.normalized_path || 'EMPTY'}</span>
               </div>
             </div>
-            {(!activeSong.has_audio || !activeSong.has_lyrics) && (
+            {!musicBound && (!activeSong.has_audio || !activeSong.has_lyrics) && (
               <div className="empty-card-actions">
                 <TactileButton
                   size="sm"
-                  onClick={() => downloadNeteaseAudioSingle(activeIdx, 'audio', neteaseAudioCfg.default_quality || 'flac')}
+                  onClick={downloadMusic}
                 >
-                  <Icon name="download" size={16} aria-hidden="true" />
+                  <Icon name="download" size={16} />
                   下载音频和歌词
                 </TactileButton>
               </div>
