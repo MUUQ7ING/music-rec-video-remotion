@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 import requests
 
 from backend import download as download_mod
+from backend import netease_auth as netease_auth_mod
 from backend.download import RAW_DIR, to_relative_path
 from backend.netease import search_netease_song_id
 from backend.preprocess import fetch_netease_cover, find_ffmpeg
@@ -109,12 +110,16 @@ def parse_lx_script_text(script_text: str) -> dict:
     return result
 
 
+SUPPORTED_SOURCE_PRIORITIES = ("netease_first", "lx_first")
+DEFAULT_SOURCE_PRIORITY = "netease_first"
+
+
 def load_music_source_config(config_path: Path = CONFIG_FILE) -> dict:
-    """Load custom music source config from local JSON file with env var overrides."""
     cfg = {
         "api_url": "",
         "api_key": "",
         "default_quality": DEFAULT_QUALITY,
+        "source_priority": DEFAULT_SOURCE_PRIORITY,
     }
     if config_path.is_file():
         try:
@@ -125,6 +130,9 @@ def load_music_source_config(config_path: Path = CONFIG_FILE) -> dict:
                 dq = str(raw.get("default_quality") or DEFAULT_QUALITY).strip()
                 if dq in SUPPORTED_WY_QUALITIES:
                     cfg["default_quality"] = dq
+                sp = str(raw.get("source_priority") or DEFAULT_SOURCE_PRIORITY).strip()
+                if sp in SUPPORTED_SOURCE_PRIORITIES:
+                    cfg["source_priority"] = sp
         except Exception:
             pass
 
@@ -141,9 +149,9 @@ def save_music_source_config(
     api_url: str | None = None,
     api_key: str | None = None,
     default_quality: str | None = None,
+    source_priority: str | None = None,
     config_path: Path = CONFIG_FILE,
 ) -> dict:
-    """Persist music source configuration to gitignored local JSON file."""
     current = load_music_source_config(config_path)
     if api_url is not None and api_url.strip():
         current["api_url"] = api_url.strip().rstrip("/")
@@ -151,6 +159,8 @@ def save_music_source_config(
         current["api_key"] = api_key.strip()
     if default_quality is not None and default_quality.strip() in SUPPORTED_WY_QUALITIES:
         current["default_quality"] = default_quality.strip()
+    if source_priority is not None and source_priority.strip() in SUPPORTED_SOURCE_PRIORITIES:
+        current["source_priority"] = source_priority.strip()
 
     config_path.write_text(
         json.dumps(current, ensure_ascii=False, indent=2) + "\n",
@@ -160,10 +170,14 @@ def save_music_source_config(
 
 
 def get_music_source_status(config_path: Path = CONFIG_FILE) -> dict:
-    """Return non-sensitive config status for the Web Studio UI."""
     cfg = load_music_source_config(config_path)
+    lx_configured = bool(cfg["api_url"] and cfg["api_key"])
+    netease_logged_in = netease_auth_mod.is_netease_logged_in()
     return {
-        "configured": bool(cfg["api_url"] and cfg["api_key"]),
+        "configured": lx_configured or netease_logged_in,
+        "lx_configured": lx_configured,
+        "netease_logged_in": netease_logged_in,
+        "source_priority": cfg["source_priority"],
         "api_url": cfg["api_url"],
         "api_key_masked": mask_api_key(cfg["api_key"]),
         "default_quality": cfg["default_quality"],
@@ -172,7 +186,6 @@ def get_music_source_status(config_path: Path = CONFIG_FILE) -> dict:
 
 
 def _quality_candidates(requested: str, auto_fallback: bool) -> list[str]:
-    """Build ordered list of qualities from requested down to 128k."""
     q = (requested or DEFAULT_QUALITY).strip().lower()
     if q not in SUPPORTED_WY_QUALITIES:
         q = DEFAULT_QUALITY
@@ -182,25 +195,17 @@ def _quality_candidates(requested: str, auto_fallback: bool) -> list[str]:
     return SUPPORTED_WY_QUALITIES[start_idx:]
 
 
-def fetch_netease_audio_url(
+def _fetch_lx_audio_url(
     song_id: int | str,
-    quality: str = DEFAULT_QUALITY,
-    auto_fallback: bool = True,
-    config: dict | None = None,
-    log_fn: Callable[[str], None] | None = None,
+    quality: str,
+    auto_fallback: bool,
+    cfg: dict,
+    log: Callable[[str], None],
 ) -> tuple[str, str]:
-    """
-    Request a direct NetEase Cloud Music audio URL from the configured custom source API.
-    Returns (audio_url, actual_quality).
-    """
-    log = log_fn or print
-    cfg = config or load_music_source_config()
     api_url = (cfg.get("api_url") or "").strip().rstrip("/")
     api_key = (cfg.get("api_key") or "").strip()
     if not api_url or not api_key:
-        raise RuntimeError(
-            "未配置网易云音源 API，请在 Web 端「网易云音源」设置中配置 API_URL 与 API_KEY"
-        )
+        raise RuntimeError("未配置自定义 LX 音源 API")
 
     endpoint = f"{api_url}/music/url"
     headers = {
@@ -260,6 +265,47 @@ def fetch_netease_audio_url(
             break
 
     raise RuntimeError(last_error)
+
+
+def fetch_netease_audio_url(
+    song_id: int | str,
+    quality: str = DEFAULT_QUALITY,
+    auto_fallback: bool = True,
+    config: dict | None = None,
+    log_fn: Callable[[str], None] | None = None,
+) -> tuple[str, str]:
+    log = log_fn or print
+    cfg = config or load_music_source_config()
+    lx_ready = bool((cfg.get("api_url") or "").strip() and (cfg.get("api_key") or "").strip())
+    netease_ready = netease_auth_mod.is_netease_logged_in()
+
+    if not lx_ready and not netease_ready:
+        raise RuntimeError(
+            "未配置网易云音频来源，请在「网易云音源」中扫码登录网易云账号或配置 LX 音源 API"
+        )
+
+    priority = str(cfg.get("source_priority") or DEFAULT_SOURCE_PRIORITY)
+    order = ["lx", "netease"] if priority == "lx_first" else ["netease", "lx"]
+    providers = [p for p in order if (p == "netease" and netease_ready) or (p == "lx" and lx_ready)]
+
+    errors: list[str] = []
+    for index, provider in enumerate(providers):
+        try:
+            if provider == "netease":
+                return netease_auth_mod.fetch_netease_account_audio_url(
+                    song_id=song_id,
+                    quality=quality,
+                    auto_fallback=auto_fallback,
+                    log_fn=log,
+                )
+            return _fetch_lx_audio_url(song_id, quality, auto_fallback, cfg, log)
+        except Exception as err:
+            errors.append(str(err))
+            if index + 1 < len(providers):
+                next_label = "LX 自定义音源" if providers[index + 1] == "lx" else "网易云账号"
+                log(f"[音频来源] {err}，自动回退至 {next_label}...")
+
+    raise RuntimeError("；".join(errors) if errors else "获取音频直链失败")
 
 
 def _guess_audio_ext(url: str, content_type: str, quality: str) -> str:

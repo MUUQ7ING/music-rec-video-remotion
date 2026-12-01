@@ -481,8 +481,10 @@ export interface StudioStoreContextValue {
     api_url?: string;
     api_key?: string;
     default_quality?: string;
+    source_priority?: string;
     script_text?: string;
   }) => Promise<boolean>;
+  refreshNeteaseAudioCfg: () => Promise<void>;
   downloadNeteaseAudioSingle: (
     idx: number,
     mode: 'video' | 'audio',
@@ -2083,6 +2085,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       api_url?: string;
       api_key?: string;
       default_quality?: string;
+      source_priority?: string;
       script_text?: string;
     }): Promise<boolean> => {
       setSavingNeteaseAudioCfg(true);
@@ -2328,6 +2331,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     savingNeteaseAudioCfg,
     openNeteaseAudioModal,
     saveNeteaseAudioCfg,
+    refreshNeteaseAudioCfg: fetchNeteaseAudioCfg,
     downloadNeteaseAudioSingle,
     downloadNeteaseAudioBatch,
   };

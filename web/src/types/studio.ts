@@ -152,8 +152,30 @@ export interface BiliQrPollResponse {
   user?: BiliStatus;
 }
 
+export interface NeteaseAuthStatus {
+  logged_in: boolean;
+  nickname: string;
+  user_id: number;
+  vip_type: number;
+  vip_label: string;
+}
+
+export interface NeteaseQrGenerateResponse {
+  unikey: string;
+  qr_url: string;
+}
+
+export interface NeteaseQrPollResponse {
+  status: 'waiting' | 'scanned' | 'expired' | 'success' | 'error';
+  message: string;
+  user?: NeteaseAuthStatus;
+}
+
 export interface NeteaseAudioConfig {
   configured: boolean;
+  lx_configured?: boolean;
+  netease_logged_in?: boolean;
+  source_priority?: 'netease_first' | 'lx_first';
   api_url: string;
   api_key_masked: string;
   default_quality: string;

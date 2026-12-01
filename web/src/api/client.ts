@@ -8,6 +8,9 @@ import {
   type CandidatePlatform,
   type LyricsResponse,
   type NeteaseAudioConfig,
+  type NeteaseAuthStatus,
+  type NeteaseQrGenerateResponse,
+  type NeteaseQrPollResponse,
   type MusicSongMatch,
   type MusicSearchProvider,
   type PlaylistConfig,
@@ -333,6 +336,24 @@ export async function logoutBiliApi(): Promise<{ status: string }> {
   return requestJson('/api/bilibili/logout', { method: 'POST' });
 }
 
+export async function fetchNeteaseAuthStatusApi(): Promise<NeteaseAuthStatus> {
+  return requestJson<NeteaseAuthStatus>('/api/netease/auth/status');
+}
+
+export async function generateNeteaseQrApi(): Promise<NeteaseQrGenerateResponse> {
+  return requestJson<NeteaseQrGenerateResponse>('/api/netease/auth/qr/generate', { method: 'POST' });
+}
+
+export async function pollNeteaseQrApi(unikey: string): Promise<NeteaseQrPollResponse> {
+  return requestJson<NeteaseQrPollResponse>(
+    `/api/netease/auth/qr/poll?unikey=${encodeURIComponent(unikey)}`,
+  );
+}
+
+export async function logoutNeteaseApi(): Promise<{ status: string }> {
+  return requestJson('/api/netease/auth/logout', { method: 'POST' });
+}
+
 export async function fetchNeteaseAudioConfigApi(): Promise<NeteaseAudioConfig> {
   return requestJson<NeteaseAudioConfig>('/api/netease_audio/config');
 }
@@ -341,6 +362,7 @@ export async function saveNeteaseAudioConfigApi(payload: {
   api_url?: string;
   api_key?: string;
   default_quality?: string;
+  source_priority?: string;
   script_text?: string;
 }): Promise<NeteaseAudioConfig> {
   return requestJson<NeteaseAudioConfig>('/api/netease_audio/config', {

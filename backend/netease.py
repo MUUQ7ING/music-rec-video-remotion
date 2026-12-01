@@ -16,6 +16,7 @@ from pathlib import Path
 import requests
 
 from backend import music_search
+from backend import netease_auth as netease_auth_mod
 from backend.schema import DEFAULT_PLAYLIST_PATH, save_playlist as save_playlist_model
 
 PLAYLIST_FILE = str(DEFAULT_PLAYLIST_PATH)
@@ -59,10 +60,10 @@ def extract_playlist_id(text_or_url: str) -> str | None:
 
 
 def fetch_playlist_data(playlist_id: str) -> dict:
-    """Fetch playlist metadata and track list from NetEase API."""
+    cookies = netease_auth_mod.load_netease_cookies() or None
     url1 = f"https://music.163.com/api/playlist/detail?id={playlist_id}"
     try:
-        resp = requests.get(url1, headers=HEADERS, timeout=10)
+        resp = requests.get(url1, headers=HEADERS, cookies=cookies, timeout=10)
         data = resp.json()
         if data.get("code") == 200 and data.get("result"):
             res = data["result"]
@@ -76,7 +77,7 @@ def fetch_playlist_data(playlist_id: str) -> dict:
 
     url2 = f"https://music.163.com/api/v1/playlist/detail?id={playlist_id}"
     try:
-        resp = requests.get(url2, headers=HEADERS, timeout=10)
+        resp = requests.get(url2, headers=HEADERS, cookies=cookies, timeout=10)
         data = resp.json()
         if data.get("code") == 200 and data.get("playlist"):
             pl = data["playlist"]

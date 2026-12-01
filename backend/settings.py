@@ -36,6 +36,10 @@ class Settings:
         return str(address)
 
     @property
+    def netease_cookies_file(self) -> Path:
+        return self.base_dir / "netease_cookies.json"
+
+    @property
     def raw_dir(self) -> Path:
         return self.base_dir / "raw"
 

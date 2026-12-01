@@ -13,6 +13,7 @@ from backend import bilibili as bilibili_mod
 from backend import download as download_mod
 from backend import netease as netease_mod
 from backend import netease_audio as netease_audio_mod
+from backend import netease_auth as netease_auth_mod
 from backend import music_links, qq_music
 from backend.errors import error_response
 from backend.settings import settings
@@ -190,10 +191,44 @@ def bilibili_logout_api():
     return {"status": "ok"}
 
 
+@router.get("/api/netease/auth/status")
+def netease_login_status_api():
+    return netease_auth_mod.get_netease_login_status()
+
+
+@router.post("/api/netease/auth/qr/generate")
+def netease_qr_generate_api():
+    try:
+        return netease_auth_mod.generate_netease_qr()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.get("/api/netease/auth/qr/poll")
+def netease_qr_poll_api(unikey: str = Query(...)):
+    try:
+        result = netease_auth_mod.poll_netease_qr(unikey)
+        if result.get("status") == "success":
+            user = result.get("user") or {}
+            vip_tag = f" ({user.get('vip_label')})" if user.get("vip_label") else ""
+            tasks.log(f"网易云扫码登录成功: {user.get('nickname', '')}{vip_tag}")
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/api/netease/auth/logout")
+def netease_logout_api():
+    netease_auth_mod.clear_netease_cookies()
+    tasks.log("已退出网易云账号登录")
+    return {"status": "ok"}
+
+
 class NeteaseAudioConfigRequest(BaseModel):
     api_url: Optional[str] = None
     api_key: Optional[str] = None
     default_quality: Optional[str] = None
+    source_priority: Optional[str] = None
     script_text: Optional[str] = None
 
 
@@ -219,6 +254,7 @@ def update_netease_audio_config_api(req: NeteaseAudioConfigRequest):
         api_url=api_url,
         api_key=api_key,
         default_quality=req.default_quality,
+        source_priority=req.source_priority,
     )
     tasks.log("已更新网易云音源配置")
     return netease_audio_mod.get_music_source_status()

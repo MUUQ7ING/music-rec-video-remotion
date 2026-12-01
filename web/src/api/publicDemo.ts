@@ -33,8 +33,20 @@ export async function publicDemoResponse(url: string, init?: RequestInit): Promi
     if (path === '/api/bilibili/status') {
       return Response.json({ logged_in: false, uname: '', is_vip: false, vip_label: '' });
     }
+    if (path === '/api/netease/auth/status') {
+      return Response.json({ logged_in: false, nickname: '', user_id: 0, vip_type: 0, vip_label: '' });
+    }
     if (path === '/api/netease_audio/config') {
-      return Response.json({ configured: false, api_url: '', api_key_masked: '', default_quality: '', qualities: [] });
+      return Response.json({
+        configured: false,
+        lx_configured: false,
+        netease_logged_in: false,
+        source_priority: 'netease_first',
+        api_url: '',
+        api_key_masked: '',
+        default_quality: '',
+        qualities: [],
+      });
     }
   }
 
