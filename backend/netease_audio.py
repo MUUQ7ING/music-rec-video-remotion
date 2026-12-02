@@ -27,6 +27,7 @@ import requests
 
 from backend import download as download_mod
 from backend import netease_auth as netease_auth_mod
+from backend import qq_music as qq_music_mod
 from backend.download import RAW_DIR, to_relative_path
 from backend.netease import search_netease_song_id
 from backend.preprocess import fetch_netease_cover, find_ffmpeg
@@ -201,10 +202,13 @@ def _fetch_lx_audio_url(
     auto_fallback: bool,
     cfg: dict,
     log: Callable[[str], None],
+    source: str = "wy",
 ) -> tuple[str, str]:
     api_url = (cfg.get("api_url") or "").strip().rstrip("/")
     api_key = (cfg.get("api_key") or "").strip()
     if not api_url or not api_key:
+        if source == "tx":
+            raise RuntimeError("请先配置支持 QQ 音乐的 LX 音源 API")
         raise RuntimeError("未配置自定义 LX 音源 API")
 
     endpoint = f"{api_url}/music/url"
@@ -216,6 +220,11 @@ def _fetch_lx_audio_url(
 
     last_error = "获取音频直链失败"
     candidates = _quality_candidates(quality, auto_fallback=auto_fallback)
+    if source == "tx":
+        supported = ("flac24bit", "flac", "320k", "128k")
+        if not auto_fallback and candidates[0] not in supported:
+            raise RuntimeError("QQ 音乐源不支持所选音质")
+        candidates = [candidate for candidate in candidates if candidate in supported]
 
     for q in candidates:
         for attempt in range(2):
@@ -224,7 +233,7 @@ def _fetch_lx_audio_url(
                     endpoint,
                     headers=headers,
                     json={
-                        "source": "wy",
+                        "source": source,
                         "musicId": str(song_id),
                         "quality": q,
                     },
@@ -369,6 +378,8 @@ def download_netease_audio_file(
     auto_fallback: bool = True,
     force: bool = False,
     log_fn: Callable[[str], None] | None = None,
+    *,
+    lx_source: str = "wy",
 ) -> tuple[Path, str]:
     """
     Download NetEase Cloud Music audio file to out_dir.
@@ -376,23 +387,23 @@ def download_netease_audio_file(
     """
     log = log_fn or print
     out_dir.mkdir(parents=True, exist_ok=True)
-    stem = filename_stem or f"wy_{song_id}"
+    stem = filename_stem or f"{lx_source}_{song_id}"
+    is_qq = lx_source == "tx"
+    source_label = "QQ 音乐" if is_qq else "网易云音频"
 
     # Check if an existing audio file with matching stem already exists
     if not force:
         for ext in (".m4a", ".mp3", ".wav", ".flac"):
             existing = out_dir / f"{stem}{ext}"
             if existing.is_file() and existing.stat().st_size > 10_000:
-                log(f"[网易云音频] 已存在本地文件: {existing.name}")
+                log(f"[{source_label}] 已存在本地文件: {existing.name}")
                 return _ensure_remotion_compatible_audio(existing, log), quality
 
-    audio_url, actual_quality = fetch_netease_audio_url(
-        song_id=song_id,
-        quality=quality,
-        auto_fallback=auto_fallback,
-        log_fn=log,
-    )
-    log(f"[网易云音频] 获取直链成功 (ID: {song_id}, 音质: {actual_quality})，开始下载...")
+    if is_qq:
+        audio_url, actual_quality = _fetch_lx_audio_url(song_id, quality, auto_fallback, load_music_source_config(), log, source="tx")
+    else:
+        audio_url, actual_quality = fetch_netease_audio_url(song_id, quality, auto_fallback, log_fn=log)
+    log(f"[{source_label}] 获取直链成功 (ID: {song_id}, 音质: {actual_quality})，开始下载...")
 
     dl_headers = {
         "User-Agent": (
@@ -400,7 +411,7 @@ def download_netease_audio_file(
             "AppleWebKit/537.36 (KHTML, like Gecko) "
             "Chrome/120.0.0.0 Safari/537.36"
         ),
-        "Referer": "https://music.163.com/",
+        "Referer": "https://y.qq.com/" if is_qq else "https://music.163.com/",
     }
 
     with requests.get(audio_url, headers=dl_headers, stream=True, timeout=60) as resp:
@@ -438,7 +449,7 @@ def download_netease_audio_file(
             raise
 
     size_mb = total_bytes / (1024 * 1024)
-    log(f"[网易云音频] 下载完成: {out_path.name} ({size_mb:.2f} MB, {actual_quality})")
+    log(f"[{source_label}] 下载完成: {out_path.name} ({size_mb:.2f} MB, {actual_quality})")
     out_path = _ensure_remotion_compatible_audio(out_path, log)
     return out_path, actual_quality
 
@@ -601,7 +612,8 @@ def download_netease_for_song(
     target_quality = (quality or cfg.get("default_quality") or DEFAULT_QUALITY).strip().lower()
 
     # Ensure netease_id is populated
-    song_id = (song.netease_id or "").strip()
+    qq_id = (song.qq_music_id or "").strip()
+    song_id = qq_id or (song.netease_id or "").strip()
     if not song_id:
         log(f"[网易云音频] 未记录 netease_id，正在搜索《{song.title}》...")
         found_id = search_netease_song_id(song.title, song.artist, song.album)
@@ -621,6 +633,7 @@ def download_netease_for_song(
         auto_fallback=auto_fallback,
         force=force,
         log_fn=log,
+        lx_source="tx" if qq_id else "wy",
     )
     song.audio_path = to_relative_path(str(audio_path), str(base_dir))
 
@@ -633,7 +646,14 @@ def download_netease_for_song(
 
     if mode == "video":
         cover_file = base_dir / "covers" / f"{stem}.png"
-        cover_path = fetch_netease_cover(song, cover_file, size=800, force=False)
+        if qq_id and not song.cover_url:
+            try:
+                match = qq_music_mod.get_song(qq_id)
+                if match:
+                    song.cover_url = match["cover_url"]
+            except RuntimeError as exc:
+                log(f"[QQ 音乐封面] {exc}")
+        cover_path = fetch_netease_cover(song, cover_file, size=800, force=False) if song.cover_url or not qq_id else None
         if cover_path and cover_path.is_file():
             song.cover_path = to_relative_path(str(cover_path), str(base_dir))
 

@@ -151,6 +151,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
           label={openingStudio ? 'Starting Studio' : 'Open Remotion Studio'}
           readout="Studio"
           variant="dark"
+          className="studio-key"
           data-testid="studio-btn"
           aria-busy={openingStudio}
           disabled={isPublicDemo || openingStudio || isSaving}
@@ -172,7 +173,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
             <Icon name="download" size={16} /> MP4
           </TactileButton>
         ) : (
-          <IconKey icon="stop" label="Cancel export" variant="danger" data-testid="cancel-render-btn" onClick={() => cancelRemotionRender()} />
+          <IconKey icon="stop" label="Cancel export" className="render-stop-key" variant="danger" data-testid="cancel-render-btn" onClick={() => cancelRemotionRender()} />
         )}
       </div>
       <dialog className="studio-dialog" ref={studioDialog} onClose={() => setStudioUrl(undefined)} aria-labelledby="studio-dialog-title">

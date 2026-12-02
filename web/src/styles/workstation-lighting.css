@@ -93,6 +93,9 @@
 }
 
 [data-theme="light"] .shell {
+  --light-keycap-wash: linear-gradient(var(--light-angle),
+    oklab(from var(--keycap-bg) calc(l + 0.03) a b),
+    oklab(from var(--keycap-bg) calc(l - 0.03) a b));
   --flat-key-shadow: var(--light-key-rim), var(--light-key-drop);
   --flat-key-shadow-sm: var(--flat-key-shadow);
   --flat-key-shadow-press: var(--light-pressed);
@@ -118,6 +121,12 @@
   box-shadow: none;
 }
 
+[data-theme="light"] .shell .fx-bank :is(.fx-block, .fx-select-field).active > .fx-block-head > .te-tag {
+  background-image: var(--control-grain);
+  background-size: var(--control-grain-size) var(--control-grain-size);
+  box-shadow: var(--light-recess);
+}
+
 [data-theme="light"] .shell .rack-header {
   background-image: linear-gradient(var(--light-seam-hi), var(--light-seam-hi));
   background-size: 100% 1px;
@@ -132,10 +141,7 @@
 
 [data-theme="light"] .shell :is(.te-btn, .andeus-key):not(.rack-item, .te-btn-ghost, .clip-pill),
 [data-theme="light"] .shell .clip-pill.andeus-key:not(.active) {
-  --light-cap: var(--keycap-bg);
-  --light-cap-wash: linear-gradient(var(--light-angle),
-    oklab(from var(--light-cap) calc(l + 0.03) a b),
-    oklab(from var(--light-cap) calc(l - 0.03) a b));
+  --light-cap-wash: var(--light-keycap-wash);
   background-image: var(--control-grain), var(--light-cap-wash) !important;
   background-size: var(--control-grain-size) var(--control-grain-size), auto !important;
   transition: transform 80ms ease-out, box-shadow 80ms ease-out, background-color 80ms ease-out;

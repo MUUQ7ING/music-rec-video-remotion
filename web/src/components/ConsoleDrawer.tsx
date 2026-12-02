@@ -20,13 +20,14 @@ export function ConsoleDrawer() {
         led={busy ? 'accent' : 'green'}
         readout={busy ? `${progress}%` : undefined}
         data-testid="console-toggle-btn"
+        data-rendering={status.is_rendering || undefined}
         aria-expanded={showLogs}
         aria-controls="task-console"
         onClick={() => setShowLogs(prev => !prev)}
       />
 
       {showLogs && (
-        <section id="task-console" className="task-console" aria-label="Task logs">
+        <section id="task-console" className="task-console" aria-label="Task logs" data-rendering={status.is_rendering || undefined}>
           <div className="task-console-head">
             <strong>Logs</strong>
             <div className="task-console-actions">

@@ -11,11 +11,16 @@ import {
 import {
   useWindowedAudioData,
   visualizeAudio,
+  type MediaUtilsAudioData,
 } from '@remotion/media-utils';
 import type { LyricsFile } from '../types';
-import { AudioCoverStage, canDecodeAudioUrl } from './AudioCoverStage';
+import type { VisualParams } from '../types/generated';
+import { defaultVisualParams, resolveVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
+import { AudioCoverStage } from './AudioCoverStage';
+import { canDecodeAudioUrl } from '../utils/audioSources';
 import { SpectrumTerrain } from './SpectrumTerrain';
-import { AuraWaveform, HudSpectrum } from './StageWaveforms';
+import { BackgroundParticles } from './BackgroundParticles';
+import { AuraWaveform, HudSpectrum, LedVuMatrix, NeonRibbons, RadialSpectrum } from './StageWaveforms';
 import {
   FlowLyricsStage,
   buildWordsFromLine,
@@ -25,6 +30,8 @@ import {
 
 export type VisualEffectType =
   | 'auto'
+  | 'mv'
+  | 'cover'
   | 'none'
   | 'beat_pulse'
   | 'ken_burns'
@@ -41,12 +48,14 @@ export type VisualEffectType =
 interface VisualEffectsProps {
   effect?: string;
   modifiers?: string[];
+  visualParams?: VisualParams | null;
   audioSrc: string;
   startSec: number;
   coverUrl?: string;
   lyrics?: LyricsFile | null;
   currentMediaSec?: number;
   isCoverMode?: boolean;
+  hasVideo?: boolean;
   children: React.ReactNode;
 }
 
@@ -55,6 +64,7 @@ type AudioDrivenMode =
   | 'glitch'
   | 'vinyl_spin'
   | 'cyber_hud'
+  | 'overlays'
   | 'waveform_aura';
 
 const FullCoverBlurredBackdrop: React.FC<{
@@ -85,30 +95,48 @@ const FullCoverBlurredBackdrop: React.FC<{
   </>
 );
 
-const AudioDrivenEffectInner: React.FC<{
+interface AudioDrivenEffectProps {
   mode: AudioDrivenMode;
   audioSrc: string;
   startSec: number;
   coverUrl?: string;
+  params?: ResolvedVisualParams;
+  animateBeat?: boolean;
+  float3d?: boolean;
+  showWave?: boolean;
+  showSpectrum?: boolean;
+  showRadial?: boolean;
+  showVu?: boolean;
+  showRibbons?: boolean;
   children: React.ReactNode;
-}> = ({ mode, audioSrc, startSec, coverUrl, children }) => {
+}
+
+const AudioDrivenEffectInner: React.FC<AudioDrivenEffectProps> = (props) => {
   const frame = useCurrentFrame();
-  const { fps, width } = useVideoConfig();
+  const { fps } = useVideoConfig();
+  const audioFrame = Math.max(0, frame + Math.round(props.startSec * fps));
+  const audio = useWindowedAudioData({ src: props.audioSrc, frame: audioFrame, fps, windowInSeconds: 30 });
+  return <AudioDrivenEffectLayers {...props} {...audio} />;
+};
+
+const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
+  audioData: MediaUtilsAudioData | null;
+  dataOffsetInSeconds: number;
+}> = ({
+  mode, startSec, coverUrl, children, audioData, dataOffsetInSeconds,
+  params = defaultVisualParams, animateBeat = false, float3d = false, showWave = false, showSpectrum = false,
+  showRadial = false, showVu = false, showRibbons = false,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
   const particleGradId = useId().replace(/:/g, '');
   const audioFrame = Math.max(0, frame + Math.round(startSec * fps));
-
-  const { audioData, dataOffsetInSeconds } = useWindowedAudioData({
-    src: audioSrc,
-    frame: audioFrame,
-    fps,
-    windowInSeconds: 30,
-  });
 
   let bassEnergy = 0;
   let midEnergy = 0;
   let frequencies: number[] = [];
 
-  if (audioData && mode !== 'glitch') {
+  if (audioData && mode !== 'glitch' && mode !== 'overlays') {
     frequencies = visualizeAudio({
       fps,
       frame: audioFrame,
@@ -129,15 +157,51 @@ const AudioDrivenEffectInner: React.FC<{
   }
 
   const waveform = audioData?.channelWaveforms[0];
-  const waveformInput = mode === 'waveform_aura' && waveform && audioData ? {
+  const waveformInput = (mode === 'waveform_aura' || showWave || showRibbons) && waveform && audioData ? {
     samples: waveform,
     sampleRate: audioData.sampleRate,
     time: audioFrame / fps - dataOffsetInSeconds,
   } : null;
 
+  const spectrumSize = 2048;
+  const needsHudSpectrum = mode === 'cyber_hud' || showSpectrum || showRadial || showVu || showRibbons;
+  const hudSpectrum = needsHudSpectrum && audioData &&
+    waveform && waveform.length >= spectrumSize * 2
+    ? visualizeAudio({
+        fps, frame: audioFrame, audioData, numberOfSamples: spectrumSize,
+        optimizeFor: 'speed', smoothing: false, dataOffsetInSeconds,
+      })
+    : [];
+
+  if (mode === 'overlays') {
+    const amp = params.amplitude / 100;
+    const glow = params.glow_intensity / 100;
+    const t = frame / fps;
+    const radialCenterX = width / 2 + width * params.cover_x / 100;
+    const radialCenterY = 508 + height * params.cover_y / 100;
+    return (
+      <>
+        {showRibbons && audioData && (
+          <NeonRibbons spectrum={hudSpectrum} sampleRate={audioData.sampleRate} amplitude={amp} timeSec={t} width={width} waveform={waveformInput} speed={params.ribbon_speed / 100} glow={glow} />
+        )}
+        {showWave && waveformInput && (
+          <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', paddingBottom: 64, pointerEvents: 'none' }}>
+            <AuraWaveform source={waveformInput} width={width} amplitude={amp} glow={glow} />
+          </AbsoluteFill>
+        )}
+        {showRadial && audioData && (
+          <RadialSpectrum spectrum={hudSpectrum} sampleRate={audioData.sampleRate} amplitude={amp} timeSec={t} centerX={radialCenterX} centerY={radialCenterY} scale={params.cover_scale / 100} spinSpeed={params.vinyl_speed / 100} glow={glow} />
+        )}
+        {showSpectrum && audioData && <HudSpectrum spectrum={hudSpectrum} sampleRate={audioData.sampleRate} amplitude={amp} glow={glow} />}
+        {showVu && audioData && <LedVuMatrix spectrum={hudSpectrum} sampleRate={audioData.sampleRate} amplitude={amp} columns={params.vu_columns} />}
+      </>
+    );
+  }
+
   if (mode === 'beat_pulse') {
-    const scale = 1.02 + bassEnergy * 0.065;
-    const brightness = 1 + bassEnergy * 0.1;
+    const beat = bassEnergy * params.beat_strength / 100;
+    const scale = 1.02 + beat * 0.12;
+    const brightness = 1 + beat * 0.1;
     return (
       <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#000' }}>
         <AbsoluteFill
@@ -175,17 +239,19 @@ const AudioDrivenEffectInner: React.FC<{
       return Math.min(1, Math.pow(avg * 1.8, 0.75));
     };
 
+    const sens = Math.max(0.25, params.glitch_sensitivity / 100);
+    const minLevel = 0.58 / sens;
+    const minDelta = 0.25 / sens;
     const isRawTransient = (f: number): boolean => {
       const curr = getBassAt(f);
-      if (curr < 0.58) return false;
+      if (curr < minLevel) return false;
       const prev = getBassAt(f - 1);
       if (curr < prev) return false;
       const baseline =
         (getBassAt(f - 3) + getBassAt(f - 4) + getBassAt(f - 5) + getBassAt(f - 6)) / 4;
-      return curr - baseline > 0.25;
+      return curr - baseline > minDelta;
     };
 
-    // Enforce an 18-frame (~300ms) cooldown so only major kick/drop hits trigger
     const isHitStart = (f: number): boolean => {
       if (!isRawTransient(f)) return false;
       for (let back = 1; back <= 18; back++) {
@@ -194,7 +260,6 @@ const AudioDrivenEffectInner: React.FC<{
       return true;
     };
 
-    // 3-frame decaying burst right on each detected drum hit
     let glitchIntensity = 0;
     if (isHitStart(audioFrame)) {
       glitchIntensity = 1.0;
@@ -203,7 +268,8 @@ const AudioDrivenEffectInner: React.FC<{
     } else if (isHitStart(audioFrame - 2)) {
       glitchIntensity = 0.25;
     }
-    const isGlitching = glitchIntensity > 0;
+    glitchIntensity *= params.glitch_intensity / 100;
+    const isGlitching = glitchIntensity > 0.01;
 
     const jitterX = isGlitching ? (random(`gx-${frame}`) - 0.5) * 20 * glitchIntensity : 0;
     const jitterY = isGlitching ? (random(`gy-${frame}`) - 0.5) * 8 * glitchIntensity : 0;
@@ -368,8 +434,15 @@ const AudioDrivenEffectInner: React.FC<{
     );
   }
 
+  const timeSec = frame / fps;
+  const coverOffset = `translate(${width * params.cover_x / 100}px, ${height * params.cover_y / 100 + (float3d ? Math.sin(timeSec * 1.1) * 10 : 0)}px)`;
+  const coverTilt = float3d
+    ? ` perspective(1200px) rotateX(${Math.cos(timeSec * 0.55) * 6}deg) rotateY(${Math.sin(timeSec * 0.7) * 9}deg)`
+    : '';
+  const coverBeat = animateBeat ? bassEnergy * 0.1 * params.beat_strength / 100 : 0;
+
   if (mode === 'waveform_aura') {
-    const coverScale = 1 + bassEnergy * 0.045;
+    const coverScale = params.cover_scale / 100 * (1 + bassEnergy * 0.045 + coverBeat);
     return (
       <AbsoluteFill style={{ backgroundColor: '#09090b', overflow: 'hidden' }}>
         <FullCoverBlurredBackdrop
@@ -389,7 +462,7 @@ const AudioDrivenEffectInner: React.FC<{
               pointerEvents: 'none',
             }}
           >
-            <AuraWaveform source={waveformInput} width={width} />
+            <AuraWaveform source={waveformInput} width={width} amplitude={params.amplitude / 100} />
           </AbsoluteFill>
         ) : null}
 
@@ -403,12 +476,13 @@ const AudioDrivenEffectInner: React.FC<{
         >
           {coverUrl ? (
             <div
+              data-testid="aura-cover"
               style={{
                 width: 605,
                 height: 605,
                 borderRadius: 24,
                 overflow: 'hidden',
-                transform: `scale(${coverScale})`,
+                transform: `${coverOffset}${coverTilt} scale(${coverScale})`,
                 boxShadow: `0 28px 80px rgba(0, 0, 0, 0.78), 0 0 ${Math.round(20 + bassEnergy * 40)}px rgba(255, 255, 255, ${0.12 + bassEnergy * 0.2})`,
                 border: '1px solid rgba(255, 255, 255, 0.22)',
               }}
@@ -422,21 +496,8 @@ const AudioDrivenEffectInner: React.FC<{
   }
 
   // mode === 'cyber_hud'
-  const diamondScale = 1 + bassEnergy * 0.05;
+  const diamondScale = params.cover_scale / 100 * (1 + bassEnergy * 0.05 + coverBeat);
   const particleCount = 68;
-  const timeSec = frame / fps;
-  const spectrumSize = 2048;
-  const hudSpectrum = audioData && waveform && waveform.length >= spectrumSize * 2
-    ? visualizeAudio({
-        fps,
-        frame: audioFrame,
-        audioData,
-        numberOfSamples: spectrumSize,
-        optimizeFor: 'speed',
-        smoothing: false,
-        dataOffsetInSeconds,
-      })
-    : [];
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#05080f', overflow: 'hidden' }}>
@@ -500,7 +561,7 @@ const AudioDrivenEffectInner: React.FC<{
         </svg>
       </AbsoluteFill>
 
-      {audioData ? <HudSpectrum spectrum={hudSpectrum} sampleRate={audioData.sampleRate} /> : null}
+      {audioData ? <HudSpectrum spectrum={hudSpectrum} sampleRate={audioData.sampleRate} amplitude={params.amplitude / 100} /> : null}
 
       {/* Center 45° Diamond Cover Frame */}
       <AbsoluteFill
@@ -515,7 +576,7 @@ const AudioDrivenEffectInner: React.FC<{
           style={{
             width: 408,
             height: 408,
-            transform: `rotate(45deg) scale(${diamondScale})`,
+            transform: `${coverOffset}${coverTilt} rotate(45deg) scale(${diamondScale})`,
             borderRadius: 20,
             overflow: 'hidden',
             border: '2px solid rgba(56, 189, 248, 0.65)',
@@ -539,27 +600,27 @@ const AudioDrivenEffectInner: React.FC<{
   );
 };
 
-const AudioDrivenEffect: React.FC<{
-  mode: AudioDrivenMode;
-  audioSrc: string;
-  startSec: number;
-  coverUrl?: string;
-  children: React.ReactNode;
-}> = (props) => {
+const AudioDrivenEffect: React.FC<AudioDrivenEffectProps> = (props) => {
   if (!canDecodeAudioUrl(props.audioSrc)) {
+    if (props.mode === 'waveform_aura' || props.mode === 'cyber_hud') {
+      return <AudioDrivenEffectLayers {...props} audioData={null} dataOffsetInSeconds={0} />;
+    }
     return <AbsoluteFill>{props.children}</AbsoluteFill>;
   }
   return <AudioDrivenEffectInner {...props} />;
 };
 
-const RetroCrtOverlay: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const RetroCrtOverlay: React.FC<{ intensity?: number; children: React.ReactNode }> = ({ intensity = 1, children }) => {
   const frame = useCurrentFrame();
-  const flicker = 0.96 + random(`crt-${Math.floor(frame / 2)}`) * 0.05;
+  const clamped = Math.max(0, Math.min(2, intensity));
+  const flicker = 1 - 0.04 * clamped + random(`crt-${Math.floor(frame / 2)}`) * 0.05 * clamped;
+  const scanOpacity = Math.min(0.65, 0.22 * clamped);
+  const vignetteOpacity = Math.min(0.92, 0.65 * clamped);
   return (
     <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#000' }}>
       <AbsoluteFill
         style={{
-          filter: `sepia(0.18) contrast(1.08) saturate(1.15) brightness(${flicker.toFixed(3)})`,
+          filter: `sepia(${(0.18 * clamped).toFixed(3)}) contrast(${(1 + 0.08 * clamped).toFixed(3)}) saturate(${(1 + 0.15 * clamped).toFixed(3)}) brightness(${flicker.toFixed(3)})`,
           transform: 'scale(1.02)',
         }}
       >
@@ -568,14 +629,14 @@ const RetroCrtOverlay: React.FC<{ children: React.ReactNode }> = ({ children }) 
       <AbsoluteFill
         style={{
           background:
-            'repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 4px)',
+            `repeating-linear-gradient(0deg, rgba(0,0,0,${scanOpacity.toFixed(3)}) 0px, rgba(0,0,0,${scanOpacity.toFixed(3)}) 1px, transparent 1px, transparent 4px)`,
           pointerEvents: 'none',
         }}
       />
       <AbsoluteFill
         style={{
           background:
-            'radial-gradient(circle at center, transparent 52%, rgba(0, 0, 0, 0.65) 100%)',
+            `radial-gradient(circle at center, transparent 52%, rgba(0, 0, 0, ${vignetteOpacity.toFixed(3)}) 100%)`,
           pointerEvents: 'none',
         }}
       />
@@ -586,16 +647,19 @@ const RetroCrtOverlay: React.FC<{ children: React.ReactNode }> = ({ children }) 
 export const VisualEffects: React.FC<VisualEffectsProps> = ({
   effect = 'auto',
   modifiers = [],
+  visualParams,
   audioSrc,
   startSec,
   coverUrl,
   lyrics,
   currentMediaSec = 0,
   isCoverMode = false,
+  hasVideo = false,
   children,
 }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps, durationInFrames, width, height } = useVideoConfig();
+  const params = visualParams ? resolveVisualParams(visualParams) : defaultVisualParams;
 
   const activeModifiers = new Set(modifiers);
   const legacyModifierEffects = new Set(['beat_pulse', 'float_3d', 'glitch', 'retro_crt']);
@@ -618,8 +682,60 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
   const hasGlitch = activeModifiers.has('glitch');
   const hasRetroCrt = activeModifiers.has('retro_crt');
 
+  const showWave = activeModifiers.has('waveform_aura');
+  const showSpectrum = activeModifiers.has('cyber_hud');
+  const showRadial = activeModifiers.has('radial_spectrum');
+  const showVu = activeModifiers.has('led_vu_matrix');
+  const showRibbons = activeModifiers.has('neon_ribbons');
+  const showAudioOverlays = showWave || showSpectrum || showRadial || showVu || showRibbons;
+  const hasAudio = canDecodeAudioUrl(audioSrc);
+  const hasBackdrop = showAudioOverlays || ['grid_background', 'background_particles', 'spectrum_terrain']
+    .some(modifier => activeModifiers.has(modifier));
+  const backdrop = (
+    <>
+      {activeModifiers.has('grid_background') && (() => {
+        const step = Math.max(24, Math.round(params.grid_size));
+        const lines: string[] = [];
+        for (let x = step; x < width; x += step) lines.push(`M${x},0V${height}`);
+        for (let y = step; y < height; y += step) lines.push(`M0,${y}H${width}`);
+        return (
+          <svg
+            aria-hidden="true"
+            data-testid="grid-background"
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+          >
+            <path d={lines.join('')} fill="none" stroke={`rgba(110, 195, 213, ${(params.grid_opacity / 100).toFixed(2)})`} strokeWidth={1.5} />
+          </svg>
+        );
+      })()}
+      {activeModifiers.has('background_particles') && (
+        <BackgroundParticles density={params.particle_density / 100} speed={params.particle_speed / 100} />
+      )}
+      {activeModifiers.has('spectrum_terrain') && hasAudio && (
+        <SpectrumTerrain key={audioSrc} audioSrc={audioSrc} startSec={startSec} amplitude={params.amplitude / 100} speed={params.terrain_speed / 100} />
+      )}
+      {hasAudio && showAudioOverlays && (
+        <AudioDrivenEffect mode="overlays" audioSrc={audioSrc} startSec={startSec} params={params}
+          showWave={showWave} showSpectrum={showSpectrum} showRadial={showRadial} showVu={showVu} showRibbons={showRibbons}>{null}</AudioDrivenEffect>
+      )}
+    </>
+  );
+
+  const flowLyrics = (
+    <div data-testid="flow-lyrics-layer" style={{
+      position: 'absolute', left: 160, right: 160, top: 193, height: 630, pointerEvents: 'none',
+      transform: `translate(${width * params.lyrics_x / 100}px, ${height * params.lyrics_y / 100}px) scale(${params.lyrics_scale / 100})`,
+    }}>
+      <FlowLyricsStage lyrics={lyrics} currentMediaSec={currentMediaSec} />
+    </div>
+  );
+
   const wrapScreenModifiers = (node: React.ReactNode): React.ReactNode => {
     let wrapped = node;
+    if (activeModifiers.has('flow_lyrics') && resolvedEffect !== 'flow_lyrics' && lyrics?.lines?.length) {
+      wrapped = <AbsoluteFill>{wrapped}{flowLyrics}</AbsoluteFill>;
+    }
     if (hasGlitch && audioSrc) {
       wrapped = (
         <AudioDrivenEffect
@@ -627,20 +743,36 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
           audioSrc={audioSrc}
           startSec={startSec}
           coverUrl={coverUrl}
+          params={params}
         >
           {wrapped}
         </AudioDrivenEffect>
       );
     }
     if (hasRetroCrt) {
-      wrapped = <RetroCrtOverlay>{wrapped}</RetroCrtOverlay>;
+      wrapped = <RetroCrtOverlay intensity={params.crt_intensity / 100}>{wrapped}</RetroCrtOverlay>;
     }
     return wrapped;
   };
 
+  if (resolvedEffect === 'cover' || (!hasVideo && (resolvedEffect === 'mv' || (resolvedEffect === 'none' && hasBackdrop)))) {
+    return wrapScreenModifiers(
+      <AudioCoverStage audioSrc={audioSrc} startSec={startSec} coverUrl={coverUrl} coverBrightness={1}
+        animateBeat={hasBeatPulse} float3d={hasFloat3d} vinylSpin={showRadial} showParticles={false} backdropOverlay={backdrop}
+        params={params}>{children}</AudioCoverStage>,
+    );
+  }
+
+  if (resolvedEffect === 'mv') {
+    const videoStage = <AbsoluteFill>{children}{backdrop}</AbsoluteFill>;
+    return wrapScreenModifiers(hasBeatPulse && hasAudio
+      ? <AudioDrivenEffect mode="beat_pulse" audioSrc={audioSrc} startSec={startSec} params={params}>{videoStage}</AudioDrivenEffect>
+      : videoStage);
+  }
+
   if (resolvedEffect === 'spectrum_terrain') {
     const terrain = canDecodeAudioUrl(audioSrc)
-      ? <SpectrumTerrain key={audioSrc} audioSrc={audioSrc} startSec={startSec} />
+      ? <SpectrumTerrain key={audioSrc} audioSrc={audioSrc} startSec={startSec} amplitude={params.amplitude / 100} />
       : null;
     return wrapScreenModifiers(
       coverUrl ? (
@@ -653,9 +785,15 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
           float3d={hasFloat3d}
           showParticles={false}
           backdropOverlay={terrain}
+          params={params}
         >
           {children}
         </AudioCoverStage>
+      ) : hasBeatPulse && audioSrc ? (
+        <AudioDrivenEffect mode="beat_pulse" audioSrc={audioSrc} startSec={startSec} params={params}>
+          {children}
+          {terrain}
+        </AudioDrivenEffect>
       ) : (
         <AbsoluteFill>
           {children}
@@ -666,10 +804,9 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
   }
 
   if (
-    (resolvedEffect === 'vinyl_spin' ||
-      resolvedEffect === 'cyber_hud' ||
-      resolvedEffect === 'waveform_aura') &&
-    audioSrc
+    (resolvedEffect === 'vinyl_spin' && audioSrc) ||
+    resolvedEffect === 'cyber_hud' ||
+    resolvedEffect === 'waveform_aura'
   ) {
     return wrapScreenModifiers(
       <AudioDrivenEffect
@@ -677,6 +814,9 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
         audioSrc={audioSrc}
         startSec={startSec}
         coverUrl={coverUrl}
+        params={params}
+        animateBeat={hasBeatPulse}
+        float3d={hasFloat3d}
       >
         {children}
       </AudioDrivenEffect>,
@@ -739,7 +879,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
     const gentleRotY = 16 + Math.sin(t * 0.6) * 3;
     const gentleFloatY = Math.sin(t * 0.9) * 6;
 
-    return wrapScreenModifiers(
+    const standingStage = (
       <AbsoluteFill style={{ backgroundColor: '#09090b', overflow: 'hidden' }}>
         <AbsoluteFill
           style={{
@@ -750,11 +890,13 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
           {children}
         </AbsoluteFill>
 
+        {backdrop}
+
         {/* Left: 3D Angled Standing Album Cover */}
         <AbsoluteFill
           style={{
-            left: 110,
-            top: 195,
+            left: 110 + width * params.cover_x / 100,
+            top: 195 + height * params.cover_y / 100,
             width: 470,
             height: 470,
             perspective: 1200,
@@ -767,7 +909,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
                 height: '100%',
                 borderRadius: 22,
                 overflow: 'hidden',
-                transform: `translate3d(0, ${gentleFloatY.toFixed(2)}px, 0) rotateY(${gentleRotY.toFixed(2)}deg) rotateX(2deg)`,
+                transform: `translate3d(0, ${gentleFloatY.toFixed(2)}px, 0) rotateY(${gentleRotY.toFixed(2)}deg) rotateX(2deg) scale(${params.cover_scale / 100})`,
                 boxShadow:
                   '-18px 28px 75px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.22)',
                 willChange: 'transform',
@@ -934,8 +1076,11 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
             </div>
           )}
         </div>
-      </AbsoluteFill>,
+      </AbsoluteFill>
     );
+    return wrapScreenModifiers(hasBeatPulse && hasAudio
+      ? <AudioDrivenEffect mode="beat_pulse" audioSrc={audioSrc} startSec={startSec} params={params}>{standingStage}</AudioDrivenEffect>
+      : standingStage);
   }
 
   if (resolvedEffect === 'flow_lyrics') {
@@ -948,31 +1093,20 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
           coverBrightness={0.52}
           animateBeat={hasBeatPulse}
           float3d={hasFloat3d}
-          showParticles={true}
+          vinylSpin={showRadial}
+          showParticles={!activeModifiers.has('background_particles')}
+          backdropOverlay={backdrop}
+          params={params}
         >
           {children}
         </AudioCoverStage>
 
-        {/* Foreground Center: 流光（Flow）Word-by-Word Kinetic Lyric Stage (centered on 605x605 cover) */}
-        <div
-          style={{
-            position: 'absolute',
-            left: 160,
-            right: 160,
-            top: 193,
-            height: 630,
-          }}
-        >
-          <FlowLyricsStage
-            lyrics={lyrics}
-            currentMediaSec={currentMediaSec}
-          />
-        </div>
+        {flowLyrics}
       </AbsoluteFill>,
     );
   }
 
-  if (isCoverMode && (hasBeatPulse || hasFloat3d)) {
+  if (isCoverMode && (hasBeatPulse || hasFloat3d || showRadial)) {
     return wrapScreenModifiers(
       <AudioCoverStage
         audioSrc={audioSrc}
@@ -981,7 +1115,10 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
         coverBrightness={1}
         animateBeat={hasBeatPulse}
         float3d={hasFloat3d}
+        vinylSpin={showRadial}
         showParticles={false}
+        backdropOverlay={backdrop}
+        params={params}
       >
         {children}
       </AudioCoverStage>,
@@ -995,8 +1132,10 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
         audioSrc={audioSrc}
         startSec={startSec}
         coverUrl={coverUrl}
+        params={params}
       >
         {children}
+        {backdrop}
       </AudioDrivenEffect>,
     );
   }
@@ -1011,11 +1150,13 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
         animateBeat={false}
         float3d={true}
         showParticles={false}
+        backdropOverlay={backdrop}
+        params={params}
       >
         {children}
       </AudioCoverStage>,
     );
   }
 
-  return wrapScreenModifiers(<AbsoluteFill>{children}</AbsoluteFill>);
+  return wrapScreenModifiers(<AbsoluteFill>{children}{backdrop}</AbsoluteFill>);
 };

@@ -10,6 +10,7 @@ const faderTargets = [
 
 const KNOB_POOL_SIZE = 8;
 const BUTTON_POOL_SIZE = 112;
+const LIGHT_KEY_SIDE_COLOR = 0xc6c3ba;
 
 const BUTTON_SELECTOR = [
   '.topbar button',
@@ -31,10 +32,13 @@ const BUTTON_SELECTOR = [
 
 const BUTTON_EXCLUDE = [
   '[data-testid="exit-fullscreen-btn"]',
+  '.fx-encoder-screen *',
+  '.task-console button',
   '.workstation-resize',
   '.column-divider',
   '.rack-item',
   '.candidate-row',
+  '.stage-drop-hero',
   '.te-btn-ghost',
   '.fullscreen-controls button',
 ].join(', ');
@@ -102,11 +106,11 @@ function pointerToneColor(tone: string | null, dark: boolean) {
 }
 
 function resolveButtonSideColor(element: HTMLElement, dark: boolean) {
-  if (element.matches('.te-btn-accent')) return dark ? 0xd94b18 : 0xcc4414;
+  if (element.matches('.te-btn-accent')) return dark ? 0x8b9096 : 0xcc4414;
   if (element.matches('.te-btn-dark, .mod-key.on, .clip-pill.active, [aria-selected="true"], .seg-btn.active, .tab-btn.active')) {
     return dark ? 0x16181c : 0x24262b;
   }
-  return dark ? 0x353940 : 0xc6c3ba;
+  return dark ? 0x353940 : LIGHT_KEY_SIDE_COLOR;
 }
 
 export function createFrontControls(shell: HTMLElement, materials: WorkstationMaterials) {
@@ -167,19 +171,50 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
     return { name, selector, group: faderGroup, body, ridge };
   });
 
-  const bezelGroup = new THREE.Group();
+  const modifierFader = new THREE.Group();
+  const modifierCap = new THREE.Group();
+  const grooveMaterial = new THREE.MeshStandardMaterial({ color: 0x16191b, roughness: 0.72 });
+  const modifierRail = new THREE.Mesh(faderGeometry, grooveMaterial);
+  const modifierDarkMaterial = new THREE.MeshStandardMaterial({ color: 0x363b40, roughness: 0.55 });
+  const modifierLightSide = buttonSideMaterial.clone();
+  modifierLightSide.color.set(LIGHT_KEY_SIDE_COLOR);
+  const modifierBody = new THREE.Mesh(faderGeometry, modifierDarkMaterial);
+  modifierBody.scale.set(26, 22, 7.5);
+  modifierBody.position.z = 3;
+  modifierBody.castShadow = true;
+  const modifierLightBody = new THREE.Mesh(unitCapGeometry, [materials.face, modifierLightSide]);
+  modifierLightBody.scale.copy(modifierBody.scale);
+  modifierLightBody.position.z = -0.75;
+  modifierLightBody.castShadow = true;
+  const modifierMarker = new THREE.Mesh(faderGeometry, materials.orange);
+  modifierMarker.scale.set(2, 13, 0.7);
+  modifierMarker.position.z = 6.8;
+  const modifierGrips = new THREE.Group();
+  for (const offset of [-8, -4, 4, 8]) {
+    const ridge = new THREE.Mesh(faderGeometry, grooveMaterial);
+    ridge.scale.set(1.1, 15, 0.7);
+    ridge.position.set(offset, 0, 6.8);
+    modifierGrips.add(ridge);
+  }
+  modifierCap.add(modifierBody, modifierLightBody, modifierMarker, modifierGrips);
+  modifierFader.add(modifierRail, modifierCap);
+  modifierFader.visible = false;
+  group.add(modifierFader);
+  let modeledFader: HTMLElement | null = null;
+
   const bezelMaterial = new THREE.MeshStandardMaterial({
     color: 0x1b1d20,
     roughness: 0.62,
     metalness: 0.18,
   });
-  const bezelTop = new THREE.Mesh(bezelBarGeometry, bezelMaterial);
-  const bezelBottom = new THREE.Mesh(bezelBarGeometry, bezelMaterial);
-  const bezelLeft = new THREE.Mesh(bezelBarGeometry, bezelMaterial);
-  const bezelRight = new THREE.Mesh(bezelBarGeometry, bezelMaterial);
-  bezelGroup.add(bezelTop, bezelBottom, bezelLeft, bezelRight);
-  bezelGroup.visible = false;
-  group.add(bezelGroup);
+  const bezels = Array.from({ length: 4 }, () => {
+    const frame = new THREE.Group();
+    const bars = Array.from({ length: 4 }, () => new THREE.Mesh(bezelBarGeometry, bezelMaterial));
+    frame.add(...bars);
+    frame.visible = false;
+    group.add(frame);
+    return { frame, bars, element: null as HTMLElement | null };
+  });
 
   const btnMatrix = new THREE.Matrix4();
   const btnColor = new THREE.Color();
@@ -234,6 +269,11 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
     ) {
       const nextSolids = new Set<HTMLElement>();
       const nextButtons = new Set<HTMLElement>();
+      const menu = shell.querySelector<HTMLElement>('.fx-encoder-menu:not([hidden])');
+      const menuLocation = menu ? facePosition(menu, shell) : null;
+      const coveredByMenu = ({ x, y }: { x: number; y: number }, w: number, h: number) =>
+        menu && menuLocation && x < menuLocation.x + menu.offsetWidth && x + w > menuLocation.x &&
+        y < menuLocation.y + menu.offsetHeight && y + h > menuLocation.y;
 
       const knobElements = Array.from(shell.querySelectorAll<HTMLElement>('.hardware-knob .knob-grip'));
       let poolIndex = 0;
@@ -243,7 +283,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         const h = element.offsetHeight;
         if (!w || !h) continue;
         const loc = facePosition(element, shell);
-        if (!isInsideClip(element, shell, loc, w, h)) continue;
+        if (!isInsideClip(element, shell, loc, w, h) || coveredByMenu(loc, w, h)) continue;
         const slot = knobPool[poolIndex++];
         slot.group.visible = true;
         nextSolids.add(element);
@@ -286,9 +326,44 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         fader.ridge.position.z = thickness - 0.65;
       }
 
+      const faderElement = shell.querySelector<HTMLElement>('.fx-modifier-fader');
+      const track = faderElement?.querySelector<HTMLElement>('.fx-fader-track');
+      const cap = track?.querySelector<HTMLElement>('.fx-fader-cap');
+      const cz = Math.max(200, cameraLocal.z);
+      modifierFader.visible = false;
+      if (faderElement && track && cap && track.offsetWidth > 0) {
+        const bounds = facePosition(faderElement, shell);
+        const w = faderElement.offsetWidth;
+        const h = faderElement.offsetHeight;
+        if (isInsideClip(faderElement, shell, bounds, w, h) && !coveredByMenu(bounds, w, h)) {
+          const loc = facePosition(track, shell);
+          modifierFader.visible = true;
+          modifierBody.visible = dark;
+          modifierLightBody.visible = !dark;
+          modifierMarker.visible = dark;
+          modifierGrips.visible = dark;
+          modifierFader.position.set(loc.x - shellWidth / 2, shellHeight / 2 - loc.y - track.offsetHeight / 2, 0);
+          modifierRail.position.set(track.offsetWidth / 2, 0, 0);
+          modifierRail.scale.set(track.offsetWidth + 4, track.offsetHeight, 1.2);
+          modifierCap.position.x = cap.offsetLeft + cap.offsetWidth / 2;
+          if (!dark) {
+            const depth = modifierLightBody.position.z + modifierLightBody.scale.z;
+            const ratio = depth / Math.max(100, cz - depth);
+            const x = modifierFader.position.x + modifierCap.position.x;
+            cap.style.setProperty('--k3d-x', `${(ratio * (x - cameraLocal.x)).toFixed(2)}px`);
+            cap.style.setProperty('--k3d-y', `${(-ratio * (modifierFader.position.y - cameraLocal.y)).toFixed(2)}px`);
+          }
+        }
+      }
+      const nextFader = modifierFader.visible ? faderElement : null;
+      if (modeledFader !== nextFader) {
+        modeledFader?.removeAttribute('data-3d-fader');
+        nextFader?.setAttribute('data-3d-fader', '');
+        modeledFader = nextFader;
+      }
+
       const candidates = shell.querySelectorAll<HTMLElement>(BUTTON_SELECTOR);
       let btnCount = 0;
-      const cz = Math.max(200, cameraLocal.z);
       for (const element of candidates) {
         if (btnCount >= BUTTON_POOL_SIZE) break;
         if (element.matches(BUTTON_EXCLUDE)) continue;
@@ -297,7 +372,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         const h = element.offsetHeight;
         if (w < 14 || h < 14) continue;
         const loc = facePosition(element, shell);
-        if (!isInsideClip(element, shell, loc, w, h)) continue;
+        if (!isInsideClip(element, shell, loc, w, h) || coveredByMenu(loc, w, h)) continue;
 
         const pressed = element.matches(':active, .mod-key.on, [aria-pressed="true"]');
         const thickness = pressed ? 2.4 : 5.4;
@@ -327,31 +402,36 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
       buttonCaps.instanceMatrix.needsUpdate = true;
       if (buttonCaps.instanceColor) buttonCaps.instanceColor.needsUpdate = true;
 
-      const bezelEl = shell.querySelector<HTMLElement>('.screen-bezel');
-      const bw = bezelEl?.offsetWidth ?? 0;
-      const bh = bezelEl?.offsetHeight ?? 0;
-      if (bezelEl && bw > 40 && bh > 40) {
-        const loc = facePosition(bezelEl, shell);
-        const show = isInsideClip(bezelEl, shell, loc, bw, bh);
-        bezelGroup.visible = show;
-        if (show) {
-          const rim = 4.5;
-          const depth = 3.8;
-          const cx = loc.x + bw / 2 - shellWidth / 2;
-          const cy = shellHeight / 2 - loc.y - bh / 2;
-          bezelMaterial.color.set(dark ? 0x101114 : 0x232529);
-          bezelGroup.position.set(cx, cy, depth / 2 - 0.6);
-          bezelTop.scale.set(bw, rim, depth);
-          bezelTop.position.set(0, bh / 2 - rim / 2, 0);
-          bezelBottom.scale.set(bw, rim, depth);
-          bezelBottom.position.set(0, -bh / 2 + rim / 2, 0);
-          bezelLeft.scale.set(rim, bh - rim * 2, depth);
-          bezelLeft.position.set(-bw / 2 + rim / 2, 0, 0);
-          bezelRight.scale.set(rim, bh - rim * 2, depth);
-          bezelRight.position.set(bw / 2 - rim / 2, 0, 0);
+      const displays = shell.querySelectorAll<HTMLElement>('.screen-bezel, .fx-encoder-readout');
+      bezelMaterial.color.set(dark ? 0x1b1e23 : 0x232529);
+      bezelMaterial.roughness = dark ? 0.38 : 0.62;
+      for (const [index, bezel] of bezels.entries()) {
+        const display = displays[index];
+        const w = display?.offsetWidth ?? 0;
+        const h = display?.offsetHeight ?? 0;
+        const loc = display ? facePosition(display, shell) : { x: 0, y: 0 };
+        const show = display && w > 8 && h > 8 && isInsideClip(display, shell, loc, w, h) && !coveredByMenu(loc, w, h);
+        const nextDisplay = show ? display : null;
+        if (bezel.element !== nextDisplay) {
+          bezel.element?.removeAttribute('data-3d-display');
+          nextDisplay?.setAttribute('data-3d-display', '');
+          bezel.element = nextDisplay;
         }
-      } else {
-        bezelGroup.visible = false;
+        bezel.frame.visible = Boolean(show);
+        if (!show) continue;
+        const monitor = display.classList.contains('screen-bezel');
+        const rim = monitor ? 4.5 : 1.4;
+        const depth = monitor ? 3.8 : 0.8;
+        bezel.frame.position.set(loc.x + w / 2 - shellWidth / 2, shellHeight / 2 - loc.y - h / 2, monitor ? depth / 2 - 0.6 : 0);
+        const [top, bottom, left, right] = bezel.bars;
+        top.scale.set(w, rim, depth);
+        top.position.set(0, (h - rim) / 2, 0);
+        bottom.scale.set(w, rim, depth);
+        bottom.position.set(0, -(h - rim) / 2, 0);
+        left.scale.set(rim, h - rim * 2, depth);
+        left.position.set(-(w - rim) / 2, 0, 0);
+        right.scale.set(rim, h - rim * 2, depth);
+        right.position.set((w - rim) / 2, 0, 0);
       }
 
       syncSolidAttrs(nextSolids);
@@ -360,7 +440,12 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
     dispose() {
       syncSolidAttrs(new Set());
       syncButtonAttrs(new Set());
+      modeledFader?.removeAttribute('data-3d-fader');
+      for (const bezel of bezels) bezel.element?.removeAttribute('data-3d-display');
       buttonSideMaterial.dispose();
+      modifierDarkMaterial.dispose();
+      modifierLightSide.dispose();
+      grooveMaterial.dispose();
       for (const slot of knobPool) {
         slot.cap.material.dispose();
         slot.pointer.material.dispose();

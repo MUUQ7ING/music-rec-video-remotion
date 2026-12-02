@@ -14,6 +14,7 @@ interface RotaryKnobProps {
   tone: 'blue' | 'green' | 'orange' | 'ivory';
   compact?: boolean;
   hideValue?: boolean;
+  disabled?: boolean;
   exactMax?: number;
   valueText?: string;
   testId?: string;
@@ -22,12 +23,13 @@ interface RotaryKnobProps {
   onChange: (value: number) => void;
 }
 
-export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, tone, compact = false, hideValue = false, exactMax = max, valueText, testId, onConfirm, onCancel, onChange }: RotaryKnobProps) {
+export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, tone, compact = false, hideValue = false, disabled = false, exactMax = max, valueText, testId, onConfirm, onCancel, onChange }: RotaryKnobProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const drag = useRef<{ y: number; value: number; moved: boolean; local: ReturnType<typeof captureEditingCoordinates> } | null>(null);
   const degrees = -135 + 270 * (value - min) / (max - min);
   const update = (next: number) => {
+    if (disabled) return;
     const snapped = min + Math.round((next - min) / step) * step;
     onChange(Number(Math.min(max, Math.max(min, snapped)).toFixed(8)));
   };
@@ -40,7 +42,8 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
           className="knob-grip"
           role="slider"
           data-testid={testId}
-          tabIndex={0}
+          tabIndex={disabled ? -1 : 0}
+          aria-disabled={disabled || undefined}
           aria-labelledby={id}
           aria-valuemin={min}
           aria-valuemax={max}
@@ -48,7 +51,7 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
           aria-valuetext={valueText ?? `${value} ${unit}`}
           title={onConfirm ? 'Drag or use arrow keys. Press to confirm.' : 'Drag to adjust. Double-click to reset.'}
           onPointerDown={event => {
-            if (event.button !== 0) return;
+            if (disabled || event.button !== 0) return;
             const local = captureEditingCoordinates(event.currentTarget);
             drag.current = { y: local(event.clientX, event.clientY).y, value, moved: false, local };
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -73,6 +76,7 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
           }}
           onDoubleClick={onConfirm ? undefined : () => update(defaultValue)}
           onKeyDown={event => {
+            if (disabled) return;
             if ((event.key === 'Enter' || event.key === ' ') && onConfirm) {
               event.preventDefault();
               onConfirm('keyboard');
@@ -100,6 +104,7 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
       {!hideValue && (
         <label className="knob-value">
           <input
+            disabled={disabled}
             aria-label={`${label} exact value`}
             type="number"
             min={min}

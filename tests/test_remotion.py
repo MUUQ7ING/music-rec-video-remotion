@@ -314,6 +314,57 @@ def _pixel_diff_ratio(png_a: Path, png_b: Path) -> float:
 
 
 @pytest.mark.slow
+def test_remotion_renders_clip_fx_parameters_from_saved_playlist(tmp_path):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    node = shutil.which("node", path=env["PATH"])
+    ffmpeg = shutil.which("ffmpeg", path=env["PATH"])
+    if not node or not ffmpeg:
+        pytest.skip("node or ffmpeg not found")
+
+    props, public_dir, payload = _prepare_isolated_remotion_workspace(tmp_path)
+    cover = public_dir / "covers" / "smoke_fixture.png"
+    Image.new("RGB", (128, 128), (248, 35, 72)).save(cover)
+    payload["songs"][0].update(
+        visual_effect="spectrum_terrain",
+        visual_modifiers=[],
+        visual_params={"cover_x": 25},
+        clips=[{"start": "0:00", "end": "0:01", "visual_params": {
+            "cover_x": -25, "cover_y": -10, "cover_scale": 80, "amplitude": 0,
+        }}],
+    )
+    saved = save_playlist(payload, tmp_path / "playlist.json")
+    props.write_text(json.dumps({"playlist": json.loads(saved.read_text())}))
+    video = tmp_path / "fx-clip.mp4"
+    result = subprocess.run(
+        [node, "render.mjs", str(video), str(props), str(public_dir), str(tmp_path / "bundles")],
+        cwd=REMOTION_DIR, env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    still = tmp_path / "fx-clip.png"
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-ss", "0.5", "-i", str(video), "-frames:v", "1", str(still)],
+        env=env, check=True, timeout=30,
+    )
+    with Image.open(still).convert("RGB") as frame:
+        red, green, blue = frame.crop((0, 100, 1920, 850)).split()
+        mask = ImageChops.multiply(
+            red.point(lambda value: 255 if value > 210 else 0),
+            ImageChops.multiply(
+                green.point(lambda value: 255 if value < 75 else 0),
+                blue.point(lambda value: 255 if value < 100 else 0),
+            ),
+        )
+        bounds = mask.getbbox()
+        assert bounds is not None
+        left, top, right, bottom = bounds
+        assert (left + right) / 2 == pytest.approx(481, abs=3)
+        assert 100 + (top + bottom) / 2 == pytest.approx(400, abs=3)
+        assert right - left == pytest.approx(484, abs=4)
+
+
+@pytest.mark.slow
 def test_remotion_differential_props_rendering(tmp_path):
     if not (REMOTION_DIR / "node_modules").exists():
         pytest.skip("remotion/node_modules not installed")

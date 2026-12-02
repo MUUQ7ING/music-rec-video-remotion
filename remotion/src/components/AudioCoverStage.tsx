@@ -1,12 +1,14 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   AbsoluteFill,
   Img,
-  random,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
 import { useWindowedAudioData, visualizeAudio } from '@remotion/media-utils';
+import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
+import { canDecodeAudioUrl } from '../utils/audioSources';
+import { BackgroundParticles } from './BackgroundParticles';
 
 interface AudioCoverStageProps {
   audioSrc?: string;
@@ -15,32 +17,12 @@ interface AudioCoverStageProps {
   coverBrightness?: number;
   animateBeat?: boolean;
   float3d?: boolean;
+  vinylSpin?: boolean;
   showParticles?: boolean;
   backdropOverlay?: React.ReactNode;
+  params?: ResolvedVisualParams;
   children?: React.ReactNode;
 }
-
-interface ParticleSpec {
-  id: number;
-  xPct: number;
-  yOffset: number;
-  speed: number;
-  driftAmp: number;
-  driftFreq: number;
-  size: number;
-  isBokeh: boolean;
-  baseOpacity: number;
-  hueShift: number;
-}
-
-const PARTICLE_COUNT = 36;
-const UNSUPPORTED_AUDIO_EXT_RE = /\.(flac|ape|wma|alac)(\?.*)?$/i;
-
-export const canDecodeAudioUrl = (src?: string): boolean => {
-  if (!src) return false;
-  const trimmed = src.trim();
-  return trimmed.length > 0 && !UNSUPPORTED_AUDIO_EXT_RE.test(trimmed);
-};
 
 interface StageRenderProps extends AudioCoverStageProps {
   bassEnergy: number;
@@ -53,53 +35,38 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   coverBrightness = 0.52,
   animateBeat = false,
   float3d = false,
+  vinylSpin = false,
   showParticles = true,
   backdropOverlay,
+  params = defaultVisualParams,
   bassEnergy,
   midEnergy,
   highEnergy,
   children,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
   const t = frame / fps;
 
-  const particles = useMemo<ParticleSpec[]>(() => {
-    return Array.from({ length: PARTICLE_COUNT }, (_, i) => {
-      const isBokeh = i < 14;
-      return {
-        id: i,
-        xPct: random(`acs-x-${i}`) * 100,
-        yOffset: random(`acs-y-${i}`) * 110,
-        speed: (isBokeh ? 2.2 : 4.2) + random(`acs-spd-${i}`) * (isBokeh ? 2.6 : 4.5),
-        driftAmp: (isBokeh ? 26 : 16) + random(`acs-amp-${i}`) * 24,
-        driftFreq: 0.25 + random(`acs-frq-${i}`) * 0.45,
-        size: isBokeh
-          ? 28 + random(`acs-sz-${i}`) * 64
-          : 3 + random(`acs-sz-${i}`) * 6,
-        isBokeh,
-        baseOpacity: isBokeh
-          ? 0.08 + random(`acs-op-${i}`) * 0.14
-          : 0.24 + random(`acs-op-${i}`) * 0.36,
-        hueShift: random(`acs-hue-${i}`),
-      };
-    });
-  }, []);
-
   // Keep backdrop & cover static by default; pulse only when animateBeat is active
-  const bgScale = animateBeat ? 1.14 + bassEnergy * 0.065 : 1.14;
-  const bgBrightness = animateBeat ? 0.36 + bassEnergy * 0.14 : 0.36;
+  const beat = animateBeat ? bassEnergy * params.beat_strength / 100 : 0;
+  const bgScale = 1.1 + beat * 0.055;
+  const bgBrightness = 0.38 + beat * 0.12;
 
-  const coverScale = animateBeat ? 1 + bassEnergy * 0.048 : 1;
-  const auraScale = animateBeat ? 1 + bassEnergy * 0.18 + midEnergy * 0.06 : 1;
-  const auraOpacity = animateBeat ? 0.28 + bassEnergy * 0.42 : 0.22;
+  const coverScale = params.cover_scale / 100 * (1 + beat * 0.1);
+  const auraScale = animateBeat ? 1 + beat * 0.18 + midEnergy * 0.06 * params.beat_strength / 100 : 1;
+  const auraOpacity = animateBeat ? Math.min(1, 0.28 + beat * 0.42) : 0.22;
 
-  const floatY = float3d ? Math.sin(t * 1.1) * 10 : 0;
-  const rotX = float3d ? Math.cos(t * 0.55) * 6 : 0;
-  const rotY = float3d ? Math.sin(t * 0.7) * 9 : 0;
+  const floatFactor = params.float_intensity / 100;
+  const floatY = float3d ? Math.sin(t * 1.1) * 10 * floatFactor : 0;
+  const rotX = float3d ? Math.cos(t * 0.55) * 6 * floatFactor : 0;
+  const rotY = float3d ? Math.sin(t * 0.7) * 9 * floatFactor : 0;
+  const bgBlurPx = 36 * params.bg_blur / 100;
+  const vinylDeg = t * 24 * params.vinyl_speed / 100;
 
   const coverSize = 605;
-  const coverCenterY = 508;
+  const coverCenterX = width / 2 + width * params.cover_x / 100;
+  const coverCenterY = 508 + height * params.cover_y / 100;
 
   const coverTransform = float3d
     ? `translate3d(-50%, calc(-50% + ${floatY.toFixed(2)}px), 0) perspective(1200px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(${coverScale.toFixed(4)})`
@@ -119,7 +86,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
         <AbsoluteFill
           style={{
             transform: `scale(${bgScale.toFixed(4)})`,
-            filter: `blur(56px) brightness(${bgBrightness.toFixed(3)}) saturate(1.42)`,
+            filter: `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`,
             transformOrigin: 'center center',
             willChange: 'transform, filter',
           }}
@@ -131,59 +98,32 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
         </AbsoluteFill>
       ) : null}
 
-      {/* Deep ambient vignette so HUD text stays legible */}
-      <AbsoluteFill
-        style={{
-          background:
-            'radial-gradient(circle at 50% 42%, rgba(10, 12, 20, 0.12) 0%, rgba(5, 6, 10, 0.62) 68%, rgba(0, 0, 0, 0.84) 100%)',
-          pointerEvents: 'none',
-        }}
-      />
+      {coverBrightness < 1 ? (
+        <AbsoluteFill
+          style={{
+            background:
+              'radial-gradient(circle at 50% 42%, rgba(10, 12, 20, 0.12) 0%, rgba(5, 6, 10, 0.54) 68%, rgba(0, 0, 0, 0.76) 100%)',
+            pointerEvents: 'none',
+          }}
+        />
+      ) : null}
 
       {backdropOverlay}
 
-      {/* Layer 2: Smoothly Drifting Bokeh & Dust Particles */}
       {showParticles ? (
-        <AbsoluteFill style={{ pointerEvents: 'none' }}>
-          {particles.map((p) => {
-            const rawY = (p.yOffset - t * p.speed) % 112;
-            const yPct = rawY < -12 ? rawY + 112 : rawY;
-            const xDriftPx = Math.sin(t * p.driftFreq + p.id) * p.driftAmp;
-            const shimmer = p.isBokeh ? midEnergy * 0.2 : highEnergy * 0.25;
-            const opacity = Math.min(0.8, p.baseOpacity * (0.9 + shimmer));
-            const warmTint =
-              p.hueShift > 0.5
-                ? `rgba(255, 226, 185, ${opacity.toFixed(3)})`
-                : `rgba(185, 220, 255, ${opacity.toFixed(3)})`;
-
-            return (
-              <div
-                key={p.id}
-                style={{
-                  position: 'absolute',
-                  left: `${p.xPct.toFixed(2)}%`,
-                  top: `${yPct.toFixed(2)}%`,
-                  width: p.size,
-                  height: p.size,
-                  borderRadius: '50%',
-                  transform: `translate3d(${xDriftPx.toFixed(1)}px, 0, 0)`,
-                  background: p.isBokeh
-                    ? `radial-gradient(circle, ${warmTint} 0%, rgba(255, 255, 255, 0) 70%)`
-                    : warmTint,
-                  filter: p.isBokeh ? 'blur(4px)' : undefined,
-                  boxShadow: p.isBokeh ? undefined : `0 0 6px ${warmTint}`,
-                }}
-              />
-            );
-          })}
-        </AbsoluteFill>
+        <BackgroundParticles
+          midEnergy={midEnergy}
+          highEnergy={highEnergy}
+          density={params.particle_density / 100}
+          speed={params.particle_speed / 100}
+        />
       ) : null}
 
       {/* Layer 3: Radial Halo */}
       <div
         style={{
           position: 'absolute',
-          left: '50%',
+          left: coverCenterX,
           top: coverCenterY,
           width: coverSize + 190,
           height: coverSize + 190,
@@ -201,25 +141,85 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
       {coverUrl ? (
         <div
           data-testid="audio-stage-cover"
+          data-vinyl={vinylSpin ? 'true' : undefined}
           style={{
             position: 'absolute',
-            left: '50%',
+            left: coverCenterX,
             top: coverCenterY,
             width: coverSize,
             height: coverSize,
-            borderRadius: 24,
+            borderRadius: vinylSpin ? '50%' : 24,
             overflow: 'hidden',
             transform: coverTransform,
             filter: `brightness(${coverBrightness}) saturate(1.08)`,
-            boxShadow: `0 28px 80px rgba(0, 0, 0, 0.78), 0 0 ${Math.round(18 + (animateBeat ? bassEnergy * 38 : 0))}px rgba(255, 255, 255, ${(0.12 + (animateBeat ? bassEnergy * 0.22 : 0)).toFixed(2)}), 0 0 0 1px rgba(255, 255, 255, 0.22)`,
+            boxShadow: `0 28px 80px rgba(0, 0, 0, 0.78), 0 0 ${Math.round(18 + beat * 38)}px rgba(255, 255, 255, ${(0.12 + beat * 0.22).toFixed(2)}), 0 0 0 ${vinylSpin ? 2 : 1}px rgba(255, 255, 255, ${vinylSpin ? 0.16 : 0.22})`,
+            background: vinylSpin
+              ? 'radial-gradient(circle, #141418 0%, #09090c 56%, #1c1c22 66%, #0b0b0e 78%, #1a1a20 88%, #09090b 100%)'
+              : undefined,
             pointerEvents: 'none',
             willChange: 'transform',
           }}
         >
-          <Img
-            src={coverUrl}
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-          />
+          {vinylSpin ? (
+            <>
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: '50%',
+                  background:
+                    'repeating-radial-gradient(circle at center, rgba(255, 255, 255, 0.045) 0px, rgba(255, 255, 255, 0.045) 1px, transparent 1px, transparent 5px)',
+                  transform: `rotate(${vinylDeg.toFixed(2)}deg)`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <div
+                  style={{
+                    width: '66%',
+                    height: '66%',
+                    borderRadius: '50%',
+                    overflow: 'hidden',
+                    boxShadow: '0 0 0 4px rgba(10, 10, 14, 0.9), 0 0 0 6px rgba(255, 255, 255, 0.16)',
+                  }}
+                >
+                  <Img
+                    src={coverUrl}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                </div>
+              </div>
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: '50%',
+                  background:
+                    'conic-gradient(from 35deg, transparent 0deg, rgba(255, 255, 255, 0.1) 28deg, transparent 58deg, transparent 180deg, rgba(255, 255, 255, 0.08) 210deg, transparent 242deg)',
+                }}
+              />
+              <div
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: 34,
+                  height: 34,
+                  borderRadius: '50%',
+                  transform: 'translate(-50%, -50%)',
+                  backgroundColor: '#09090b',
+                  border: '3px solid rgba(255, 255, 255, 0.34)',
+                  boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.9)',
+                }}
+              />
+            </>
+          ) : (
+            <Img
+              src={coverUrl}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          )}
         </div>
       ) : null}
     </AbsoluteFill>

@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { createWorkstationScene, initialPose } from './scene';
 
-export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
+export default function WorkstationViewport({ shellRef, onReady, onFailure, resetRef }: {
   shellRef: RefObject<HTMLDivElement | null>;
   onReady: () => void;
   onFailure: () => void;
+  resetRef?: RefObject<() => void>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
-  const resetRef = useRef<() => void>(() => {});
+  const internalResetRef = useRef<() => void>(() => {});
+  const activeResetRef = resetRef ?? internalResetRef;
 
   useLayoutEffect(() => {
     const shell = shellRef.current;
@@ -18,7 +20,7 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
 
     let scene;
     try {
-      scene = createWorkstationScene(canvas, shell);
+      scene = createWorkstationScene(canvas, shell, () => invalidate());
     } catch {
       onFailure();
       return;
@@ -31,7 +33,7 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
     const listeners = new AbortController();
     const { signal } = listeners;
     const invalidate = () => {
-      if (frame || failed) return;
+      if (frame || failed || signal.aborted) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         try {
@@ -51,7 +53,7 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
       pose = { yaw: 0, pitch: 0, zoom: 1, x: 0, y: 0 };
       invalidate();
     };
-    resetRef.current = reset;
+    activeResetRef.current = reset;
     const orbit = (x: number, y: number) => {
       pose.yaw = (((pose.yaw + x + 180) % 360) + 360) % 360 - 180;
       pose.pitch = Math.max(-85, Math.min(85, pose.pitch + y));
@@ -137,10 +139,10 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
           return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element);
         }
         if (record.attributeName === 'style') {
-          return record.target.matches('.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .scrubber-handle');
+          return record.target.matches('.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .scrubber-handle, .fx-modifier-fader');
         }
         return record.target.matches(
-          '.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .knob-grip, button, [role="tab"], .scrubber-handle',
+          '.workspace, .trim-grid, .full-edit, .side-stack, .rack, .knob-dial, .knob-grip, button, [role="tab"], .scrubber-handle, .fx-encoder-menu',
         );
       })) invalidate();
     });
@@ -165,8 +167,6 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure }: {
       <div ref={surfaceRef} className="workstation-orbit-surface" data-testid="workstation-orbit"
         role="group" tabIndex={0} aria-label="旋转 3D 工作台，按 Home 回到正面" />
       <canvas ref={canvasRef} className="workstation-model" data-testid="workstation-model" aria-hidden="true" />
-      <button className="workstation-front" type="button" data-testid="workstation-front"
-        onClick={() => resetRef.current()}>正面</button>
     </>
   );
 }

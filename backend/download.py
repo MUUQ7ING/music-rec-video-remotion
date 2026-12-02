@@ -152,7 +152,9 @@ def video_identity(url: str) -> str:
 
 
 def song_media_stem(song) -> str:
-    identity = f"netease:{song.netease_id}" if song.netease_id else video_identity(song.youtube_url)
+    qq_id = getattr(song, "qq_music_id", None)
+    identity = (f"qq_music:{qq_id}" if qq_id else
+                f"netease:{song.netease_id}" if song.netease_id else video_identity(song.youtube_url))
     return media_stem(song.title, song.artist, identity or song.album)
 
 
@@ -171,33 +173,28 @@ def search_youtube(query: str) -> str | None:
     return None
 
 
+VALID_VIDEO_QUALITIES = ("480", "720", "1080", "1440", "2160", "best")
+
+
+def normalize_video_quality(quality: str | None) -> str:
+    raw = str(quality or "1080").strip().lower().removesuffix("p")
+    return raw if raw in VALID_VIDEO_QUALITIES else "1080"
+
+
 def get_format_selector(quality: str = "1080", prefer_sdr: bool = True) -> str:
-    """
-    Build yt-dlp format selector string.
-    Excludes AV1 in the primary branch so H.264(AVC) and HEVC compete by resolution & 60fps
-    (both have hardware decode in Premiere Pro). When prefer_sdr is True, prefers SDR streams
-    first to prevent HDR/Dolby Vision color washout in Rec.709 Premiere sequences.
-    """
-    if quality == "best":
-        height_filter = ""
-    elif quality == "720":
-        height_filter = "[height<=720]"
-    else:  # default 1080
-        height_filter = "[height<=1080]"
+    normalized = normalize_video_quality(quality)
+    height_filter = "" if normalized == "best" else f"[height<={normalized}]"
 
     branches: list[str] = []
     if prefer_sdr:
-        # 1. SDR + non-AV1 (AVC/HEVC compete together so 60fps HEVC beats 30fps AVC)
         branches.append(
             f"bestvideo{height_filter}[dynamic_range=SDR][vcodec!^=av01]+bestaudio[acodec^=mp4a]"
         )
         branches.append(
             f"bestvideo{height_filter}[dynamic_range=SDR][vcodec!^=av01]+bestaudio"
         )
-    # 2. Fallback when extractor omits dynamic_range metadata (format_sort still prefers SDR)
     branches.append(f"bestvideo{height_filter}[vcodec!^=av01]+bestaudio[acodec^=mp4a]")
     branches.append(f"bestvideo{height_filter}[vcodec!^=av01]+bestaudio")
-    # 3. Final fallbacks including any codec / progressive stream
     branches.append(f"bestvideo{height_filter}+bestaudio")
     if height_filter:
         branches.append(f"best{height_filter}")
@@ -206,21 +203,11 @@ def get_format_selector(quality: str = "1080", prefer_sdr: bool = True) -> str:
 
 
 def get_format_sort(quality: str = "1080", prefer_sdr: bool = True) -> list[str]:
-    """
-    Build yt-dlp format_sort priority list:
-    SDR first (when prefer_sdr=True) -> target resolution -> highest fps (60fps over 30fps)
-    -> H.264 tie-breaker -> higher bitrate -> AAC audio.
-    """
+    normalized = normalize_video_quality(quality)
     sort_keys: list[str] = []
     if prefer_sdr:
-        # In yt-dlp format_sort, '+' sorts ascending (SDR before HDR)
         sort_keys.append("+hdr")
-    if quality == "best":
-        sort_keys.append("res")
-    elif quality == "720":
-        sort_keys.append("res:720")
-    else:
-        sort_keys.append("res:1080")
+    sort_keys.append("res" if normalized == "best" else f"res:{normalized}")
     sort_keys.extend(["fps", "vcodec:h264", "tbr", "acodec:aac"])
     return sort_keys
 
@@ -333,6 +320,11 @@ def download_mv(
         "remote_components": ["ejs:github"],
         "quiet": False,
         "retries": 3,
+        "fragment_retries": 3,
+        "concurrent_fragment_downloads": 4,
+        "http_chunk_size": 10 * 1024 * 1024,
+        "buffersize": 1024 * 1024,
+        "socket_timeout": 20,
     }
     if log_fn is not None:
         opts["progress_hooks"] = [download_progress_hook(log, progress_fn)]
@@ -426,7 +418,7 @@ def main():
     parser.add_argument("--only", default="", help="只下载包含此歌名的歌曲")
     parser.add_argument("--netease", default="", help="网易云歌单链接，先解析再下载")
     parser.add_argument("--limit", type=int, default=10, help="网易云歌单歌曲数量上限")
-    parser.add_argument("--quality", default="1080", choices=["720", "1080", "best"], help="视频画质 (默认 1080)")
+    parser.add_argument("--quality", default="1080", choices=list(VALID_VIDEO_QUALITIES), help="视频画质 (默认 1080)")
     parser.add_argument("--force", action="store_true", help="强制重新下载（覆盖已有文件）")
     parser.add_argument(
         "--cookies-browser",

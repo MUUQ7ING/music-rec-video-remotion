@@ -13,6 +13,8 @@
     "@andeus/ui": "file:vendor/andeus-ui-0.1.0-94c08bb.tgz",
     "@fontsource-variable/archivo": "5.3.0",
     "@fontsource-variable/doto": "5.3.0",
+    "@fontsource-variable/space-grotesk": "5.3.0",
+    "@fontsource/space-mono": "5.3.0",
     "@remotion/player": "4.0.546",
     "lucide-react": "1.84.0",
     "qrcode-generator": "^2.0.4",

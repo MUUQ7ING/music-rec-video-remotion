@@ -13,14 +13,16 @@ function pathFrom(points: string[]) {
   return 'M' + points.join('L');
 }
 
-export const SpectrumTerrain: React.FC<{ audioSrc: string; startSec: number }> = ({
+export const SpectrumTerrain: React.FC<{ audioSrc: string; startSec: number; amplitude: number; speed?: number }> = ({
   audioSrc,
   startSec,
+  amplitude,
+  speed = 1,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const audioFrame = Math.max(0, frame + Math.round(startSec * fps));
-  const rowStep = Math.max(1, Math.round(fps / 18));
+  const rowStep = Math.max(1, Math.round(fps / Math.max(4, 18 * speed)));
   const rowPhase = (audioFrame % rowStep) / rowStep;
   const latestRowFrame = audioFrame - audioFrame % rowStep;
   const oldestRowFrame = Math.max(0, latestRowFrame - (ROW_COUNT - 1) * rowStep);
@@ -68,7 +70,7 @@ export const SpectrumTerrain: React.FC<{ audioSrc: string; startSec: number }> =
       }
       const energy = Math.min(1, Math.pow(magnitude * (6 + band * 0.24), 0.64));
       const x = width / 2 + (2 * band / (BAND_COUNT - 1) - 1) * halfWidth;
-      const y = baseline - energy * peakHeight;
+      const y = baseline - energy * peakHeight * amplitude;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     });
     return { points, perspective };

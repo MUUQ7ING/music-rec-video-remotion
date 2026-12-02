@@ -23,6 +23,31 @@ export interface TransitionConfig {
   [key: string]: unknown;
 }
 
+export interface VisualParams {
+  cover_x?: number | null;
+  cover_y?: number | null;
+  cover_scale?: number | null;
+  bg_blur?: number | null;
+  lyrics_x?: number | null;
+  lyrics_y?: number | null;
+  lyrics_scale?: number | null;
+  amplitude?: number | null;
+  beat_strength?: number | null;
+  float_intensity?: number | null;
+  glitch_intensity?: number | null;
+  glitch_sensitivity?: number | null;
+  crt_intensity?: number | null;
+  particle_density?: number | null;
+  particle_speed?: number | null;
+  grid_size?: number | null;
+  grid_opacity?: number | null;
+  glow_intensity?: number | null;
+  vinyl_speed?: number | null;
+  vu_columns?: number | null;
+  ribbon_speed?: number | null;
+  terrain_speed?: number | null;
+}
+
 export interface SongClip {
   start: string;
   end: string;
@@ -31,6 +56,7 @@ export interface SongClip {
   reason_timings: number[];
   visual_effect?: string | null;
   visual_modifiers?: string[] | null;
+  visual_params?: VisualParams | null;
   [key: string]: unknown;
 }
 
@@ -63,6 +89,7 @@ export interface SongItem {
   transition_style: string;
   visual_effect: string;
   visual_modifiers: string[];
+  visual_params?: VisualParams | null;
   display_index?: number | null;
   lyrics_path: string;
   lyrics_offset: number;

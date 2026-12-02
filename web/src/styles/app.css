@@ -1488,6 +1488,16 @@ body,
   flex-wrap: wrap;
 }
 
+.cand-toolbar .mv-quality-select {
+  width: auto;
+  flex: none;
+  min-width: 66px;
+  height: 28px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+}
+
 .cand-scroll {
   flex: 1;
   min-height: 0;
@@ -1868,7 +1878,7 @@ body,
 .mod-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
 }
 
 .mod-key {
@@ -1886,6 +1896,12 @@ body,
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.mod-key-lead > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mod-key-code {

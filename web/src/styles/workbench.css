@@ -13,18 +13,6 @@
   --workbench-digit-font: var(--font-mono);
 }
 
-[data-theme="dark"] {
-  --workbench-surface: #232426;
-  --workbench-dot: rgb(255 255 255 / 10%);
-  --workbench-major-dot: color-mix(in srgb, white 16%, var(--workbench-surface));
-  --workbench-glow: transparent;
-  --workbench-mark: color-mix(in srgb, var(--accent) 60%, transparent);
-  --workbench-label: var(--workbench-mark);
-  --workbench-case-shadow: none;
-  --workbench-case-outline: 1px solid var(--border-hair);
-  --workbench-digit-font: 'Doto Variable', var(--font-mono);
-}
-
 .workbench-surface,
 .workbench-marks {
   position: fixed;

@@ -4,6 +4,8 @@ import { Segmented } from '@andeus/ui';
 import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
 import { WorkstationResize } from './components/WorkstationResize';
 import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
+import { FxCompanion } from './components/FxCompanion';
+import type { FxPreset } from './state/fxPreset';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
 import { Topbar } from './components/Topbar';
@@ -30,8 +32,24 @@ const desktopViewport = '(min-width: 1100px) and (min-height: 700px) and (pointe
 
 const TrackCompositionPreview = lazy(() => import('./components/TrackCompositionPreview'));
 
-function StudioShell({ shellRef, projected }: { shellRef: RefObject<HTMLDivElement | null>; projected: boolean }) {
+const COMPANION_OPEN_KEY = 'mrv_fx_companion_open';
+
+function readCompanionOpen() {
+  try {
+    return localStorage.getItem(COMPANION_OPEN_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function StudioShell({ shellRef, projected, companionHidden, onCloseCompanion }: {
+  shellRef: RefObject<HTMLDivElement | null>;
+  projected: boolean;
+  companionHidden: boolean;
+  onCloseCompanion: () => void;
+}) {
   const [fullEdit, setFullEdit] = useState(false);
+  const [fxDrafts, setFxDrafts] = useState(() => new Map<symbol, FxPreset>());
   const {
     hydrated,
     playlist,
@@ -41,6 +59,8 @@ function StudioShell({ shellRef, projected }: { shellRef: RefObject<HTMLDivEleme
     setActiveTab,
     activeSong,
     activeClips,
+    fxSelection,
+    applyFxPreset,
     toast,
     dismissToast,
     retrySave,
@@ -55,11 +75,29 @@ function StudioShell({ shellRef, projected }: { shellRef: RefObject<HTMLDivEleme
   const songs = playlist.songs || [];
   const sequenceEdit = fullEdit && songs.length > 0;
   const editingTrack = activeView === 'song' && activeSong;
+  const fxTarget = fxSelection?.clip ?? fxSelection?.song;
+  const fxDraft = fxTarget ? fxDrafts.get(fxTarget) ?? null : null;
+  const setFxDraft = useCallback((preset: FxPreset | null, target = fxTarget) => {
+    if (!target) return;
+    setFxDrafts(current => {
+      if ((!preset && !current.has(target)) || current.get(target) === preset) return current;
+      const next = new Map(current);
+      if (preset) next.set(target, preset);
+      else next.delete(target);
+      return next;
+    });
+  }, [fxTarget]);
 
   useShortcutActions(!hydrated ? {} : {
     save: () => {
-      if (editingTrack && activeTab === 'trim') void applyTrimAndSave();
-      else void savePlaylist({ silent: false });
+      void (async () => {
+        if (fxDraft && fxSelection && fxTarget) {
+          const ok = await applyFxPreset({ song: fxSelection.song, clip: fxSelection.clip }, fxDraft);
+          if (ok) setFxDraft(null, fxTarget);
+        }
+        if (editingTrack && activeTab === 'trim') await applyTrimAndSave();
+        else await savePlaylist({ silent: false });
+      })();
     },
     mode: songs.length ? () => setFullEdit(next => !next) : undefined,
     trackBack: () => stepTrack(-1),
@@ -74,7 +112,7 @@ function StudioShell({ shellRef, projected }: { shellRef: RefObject<HTMLDivEleme
 
   if (!hydrated) return <div ref={shellRef} className="shell" />;
 
-  return (
+  const workstation = (
     <div ref={shellRef} className="shell">
       <Topbar fullEdit={fullEdit} onFullEditChange={setFullEdit} />
 
@@ -141,12 +179,12 @@ function StudioShell({ shellRef, projected }: { shellRef: RefObject<HTMLDivEleme
             </div>
           )}
           {sequenceEdit ? (
-            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full /></Suspense>
+            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full fxDraft={fxDraft} onFxDraftChange={setFxDraft} /></Suspense>
           ) : songs.length === 0 && activeView !== 'intro' ? (
             <EmptyStateView />
           ) : activeView === 'intro' ? (
             <IntroGlobalView />
-          ) : activeSong ? <MonitorTrimView /> : null}
+          ) : activeSong ? <MonitorTrimView fxDraft={fxDraft} onFxDraftChange={setFxDraft} /> : null}
         </main>
       </div>
 
@@ -168,17 +206,34 @@ function StudioShell({ shellRef, projected }: { shellRef: RefObject<HTMLDivEleme
         : modals}
     </div>
   );
+
+  return (
+    <div className="fx-workbench" data-companion-visible={!companionHidden}>
+      {workstation}
+      <FxCompanion hidden={companionHidden} draft={fxDraft} onDraft={setFxDraft} onClose={onCloseCompanion} />
+    </div>
+  );
 }
 
 export function App() {
   const shellRef = useRef<HTMLDivElement>(null);
+  const reset3dRef = useRef<() => void>(() => {});
   const [desktop, setDesktop] = useState(() => window.matchMedia(desktopViewport).matches);
   const [view, setView] = useState<'flat' | 'loading' | 'projected'>('flat');
+  const [companionOpen, setCompanionOpen] = useState(readCompanionOpen);
   const [error, setError] = useState(false);
   const onReady = useCallback(() => setView('projected'), []);
   const onFailure = useCallback(() => {
     setError(true);
     setView('flat');
+  }, []);
+  const setCompanionVisible = useCallback((next: boolean) => {
+    setCompanionOpen(next);
+    try {
+      localStorage.setItem(COMPANION_OPEN_KEY, String(next));
+    } catch {
+      return;
+    }
   }, []);
   useEffect(() => {
     const query = window.matchMedia(desktopViewport);
@@ -201,20 +256,56 @@ export function App() {
     <StudioProvider>
       <ShortcutProvider>
         <WorkbenchBackdrop shellRef={shellRef} />
-        <StudioShell shellRef={shellRef} projected={view === 'projected'} />
+        <StudioShell
+          shellRef={shellRef}
+          projected={view === 'projected'}
+          companionHidden={view !== 'flat' || !companionOpen}
+          onCloseCompanion={() => setCompanionVisible(false)}
+        />
         <ControlTooltip />
-        {desktop && (
-          <button type="button" className="workstation-view-switch" data-testid="workstation-view-switch"
-            aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'} aria-pressed={view === 'projected'}
-            onClick={() => {
-              setError(false);
-              setView(view === 'flat' ? 'loading' : 'flat');
-            }}>{view === 'flat' ? '3D' : '2D'}</button>
-        )}
-        {error && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
+        <div className="workbench-top-controls" data-testid="workbench-top-controls">
+          {error && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
+          {view === 'flat' && (
+            <button
+              type="button"
+              className="workbench-top-btn"
+              data-testid="fx-companion-toggle"
+              aria-label={companionOpen ? '关闭 FX 副机' : '打开 FX 副机'}
+              aria-pressed={companionOpen}
+              onClick={() => setCompanionVisible(!companionOpen)}
+            >
+              FX 副机
+            </button>
+          )}
+          {desktop && (
+            <button
+              type="button"
+              className="workstation-view-switch"
+              data-testid="workstation-view-switch"
+              aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'}
+              aria-pressed={view === 'projected'}
+              onClick={() => {
+                setError(false);
+                setView(view === 'flat' ? 'loading' : 'flat');
+              }}
+            >
+              {view === 'flat' ? '3D' : '2D'}
+            </button>
+          )}
+          {view !== 'flat' && (
+            <button
+              className="workstation-front"
+              type="button"
+              data-testid="workstation-front"
+              onClick={() => reset3dRef.current()}
+            >
+              正面
+            </button>
+          )}
+        </div>
         {view !== 'flat' && (
           <Suspense fallback={<span className="workstation-view-status" role="status">正在载入 3D…</span>}>
-            <WorkstationViewport shellRef={shellRef} onReady={onReady} onFailure={onFailure} />
+            <WorkstationViewport shellRef={shellRef} onReady={onReady} onFailure={onFailure} resetRef={reset3dRef} />
           </Suspense>
         )}
       </ShortcutProvider>

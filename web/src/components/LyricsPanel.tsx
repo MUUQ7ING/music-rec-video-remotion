@@ -6,6 +6,7 @@ import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { fmtSec } from '../utils/time';
 import { RotaryKnob } from './ui/RotaryKnob';
 import { TactileButton } from './ui/TactileButton';
+import { useWheelSteps } from './ui/useWheelSteps';
 
 const SLOT_OFFSETS = [-1, 0, 1, 2] as const;
 
@@ -23,7 +24,6 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   const trimCurrentSec = usePlaybackTime();
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const wheelAccumRef = useRef(0);
   const [manualFocusIdx, setManualFocusIdx] = useState<number | null>(null);
 
   const offset = Number(activeSong?.lyrics_offset) || 0;
@@ -40,29 +40,11 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
 
   useEffect(() => {
     setManualFocusIdx(null);
-    wheelAccumRef.current = 0;
   }, [activeLyricIdx, activeSong?.title, lyricsLines.length]);
 
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    const onWheel = (event: WheelEvent) => {
-      if (lyricsLines.length <= 1) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-      wheelAccumRef.current += delta;
-      if (Math.abs(wheelAccumRef.current) < 32) return;
-      const step = Math.sign(wheelAccumRef.current);
-      wheelAccumRef.current = 0;
-      setManualFocusIdx(prev => {
-        const base = prev ?? autoFocusIdx;
-        return Math.max(0, Math.min(maxIdx, base + step));
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [autoFocusIdx, lyricsLines.length, maxIdx]);
+  useWheelSteps(viewportRef, lyricsLines.length > 1, step => {
+    setManualFocusIdx(prev => Math.max(0, Math.min(maxIdx, (prev ?? autoFocusIdx) + step)));
+  }, `${activeSong?.title}:${activeLyricIdx}:${lyricsLines.length}`);
 
   useShortcutActions({
     lyricEarlier: () => nudgeLyricsOffset(-0.2),

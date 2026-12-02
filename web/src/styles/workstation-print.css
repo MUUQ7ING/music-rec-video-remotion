@@ -64,7 +64,7 @@
 }
 
 @media (min-width: 376px) and (min-height: 720px) {
-  [data-theme="light"] .shell:has(> .workstation-print-bay) {
+  [data-theme] .shell:has(> .workstation-print-bay) {
     --shell-body-height: min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)));
     --print-extra-height: clamp(0px, calc(var(--frame-height) - var(--shell-body-height)), 20px);
     height: calc(var(--shell-body-height) + var(--print-extra-height));
@@ -72,11 +72,11 @@
     padding-bottom: calc(12px + var(--print-extra-height));
   }
 
-  [data-theme="light"] .shell .dock-footer {
+  [data-theme] .shell .dock-footer {
     inset-block-end: calc(12px + var(--print-extra-height, 0px));
   }
 
-  [data-theme="light"] .shell .workstation-print-bay {
+  [data-theme] .shell .workstation-print-bay {
     display: block;
     position: absolute;
     inset: auto 24px 0 8px;
@@ -87,13 +87,16 @@
 }
 
 @container port-strip (min-height: 32px) and (min-width: 320px) {
-  [data-theme="light"] .workstation-print-strip {
+  [data-theme] .workstation-print-strip {
     display: grid;
     grid-template-columns: 24px minmax(0, 1fr) auto;
     align-items: start;
     gap: 8px;
     height: 100%;
     padding-block-start: 8px;
+  }
+
+  [data-theme="light"] .workstation-print-strip {
     mix-blend-mode: multiply;
     opacity: var(--print-opacity);
   }
@@ -158,3 +161,44 @@
   .print-hatch { display: none; }
   .print-labels { gap: 8px; }
 }
+
+[data-theme="dark"] .shell {
+  --print-ink: var(--ink-dim);
+  --print-paper: var(--border-ink);
+}
+
+[data-theme="dark"] .shell :is(.brand-name, .brand-name > span) { color: var(--ink); }
+[data-theme="dark"] .shell .brand-caption { color: var(--print-ink); }
+
+[data-theme="dark"] .print-mark,
+[data-theme="dark"] .print-hatch {
+  opacity: 0.32;
+}
+
+[data-theme="dark"] .print-dot-grille {
+  background: radial-gradient(circle, var(--print-paper) 0.8px, transparent 1.2px) 0 0 / 5px 5px;
+}
+
+[data-theme="dark"] .print-status {
+  --print-light: var(--led-off);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 16px;
+  padding-inline: 6px;
+  color: var(--print-ink);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+}
+
+[data-theme="dark"] .print-status::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--print-light);
+}
+
+[data-theme="dark"] .print-status[data-active="true"] { --print-light: var(--led-amber); }
+[data-theme="dark"] .print-status[data-active="true"][data-render-signal="true"] { --print-light: var(--signal-render); }

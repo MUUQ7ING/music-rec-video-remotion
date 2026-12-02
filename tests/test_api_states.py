@@ -386,6 +386,40 @@ def test_lyrics_read_and_missing_fallback(client):
     assert client.get("/api/lyrics/99").status_code == 404
 
 
+@pytest.mark.parametrize("has_word_timing", [True, False])
+def test_lyrics_fetch_selects_translation_for_the_available_timing(client, seeded_playlist, monkeypatch, has_word_timing):
+    playlist_path = seeded_playlist / "playlist.json"
+    playlist = schema_mod.load_playlist(playlist_path)
+    playlist.songs[0].netease_id = "12345"
+    schema_mod.save_playlist(playlist, playlist_path)
+
+    def mock_lyrics_request(url, *, params, headers, timeout):
+        assert url == "https://music.163.com/api/song/lyric"
+        assert params == {"id": "12345", "lv": -1, "tv": -1, "yv": -1, "ytv": -1}
+        payload = {
+            "code": 200,
+            "lrc": {"lyric": "[00:01.300] First\n[00:03.900] Second\n[00:06.500] Second"},
+            "tlyric": {"lyric": "[00:01.300] 第一行\n[00:03.900] 第二行"},
+            "ytlrc": {"lyric": "[00:02.000] 逐字译词"},
+        }
+        if has_word_timing:
+            payload["yrc"] = {"lyric": "[2000,400](2000,400,0)First\n[4600,400](4600,400,0)Second\n[7000,400](7000,400,0)Second"}
+        response = netease_mod.requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(payload).encode("utf-8")
+        return response
+
+    monkeypatch.setattr(netease_mod.requests, "get", mock_lyrics_request)
+    response = client.post("/api/lyrics/0")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["has_translation"] is True
+    assert data["has_word_timing"] is has_word_timing
+    expected = "逐字译词" if has_word_timing else "第一行"
+    assert [row["trans"] for row in data["lines"]] == [expected, "第二行", "第二行"]
+    assert client.get("/api/lyrics/0").json() == data
+
+
 def test_download_progress_hook_reports_fragments_and_throttles(monkeypatch):
     times = iter((0, 1, 2, 3))
     monkeypatch.setattr(download_mod.time, "monotonic", lambda: next(times))
@@ -396,6 +430,76 @@ def test_download_progress_hook_reports_fragments_and_throttles(monkeypatch):
     hook({"status": "finished"})
     assert percents == [10, 40, 100]
     assert all(f"{value}%" in log for value, log in zip(percents, logs))
+
+
+def test_download_format_selector_and_speed_opts(tmp_path, monkeypatch):
+    assert "[height<=2160]" in download_mod.get_format_selector("2160")
+    assert "res:2160" in download_mod.get_format_sort("2160")
+    assert "[height<=1440]" in download_mod.get_format_selector("1440p")
+    assert "res:480" in download_mod.get_format_sort("480")
+    assert "[height<=" not in download_mod.get_format_selector("best")
+    assert "res" in download_mod.get_format_sort("best")
+
+    captured = {}
+
+    def fake_retry(url, base_opts, max_attempts=2, log_fn=None):
+        captured["opts"] = dict(base_opts)
+        Path(base_opts["outtmpl"]).write_bytes(b"mp4-bytes")
+
+    monkeypatch.setattr(download_mod, "_run_yt_dlp_with_retry", fake_retry)
+    out = tmp_path / "video.mp4"
+    ok = download_mod.download_mv("https://youtu.be/AbCdEfGhIjK", str(out), quality="1440")
+    assert ok is True
+    assert captured["opts"]["concurrent_fragment_downloads"] >= 4
+    assert captured["opts"]["http_chunk_size"] >= 1024 * 1024
+    assert "[height<=1440]" in captured["opts"]["format"]
+
+
+def test_redownload_same_url_replaces_raw_and_refreshes_norm(isolated_env, monkeypatch):
+    base = isolated_env
+    url = "https://youtu.be/SameVideo01"
+    stem = download_mod.media_stem("Song A", "Artist A", download_mod.video_identity(url))
+    raw_file = base / "raw" / f"{stem}.mp4"
+    norm_file = base / "processed" / f"{stem}_norm.mp4"
+    raw_file.write_bytes(b"old-720p-video")
+    norm_file.write_bytes(b"old-norm-video")
+
+    playlist = {
+        "output_sequence_name": "Redownload",
+        "songs": [{
+            "title": "Song A",
+            "artist": "Artist A",
+            "youtube_url": url,
+            "media_source": "video_url",
+            "file_path": f"raw/{stem}.mp4",
+            "normalized_path": f"processed/{stem}_norm.mp4",
+        }],
+    }
+    schema_mod.save_playlist(playlist, settings.playlist_file)
+
+    qualities = []
+
+    def fake_download_mv(target_url, out_path, quality="1080", log_fn=None, progress_fn=None):
+        qualities.append(quality)
+        Path(out_path).write_bytes(b"new-2160p-video")
+        return True
+
+    preprocessed = []
+
+    def fake_preprocess_song(song, base_dir, force=False, log_fn=None):
+        preprocessed.append((song.file_path, song.normalized_path))
+        norm_file.write_bytes(b"new-norm-video")
+        song.normalized_path = f"processed/{stem}_norm.mp4"
+
+    monkeypatch.setattr(download_mod, "download_mv", fake_download_mv)
+    monkeypatch.setattr(preprocess_mod, "preprocess_song", fake_preprocess_song)
+
+    pipeline.worker_download_single(0, True, "2160")
+
+    assert qualities == ["2160"]
+    assert raw_file.read_bytes() == b"new-2160p-video"
+    assert preprocessed == [(f"raw/{stem}.mp4", "")]
+    assert norm_file.read_bytes() == b"new-norm-video"
 
 
 def test_resolve_song_index_survives_reorder_and_deletion():
@@ -1308,8 +1412,9 @@ def test_single_audio_download_syncs_lyrics_independently(seeded_playlist, monke
         song.audio_path = "audio/song_a.mp3"
         return {"quality": "flac"}
 
-    def lyrics(song, project_root, **_kwargs):
+    def lyrics(song, project_root, *, force, **_kwargs):
         assert song.netease_id == "1001"
+        assert force is True
         if lyrics_fail:
             raise RuntimeError("lyrics unavailable")
         song.lyrics_path = "lyrics/song_a.json"

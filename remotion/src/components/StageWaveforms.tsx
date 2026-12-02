@@ -20,9 +20,11 @@ function waveformGain({ samples, sampleRate, time }: WaveformSource, window: num
   return 1 / Math.max(0.085, rms * 1.65);
 }
 
-export const AuraWaveform: React.FC<{ source: WaveformSource; width: number }> = ({
+export const AuraWaveform: React.FC<{ source: WaveformSource; width: number; amplitude: number; glow?: number }> = ({
   source,
   width,
+  amplitude,
+  glow = 1,
 }) => {
   const height = 310;
   const center = height / 2;
@@ -38,23 +40,25 @@ export const AuraWaveform: React.FC<{ source: WaveformSource; width: number }> =
     const taper = 0.58 + 0.42 * Math.sin(progress * Math.PI);
     return {
       x: progress * width,
-      y: center - Math.tanh(sample * gain * 1.35) * 137 * taper,
+      y: center - Math.tanh(sample * gain * 1.35) * 137 * taper * amplitude,
     };
   });
   const path = createSmoothSvgPath({ points });
 
   return (
-    <svg aria-hidden="true" data-testid="aura-waveform" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-      <path d={path} fill="none" stroke="#87c6ff" strokeWidth={16} opacity={0.48} style={{ filter: 'blur(10px)' }} />
+    <svg aria-hidden="true" data-testid="aura-waveform" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
+      <path d={path} fill="none" stroke="#87c6ff" strokeWidth={16} opacity={Math.min(1, 0.48 * glow)} style={{ filter: 'blur(10px)' }} />
       <path d={path} fill="none" stroke="#a5dbe9" strokeWidth={5} opacity={0.64} strokeLinejoin="round" />
       <path d={path} fill="none" stroke="#f0ffff" strokeWidth={2.4} strokeLinejoin="round" />
     </svg>
   );
 };
 
-export const HudSpectrum: React.FC<{ spectrum: number[]; sampleRate: number }> = ({
+export const HudSpectrum: React.FC<{ spectrum: number[]; sampleRate: number; amplitude: number; glow?: number }> = ({
   spectrum,
   sampleRate,
+  amplitude,
+  glow = 1,
 }) => {
   const width = 1200;
   const height = 224;
@@ -75,7 +79,7 @@ export const HudSpectrum: React.FC<{ spectrum: number[]; sampleRate: number }> =
     const tilt = 1 + index / (barCount - 1) * 1.4;
     const drive = Math.max(0, peak * tilt - 0.002) * 20;
     const level = drive / (1 + drive);
-    return { x: (index + 0.5) * width / barCount, extent: 2 + level * (center - 10) };
+    return { x: (index + 0.5) * width / barCount, extent: 2 + Math.min(1, level * amplitude) * (center - 10) };
   });
   const upper = bars.map(({ x, extent }) => `M${x},${center - 3}V${(center - 3 - extent).toFixed(1)}`).join('');
   const lower = bars.map(({ x, extent }) => `M${x},${center + 3}V${(center + 3 + extent).toFixed(1)}`).join('');
@@ -90,9 +94,249 @@ export const HudSpectrum: React.FC<{ spectrum: number[]; sampleRate: number }> =
       style={{ position: 'absolute', left: '50%', bottom: 218, transform: 'translateX(-50%)', pointerEvents: 'none' }}
     >
       <path d={`M0,44H${width}M0,${center}H${width}M0,180H${width}`} stroke="#38bdf8" strokeOpacity={0.34} strokeDasharray="4 8" />
-      <path d={upper + lower} fill="none" stroke="#38bdf8" strokeWidth={10} opacity={0.35} style={{ filter: 'blur(7px)' }} />
+      <path d={upper + lower} fill="none" stroke="#38bdf8" strokeWidth={10} opacity={Math.min(1, 0.35 * glow)} style={{ filter: 'blur(7px)' }} />
       <path d={upper} fill="none" stroke="#7fe9ff" strokeWidth={5} opacity={0.9} />
       <path d={lower} fill="none" stroke="#749fff" strokeWidth={5} opacity={0.67} />
+    </svg>
+  );
+};
+
+function logarithmicBands(spectrum: number[], sampleRate: number, bandCount: number, lowestHz = 45, highestHz = 12000) {
+  if (!spectrum.length || !sampleRate) {
+    return Array.from({ length: bandCount }, () => 0);
+  }
+  const maxHz = Math.min(highestHz, sampleRate / 2);
+  const binsPerHz = spectrum.length * 2 / sampleRate;
+  return Array.from({ length: bandCount }, (_, index) => {
+    const start = lowestHz * (maxHz / lowestHz) ** (index / bandCount);
+    const end = lowestHz * (maxHz / lowestHz) ** ((index + 1) / bandCount);
+    const first = Math.max(1, Math.round(start * binsPerHz));
+    const last = Math.min(spectrum.length, Math.max(first + 1, Math.round(end * binsPerHz)));
+    let peak = 0;
+    for (let bin = first; bin < last; bin++) {
+      peak = Math.max(peak, spectrum[bin]);
+    }
+    const tilt = 1 + index / Math.max(1, bandCount - 1) * 1.65;
+    const drive = Math.max(0, peak * tilt - 0.002) * 19;
+    return drive / (1 + drive);
+  });
+}
+
+export const RadialSpectrum: React.FC<{
+  spectrum: number[];
+  sampleRate: number;
+  amplitude: number;
+  timeSec: number;
+  centerX: number;
+  centerY: number;
+  scale?: number;
+  spinSpeed?: number;
+  glow?: number;
+}> = ({ spectrum, sampleRate, amplitude, timeSec, centerX, centerY, scale = 1, spinSpeed = 1, glow = 1 }) => {
+  const size = 960;
+  const half = size / 2;
+  const barCount = 64;
+  const innerRadius = 332;
+  const bands = logarithmicBands(spectrum, sampleRate, barCount, 48, 11000);
+  const rotation = timeSec * 0.12 * spinSpeed;
+  const outerLines: string[] = [];
+  const innerLines: string[] = [];
+  const haloPoints: Array<{ x: number; y: number }> = [];
+
+  for (let i = 0; i < barCount; i++) {
+    const mirrored = i < barCount / 2 ? i * 2 : (barCount - 1 - i) * 2;
+    const level = Math.min(1, (bands[mirrored % barCount] ?? 0) * amplitude);
+    const angle = (i / barCount) * Math.PI * 2 - Math.PI / 2 + rotation;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const outerLen = 10 + level * 118;
+    const innerLen = 6 + level * 26;
+    const x1 = half + cos * innerRadius;
+    const y1 = half + sin * innerRadius;
+    const x2 = half + cos * (innerRadius + outerLen);
+    const y2 = half + sin * (innerRadius + outerLen);
+    const ix = half + cos * (innerRadius - innerLen);
+    const iy = half + sin * (innerRadius - innerLen);
+    outerLines.push(`M${x1.toFixed(1)},${y1.toFixed(1)}L${x2.toFixed(1)},${y2.toFixed(1)}`);
+    innerLines.push(`M${x1.toFixed(1)},${y1.toFixed(1)}L${ix.toFixed(1)},${iy.toFixed(1)}`);
+    haloPoints.push({
+      x: half + cos * (innerRadius + outerLen * 0.58),
+      y: half + sin * (innerRadius + outerLen * 0.58),
+    });
+  }
+  const closedHalo = createSmoothSvgPath({ points: [...haloPoints, haloPoints[0]] });
+
+  return (
+    <svg
+      aria-hidden="true"
+      data-testid="radial-spectrum"
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      style={{
+        position: 'absolute',
+        left: centerX,
+        top: centerY,
+        transform: `translate(-50%, -50%) scale(${scale.toFixed(4)})`,
+        pointerEvents: 'none',
+        overflow: 'visible',
+      }}
+    >
+      <circle cx={half} cy={half} r={innerRadius - 2} fill="none" stroke="rgba(255, 255, 255, 0.16)" strokeWidth={1.5} strokeDasharray="4 8" />
+      <path d={closedHalo} fill="none" stroke="#ff7a3d" strokeWidth={12} opacity={Math.min(1, 0.28 * glow)} style={{ filter: 'blur(12px)' }} />
+      <path d={outerLines.join('')} fill="none" stroke="#ff7a3d" strokeWidth={7} strokeLinecap="round" opacity={Math.min(1, 0.34 * glow)} style={{ filter: 'blur(5px)' }} />
+      <path d={outerLines.join('')} fill="none" stroke="#fff2e6" strokeWidth={3.4} strokeLinecap="round" opacity={0.92} />
+      <path d={innerLines.join('')} fill="none" stroke="#7fe9ff" strokeWidth={2.2} strokeLinecap="round" opacity={0.62} />
+    </svg>
+  );
+};
+
+export const LedVuMatrix: React.FC<{
+  spectrum: number[];
+  sampleRate: number;
+  amplitude: number;
+  columns?: number;
+}> = ({ spectrum, sampleRate, amplitude, columns = 28 }) => {
+  const width = 1120;
+  const height = 216;
+  const cols = Math.max(12, Math.min(48, Math.round(columns)));
+  const rows = 12;
+  const padX = 24;
+  const padY = 20;
+  const colGap = cols > 34 ? 6 : 10;
+  const rowGap = 5;
+  const cellW = (width - padX * 2 - colGap * (cols - 1)) / cols;
+  const cellH = (height - padY * 2 - rowGap * (rows - 1)) / rows;
+  const bands = logarithmicBands(spectrum, sampleRate, cols, 45, 12000);
+
+  return (
+    <svg
+      aria-hidden="true"
+      data-testid="led-vu-matrix"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{
+        position: 'absolute',
+        left: '50%',
+        bottom: 204,
+        transform: 'translateX(-50%)',
+        pointerEvents: 'none',
+      }}
+    >
+      <rect
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        rx={14}
+        fill="rgba(10, 12, 16, 0.52)"
+        stroke="rgba(255, 255, 255, 0.14)"
+        strokeWidth={1.5}
+      />
+      {bands.map((rawLevel, col) => {
+        const level = Math.min(1, rawLevel * amplitude);
+        const litCount = Math.round(level * rows);
+        const peakRow = Math.min(rows - 1, Math.max(litCount, Math.ceil(level * rows)));
+        const x = padX + col * (cellW + colGap);
+        return Array.from({ length: rows }, (_, row) => {
+          const y = height - padY - (row + 1) * cellH - row * rowGap;
+          const isLit = row < litCount;
+          const isPeak = litCount > 0 && row === peakRow;
+          const fill = row >= rows - 2
+            ? '#ff5a1f'
+            : row >= rows - 5
+              ? '#fbbf24'
+              : '#34d399';
+          return (
+            <rect
+              key={`${col}-${row}`}
+              x={x}
+              y={y}
+              width={cellW}
+              height={cellH}
+              rx={2.5}
+              fill={isLit || isPeak ? fill : 'rgba(255, 255, 255, 0.08)'}
+              opacity={isLit ? 0.92 : isPeak ? 0.98 : 1}
+            />
+          );
+        });
+      })}
+    </svg>
+  );
+};
+
+export const NeonRibbons: React.FC<{
+  spectrum: number[];
+  sampleRate: number;
+  amplitude: number;
+  timeSec: number;
+  width: number;
+  waveform?: WaveformSource | null;
+  speed?: number;
+  glow?: number;
+}> = ({ spectrum, sampleRate, amplitude, timeSec, width, waveform, speed = 1, glow = 1 }) => {
+  const height = 420;
+  const center = height / 2;
+  const bands = logarithmicBands(spectrum, sampleRate, 24, 45, 10000);
+  const avg = (from: number, to: number) => {
+    const slice = bands.slice(from, to);
+    return slice.reduce((acc, v) => acc + v, 0) / Math.max(1, slice.length);
+  };
+  const bass = avg(0, 6);
+  const mid = avg(6, 14);
+  const high = avg(14, 24);
+  const gain = waveform ? waveformGain(waveform, 0.32) : 1;
+
+  const layers = [
+    { color: '#38bdf8', glow: 14, width: 3.2, energy: bass, freq: 2.2, speed: 1.5 * speed, phase: 0, offsetY: 16 },
+    { color: '#c084fc', glow: 12, width: 2.8, energy: mid, freq: 3.4, speed: -2.1 * speed, phase: 1.7, offsetY: 0 },
+    { color: '#fb923c', glow: 10, width: 2.4, energy: high, freq: 4.8, speed: 2.7 * speed, phase: 3.1, offsetY: -16 },
+  ];
+
+  const pointCount = 96;
+
+  return (
+    <svg
+      aria-hidden="true"
+      data-testid="neon-ribbons"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{
+        position: 'absolute',
+        left: 0,
+        top: '50%',
+        transform: 'translateY(-54%)',
+        pointerEvents: 'none',
+        overflow: 'visible',
+      }}
+    >
+      {layers.map((layer, layerIdx) => {
+        const points = Array.from({ length: pointCount }, (_, idx) => {
+          const p = idx / (pointCount - 1);
+          const env = Math.sin(p * Math.PI) ** 1.35;
+          const waveCarrier = Math.sin(p * Math.PI * 2 * layer.freq + timeSec * layer.speed + layer.phase);
+          const harmonic = Math.cos(p * Math.PI * 2 * (layer.freq * 1.65) - timeSec * layer.speed * 0.7 + layer.phase);
+          let sampleMod = 0;
+          if (waveform) {
+            const sIdx = Math.floor((waveform.time + (p - 0.5) * 0.055) * waveform.sampleRate);
+            sampleMod = Math.tanh((waveform.samples[sIdx] ?? 0) * gain * 1.1) * 48;
+          }
+          const displacement = (waveCarrier * 0.72 + harmonic * 0.28) * (24 + layer.energy * 145) + sampleMod * (0.45 + layer.energy * 0.55);
+          return {
+            x: p * width,
+            y: center + layer.offsetY + displacement * env * amplitude,
+          };
+        });
+        const path = createSmoothSvgPath({ points });
+        return (
+          <g key={layerIdx}>
+            <path d={path} fill="none" stroke={layer.color} strokeWidth={layer.glow} opacity={Math.min(1, 0.3 * glow)} style={{ filter: 'blur(11px)' }} />
+            <path d={path} fill="none" stroke={layer.color} strokeWidth={layer.width} opacity={0.9} strokeLinecap="round" />
+          </g>
+        );
+      })}
     </svg>
   );
 };

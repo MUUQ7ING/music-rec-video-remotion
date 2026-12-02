@@ -21,6 +21,7 @@ MODELS = (
     schema.ResolutionConfig,
     schema.IntroConfig,
     schema.TransitionConfig,
+    schema.VisualParams,
     schema.SongClip,
     schema.SourceMedia,
     schema.SongItem,

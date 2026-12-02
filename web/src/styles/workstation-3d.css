@@ -1,28 +1,35 @@
+.workbench-top-controls {
+  position: fixed;
+  top: 8px;
+  right: 34px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workbench-top-btn,
 .workstation-view-switch,
 .workstation-front {
-  position: fixed;
-  bottom: 12px;
-  z-index: 35;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
-  padding: 4px 10px;
+  padding: 3px 9px;
   color: var(--ink);
   background: var(--bg-paper);
   font: inherit;
   font-size: 11px;
+  line-height: 1.4;
   cursor: pointer;
 }
 
-.workstation-view-switch { left: 34px; }
-.workstation-front { left: 82px; }
+.workbench-top-btn[aria-pressed='true'],
+.workstation-view-switch[aria-pressed='true'] {
+  border-color: var(--selection-signal);
+}
 
 .workstation-view-status {
-  position: fixed;
-  bottom: 16px;
-  left: 128px;
-  z-index: 35;
   color: var(--ink);
-  font-size: 12px;
+  font-size: 11px;
   pointer-events: none;
 }
 
@@ -100,5 +107,22 @@
 
 .shell[data-workstation3d] [data-3d-solid] > svg,
 .shell[data-workstation3d] .knob-grip[data-3d-solid]::after { visibility: hidden; }
+
+.shell[data-workstation3d] .fx-encoder-readout[data-3d-display] {
+  box-shadow: inset 0 1px 4px #0008;
+}
+
+.shell[data-workstation3d] .fx-modifier-fader[data-3d-fader] .fx-fader-track {
+  background: none;
+  box-shadow: none;
+}
+
+.shell[data-workstation3d] .fx-modifier-fader[data-3d-fader] .fx-fader-cap { visibility: hidden; }
+
+[data-theme="light"] .shell[data-workstation3d] .fx-modifier-fader[data-3d-fader] .fx-fader-cap {
+  visibility: visible;
+  translate: var(--k3d-x, 0px) var(--k3d-y, 0px);
+  box-shadow: var(--light-key-rim);
+}
 
 .shell.workstation-modal-host { display: contents; }

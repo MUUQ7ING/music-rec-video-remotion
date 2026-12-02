@@ -192,7 +192,7 @@
   outline-offset: 2px;
 }
 
-[data-theme='dark'] .shell :focus-visible { outline-color: #a0d6ff; }
+[data-theme='dark'] .shell :focus-visible { outline-color: var(--ink); }
 
 @media (max-width: 1060px) {
   .shell .side-stack { margin-top: 9px; }
@@ -555,12 +555,6 @@
 
 .shell .fx-block-head { flex-wrap: wrap; }
 
-.shell :is(.fx-block, .fx-select-field).active .te-tag {
-  background: var(--bg-well);
-  color: var(--ink);
-  border-color: var(--border);
-}
-
 .shell .fx-bank .mod-key.on .te-led {
   background: var(--signal-export);
   box-shadow: none;
@@ -631,10 +625,6 @@
   border-color: var(--border-strong);
   background: linear-gradient(#aaa89d, #cfccc1);
   box-shadow: inset 0 2px 5px #17171069, 0 1px 0 var(--highlight);
-}
-
-[data-theme='dark'] .shell .screen-bezel {
-  background: linear-gradient(#191c22, #62636c);
 }
 
 .shell .screen-frame {

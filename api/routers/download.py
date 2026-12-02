@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from backend import download as download_mod
 from backend import pipeline, playlist_service, schema
 from backend.errors import error_response
 from backend.settings import settings
@@ -55,12 +56,13 @@ def _queue_mv_download(req: DownloadSingleRequest, candidate_url: str | None = N
             any(host == domain or host.endswith(f".{domain}") for domain in ("bilibili.com", "youtube.com"))
         ):
             raise HTTPException(status_code=400, detail="候选视频需要使用 B 站或 YouTube 链接")
+    quality = download_mod.normalize_video_quality(req.quality)
     queue_count = tasks.enqueue(
         f"下载 MV - {title}",
         pipeline.worker_download_single,
         req.index,
         req.force,
-        req.quality,
+        quality,
         playlist_service.make_song_key(target_song),
         candidate_url,
         (data.get("project_id"), (target_song.get("youtube_url") or "").strip(), target_song.get("media_source")) if candidate_url else None,
@@ -79,8 +81,9 @@ class DownloadAllRequest(BaseModel):
 
 @router.post("/api/download_all")
 def download_all_api(req: DownloadAllRequest):
+    quality = download_mod.normalize_video_quality(req.quality)
     if not tasks.start_exclusive(
-        pipeline.worker_download_all, args=(req.force, req.quality), label="全量下载"
+        pipeline.worker_download_all, args=(req.force, quality), label="全量下载"
     ):
         return error_response(400, "当前已有任务在进行中")
     return {"status": "started", "message": "已在后台启动全量下载"}
@@ -100,7 +103,8 @@ def netease_audio_download_single_api(req: NeteaseAudioSingleRequest):
         raise HTTPException(status_code=400, detail="无效的歌曲序号")
     mode = "audio" if req.mode == "audio" else "video"
     target_song = playlist.songs[req.index]
-    label = f"网易云{'纯音频' if mode == 'audio' else '封面合成'} - {target_song.title}"
+    provider = "QQ 音乐" if target_song.qq_music_id else "网易云"
+    label = f"{provider}{'纯音频' if mode == 'audio' else '封面合成'} - {target_song.title}"
     queue_count = tasks.enqueue(
         label,
         pipeline.worker_netease_audio_single,

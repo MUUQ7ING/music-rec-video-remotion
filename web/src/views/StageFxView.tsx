@@ -1,9 +1,13 @@
 import { PresetEncoder } from '../components/ui/PresetEncoder';
+import { FxMenuReadout } from '../components/ui/FxMenuReadout';
 import type { StagePresetDraft } from '../state/useStagePresetDraft';
+import { stageSelection, type FxPreset } from '../state/fxPreset';
 import { TrackDeleteKey, TrackDetailsFields } from '../components/TrackDetailsFields';
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { IconKey } from '../components/ui/IconKey';
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useWheelSteps } from '../components/ui/useWheelSteps';
+import { editingRatio } from '../components/workstation3d/coordinates';
 import { Bay } from '../components/ui/Bay';
 import { Segmented } from '../components/ui/Segmented';
 import { Switch } from '../components/ui/Switch';
@@ -14,14 +18,20 @@ import {
   VISUAL_EFFECT_OPTIONS,
   VISUAL_MODIFIER_OPTIONS,
   type ShadowBoostMode,
+  type VisualModifierId,
 } from '../types/studio';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
+const modifierWindowSize = 4;
+const lastModifierStart = VISUAL_MODIFIER_OPTIONS.length - modifierWindowSize;
 
-export function StageFxView({ embedded = false, compact = false, children, draft, onDraftChange, onPointerApply }: {
+export function StageFxView({ embedded = false, compact = false, children, draft, onDraftChange, onPointerApply, onModifierApply, fxDraft, onFxDraftChange }: {
   embedded?: boolean; compact?: boolean; children?: ReactNode;
   draft: StagePresetDraft | null; onDraftChange: (draft: StagePresetDraft | null) => void;
   onPointerApply?: () => void;
+  onModifierApply?: () => void;
+  fxDraft?: FxPreset | null;
+  onFxDraftChange?: (preset: FxPreset) => void;
 }) {
   const {
     activeSong,
@@ -35,11 +45,37 @@ export function StageFxView({ embedded = false, compact = false, children, draft
     saveMeta,
   } = useStudioStore();
 
+  const modifierRail = useRef<HTMLDivElement>(null);
+  const faderTrack = useRef<HTMLDivElement>(null);
+  const [modifierStart, setModifierStart] = useState(0);
+  const moveModifierFader = (event: PointerEvent<HTMLInputElement>) => {
+    const track = faderTrack.current;
+    if (track) setModifierStart(Math.round(editingRatio(track, event, 'x') * lastModifierStart));
+  };
+  const moveModifiers = (step: number) => {
+    setModifierStart(current => Math.max(0, Math.min(lastModifierStart, current + step)));
+  };
+  const modifierRange = `${String(modifierStart + 1).padStart(2, '0')}–${String(modifierStart + modifierWindowSize).padStart(2, '0')} / ${VISUAL_MODIFIER_OPTIONS.length}`;
+  useWheelSteps(modifierRail, Boolean(activeSong), moveModifiers, activeSong?.title);
+
   if (!activeSong) return null;
 
   const clipScoped = activeClips.length > 1;
-  const effect = clipScoped ? activeClip?.visual_effect ?? 'inherit' : activeSong.visual_effect || 'auto';
-  const mods = (clipScoped ? activeClip?.visual_modifiers : undefined) ?? activeSong.visual_modifiers ?? [];
+  const storedEffect = clipScoped ? activeClip?.visual_effect ?? 'inherit' : activeSong.visual_effect;
+  const selection = fxDraft ?? stageSelection(storedEffect === 'inherit' ? activeSong.visual_effect : storedEffect,
+    (clipScoped ? activeClip?.visual_modifiers : undefined) ?? activeSong.visual_modifiers);
+  const effect = !fxDraft && storedEffect === 'inherit' ? 'inherit' : selection.visual_effect;
+  const mods = selection.visual_modifiers;
+  const selectModifier = (id: VisualModifierId, source: 'pointer' | 'keyboard') => {
+    if (fxDraft && onFxDraftChange) {
+      onFxDraftChange({
+        ...fxDraft,
+        visual_modifiers: mods.includes(id) ? mods.filter(mod => mod !== id) : [...mods, id],
+      });
+    } else void toggleVisualModifier(id);
+    onModifierApply?.();
+    if (source === 'pointer') onPointerApply?.();
+  };
   const readyAssetCount = [
     activeSong.has_file,
     activeSong.has_normalized,
@@ -49,7 +85,7 @@ export function StageFxView({ embedded = false, compact = false, children, draft
   ].filter(Boolean).length;
   const transitionStyle = activeSong.transition_style || 'inherit';
   const txActive = transitionStyle !== 'inherit';
-  const visualActive = effect !== 'auto' && effect !== 'inherit';
+  const visualActive = effect !== 'mv' && effect !== 'inherit';
   const modsActive = mods.length > 0;
   const hudActive =
     activeSong.lyrics_enabled === false || (activeSong.shadow_boost || 'auto') !== 'auto';
@@ -113,7 +149,9 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                   testId="fx-visual-select"
                   onBrowse={value => onDraftChange(value === effect ? null : { kind: 'visual', value })}
                   onConfirm={(value, source) => {
-                    setClipVisualEffect(value);
+                    if (fxDraft && onFxDraftChange) {
+                      onFxDraftChange({ ...fxDraft, visual_effect: value === 'inherit' ? stageSelection(activeSong.visual_effect).visual_effect : value });
+                    } else setClipVisualEffect(value);
                     onDraftChange(null);
                     if (source === 'pointer') onPointerApply?.();
                   }}
@@ -128,8 +166,58 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                   </div>
                   <span className="te-tag">{mods.length} ACTIVE</span>
                 </div>
-                <div className="mod-grid">
-                  {VISUAL_MODIFIER_OPTIONS.map((mod) => {
+                <div className="fx-modifier-navigator">
+                  <div className="fx-modifier-fader" style={{
+                    '--fader-position': `${modifierStart / lastModifierStart * 100}%`,
+                    '--fader-steps': lastModifierStart,
+                  } as CSSProperties}>
+                    <div className="fx-fader-track" ref={faderTrack} aria-hidden="true">
+                      <span className="fx-fader-cap" />
+                    </div>
+                    <input type="range" min={0} max={lastModifierStart} step={1}
+                      value={modifierStart} aria-label="浏览修饰器" aria-valuetext={modifierRange}
+                      data-testid="fx-modifiers-fader" onChange={event => setModifierStart(event.currentTarget.valueAsNumber)}
+                      onPointerDown={event => {
+                        if (event.button !== 0) return;
+                        event.preventDefault();
+                        event.currentTarget.focus({ preventScroll: true });
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        moveModifierFader(event);
+                      }}
+                      onPointerMove={event => {
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) moveModifierFader(event);
+                      }}
+                      onPointerUp={event => {
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) moveModifierFader(event);
+                      }} />
+                  </div>
+                  <FxMenuReadout
+                    label="MODIFIERS"
+                    readout={VISUAL_MODIFIER_OPTIONS[modifierStart].label}
+                    index={modifierRange}
+                    current={VISUAL_MODIFIER_OPTIONS[modifierStart].id}
+                    testId="fx-modifiers-display"
+                    displayClassName="fx-modifier-display"
+                    multiple
+                    options={VISUAL_MODIFIER_OPTIONS.map(mod => ({ value: mod.id, label: mod.label, checked: mods.includes(mod.id) }))}
+                    onSelect={(id, source) => {
+                      const index = VISUAL_MODIFIER_OPTIONS.findIndex(mod => mod.id === id);
+                      setModifierStart(start => Math.min(index, Math.max(start, index - modifierWindowSize + 1)));
+                      selectModifier(id, source);
+                    }}
+                  />
+                </div>
+                <div ref={modifierRail} className="mod-grid" data-testid="fx-modifiers-rail"
+                  role="group" aria-label="修饰器 · 滚动浏览" tabIndex={0}
+                  onKeyDown={event => {
+                    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+                    event.preventDefault();
+                    if (event.target !== event.currentTarget) event.currentTarget.focus();
+                    if (event.key === 'Home' || event.key === 'End') {
+                      setModifierStart(event.key === 'Home' ? 0 : lastModifierStart);
+                    } else moveModifiers(event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1);
+                  }}>
+                  {VISUAL_MODIFIER_OPTIONS.slice(modifierStart, modifierStart + modifierWindowSize).map((mod) => {
                     const on = mods.includes(mod.id);
                     return (
                       <TactileButton customLayout
@@ -139,10 +227,7 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                         title={`${on ? '关闭' : '开启'} ${mod.label} (${mod.code})`}
                         aria-pressed={on}
                         className={on ? 'mod-key on' : 'mod-key'}
-                        onClick={event => {
-                          toggleVisualModifier(mod.id);
-                          if (event.detail > 0) onPointerApply?.();
-                        }}
+                        onClick={event => selectModifier(mod.id, event.detail > 0 ? 'pointer' : 'keyboard')}
                       >
                         <span className="mod-key-lead">
                           <span className={on ? 'te-led accent' : 'te-led off'} aria-hidden="true" />

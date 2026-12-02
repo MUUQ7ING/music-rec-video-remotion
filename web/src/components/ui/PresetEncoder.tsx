@@ -1,3 +1,4 @@
+import { FxMenuReadout } from './FxMenuReadout';
 import { RotaryKnob } from './RotaryKnob';
 
 export function PresetEncoder({ label, tone, status, options, value, preview, testId, onBrowse, onConfirm, onCancel }: {
@@ -40,16 +41,21 @@ export function PresetEncoder({ label, tone, status, options, value, preview, te
           onConfirm={source => { if (pending) onConfirm(current.value, source); }}
           onCancel={onCancel}
         />
-        <div
-          className="fx-encoder-readout"
-          data-pending={pending}
-          data-value={current.value}
-          data-testid={`${testId}-readout`}
-          title={current.label}
-        >
-          <span className="fx-encoder-index">{String(index + 1).padStart(2, '0')} / {String(options.length).padStart(2, '0')}</span>
-          <span className="fx-encoder-name">{current.label}</span>
-        </div>
+        <FxMenuReadout
+          label={label}
+          readout={current.label}
+          index={`${String(index + 1).padStart(2, '0')} / ${String(options.length).padStart(2, '0')}`}
+          testId={`${testId}-readout`}
+          current={current.value}
+          pending={pending}
+          options={options.map(option => ({ ...option, checked: option.value === value }))}
+          onSelect={(selected, source) => {
+            if (selected !== value) {
+              onBrowse(selected);
+              onConfirm(selected, source);
+            } else if (pending) onCancel();
+          }}
+        />
       </div>
     </div>
   );

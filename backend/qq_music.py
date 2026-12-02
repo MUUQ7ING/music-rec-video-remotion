@@ -1,3 +1,6 @@
+import base64
+import binascii
+from html import unescape
 import re
 
 import requests
@@ -43,6 +46,31 @@ def _search_song_matches(query: str, limit: int) -> list[dict[str, str]]:
 
 def search_songs(query: str) -> list[dict[str, str]]:
     return music_search.search(query, _search_song_matches)
+
+
+def fetch_lyrics(song_mid: str) -> tuple[str, str]:
+    def decode(value: str) -> str:
+        if value and "[" not in value:
+            try:
+                value = base64.b64decode(value, validate=True).decode("utf-8")
+            except (binascii.Error, UnicodeError):
+                return ""
+        return unescape(value)
+
+    try:
+        response = requests.get(
+            "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg",
+            params={"songmid": song_mid, "format": "json", "nobase64": 1},
+            headers={"Referer": "https://y.qq.com/"},
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("code") == 0:
+            return decode(payload.get("lyric") or ""), decode(payload.get("trans") or "")
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        pass
+    return "", ""
 
 
 def get_song(song_id: str) -> dict[str, str] | None:

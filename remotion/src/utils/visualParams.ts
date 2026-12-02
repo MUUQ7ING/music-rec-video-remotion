@@ -1,0 +1,40 @@
+import type { VisualParams } from '../types/generated';
+
+export const visualParamControls = {
+  cover_x: { min: -25, max: 25, initial: 0 },
+  cover_y: { min: -25, max: 25, initial: 0 },
+  cover_scale: { min: 50, max: 160, initial: 100 },
+  bg_blur: { min: 0, max: 200, initial: 100 },
+  lyrics_x: { min: -25, max: 25, initial: 0 },
+  lyrics_y: { min: -25, max: 25, initial: 0 },
+  lyrics_scale: { min: 60, max: 160, initial: 100 },
+  amplitude: { min: 0, max: 250, initial: 100 },
+  beat_strength: { min: 0, max: 200, initial: 100 },
+  float_intensity: { min: 0, max: 200, initial: 100 },
+  glitch_intensity: { min: 0, max: 200, initial: 100 },
+  glitch_sensitivity: { min: 25, max: 200, initial: 100 },
+  crt_intensity: { min: 0, max: 200, initial: 100 },
+  particle_density: { min: 25, max: 200, initial: 100 },
+  particle_speed: { min: 0, max: 250, initial: 100 },
+  grid_size: { min: 24, max: 120, initial: 48 },
+  grid_opacity: { min: 5, max: 80, initial: 20 },
+  glow_intensity: { min: 0, max: 200, initial: 100 },
+  vinyl_speed: { min: 0, max: 250, initial: 100 },
+  vu_columns: { min: 12, max: 48, initial: 28 },
+  ribbon_speed: { min: 0, max: 250, initial: 100 },
+  terrain_speed: { min: 25, max: 200, initial: 100 },
+} satisfies Record<keyof VisualParams, { min: number; max: number; initial: number }>;
+
+export type VisualParamKey = keyof typeof visualParamControls;
+export type ResolvedVisualParams = Record<VisualParamKey, number>;
+export const visualParamKeys = Object.keys(visualParamControls) as VisualParamKey[];
+
+export function resolveVisualParams(params?: VisualParams | null): ResolvedVisualParams {
+  return Object.fromEntries(visualParamKeys.map(key => {
+    const { initial, min, max } = visualParamControls[key];
+    const value = params?.[key];
+    return [key, typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : initial];
+  })) as ResolvedVisualParams;
+}
+
+export const defaultVisualParams = resolveVisualParams();

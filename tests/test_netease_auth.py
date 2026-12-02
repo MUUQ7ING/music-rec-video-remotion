@@ -6,6 +6,7 @@ import pytest
 
 from backend import netease_audio as netease_audio_mod
 from backend import netease_auth as netease_auth_mod
+from backend import schema as schema_mod
 from backend.settings import settings
 
 
@@ -124,3 +125,27 @@ def test_fetch_audio_url_uses_netease_account_directly(isolated_env, monkeypatch
     )
     assert url == "https://m8.music.126.net/lossless.flac"
     assert actual_q == "flac"
+
+
+def test_download_qq_binding_uses_lx_tx_even_with_legacy_netease_id(tmp_path, monkeypatch):
+    cfg = {"api_url": "https://lx.example", "api_key": "key", "default_quality": "master"}
+    monkeypatch.setattr(netease_audio_mod, "load_music_source_config", lambda: cfg)
+
+    def request_url(url, **kwargs):
+        assert url == "https://lx.example/music/url"
+        assert kwargs["json"] == {"source": "tx", "musicId": "QQMid123", "quality": "flac24bit"}
+        return _FakeResp({"code": 200, "url": "https://audio.example/song.mp3"})
+
+    stream = netease_audio_mod.requests.Response()
+    stream.status_code = 200
+    stream.url = "https://audio.example/song.mp3"
+    stream._content = b"ID3" + b"\x00" * 8192
+    stream._content_consumed = True
+    monkeypatch.setattr(netease_audio_mod.requests, "post", request_url)
+    monkeypatch.setattr(netease_audio_mod.requests, "get", lambda *args, **kwargs: stream)
+
+    song = schema_mod.SongItem(title="Song", artist="Artist", netease_id="1001", qq_music_id="QQMid123")
+    result = netease_audio_mod.download_netease_for_song(song, base_dir=tmp_path, mode="audio")
+    assert result["song_id"] == "QQMid123"
+    assert result["audio_path"] == song.audio_path
+    assert (tmp_path / song.audio_path).read_bytes().startswith(b"ID3")

@@ -1,12 +1,13 @@
 import { editingRatio, revealInScroller } from '../components/workstation3d/coordinates';
 import { useShortcutActions } from '../state/shortcuts';
 import { useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
+import type { FxPreset } from '../state/fxPreset';
 import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
 import { StageFxView } from './StageFxView';
 import { ColumnDivider } from '../components/ColumnDivider';
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { LyricsPanel } from '../components/LyricsPanel';
 import { MonitorScreen } from '../components/MonitorScreen';
 import type { MixReading } from '../components/SequenceMix';
@@ -22,7 +23,10 @@ import { coverSrc, fmtSec, parseSec } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
-export function MonitorTrimView() {
+export function MonitorTrimView({ fxDraft, onFxDraftChange }: {
+  fxDraft: FxPreset | null;
+  onFxDraftChange: (preset: FxPreset) => void;
+}) {
   const {
     activeIdx,
     activeTab,
@@ -31,6 +35,7 @@ export function MonitorTrimView() {
     activeClipIdx,
     activeClip,
     playlist,
+    playback,
     seekTo,
     togglePlay,
     setTrimPoint,
@@ -56,6 +61,7 @@ export function MonitorTrimView() {
   const monitorStageRef = useRef<HTMLDivElement>(null);
   const effectPlayer = useRef<PlayerRef>(null);
   const fxInitialSecRef = useRef<number | undefined>(undefined);
+  const fxInitialPlayingRef = useRef(false);
   const pendingSourceSecRef = useRef<number | null>(null);
   const clipListRef = useRef<HTMLDivElement>(null);
 
@@ -68,6 +74,7 @@ export function MonitorTrimView() {
 
   useEffect(() => {
     fxInitialSecRef.current = undefined;
+    fxInitialPlayingRef.current = false;
   }, [activeIdx, activeClipIdx]);
 
   useLayoutEffect(() => {
@@ -146,15 +153,24 @@ export function MonitorTrimView() {
     gridTemplateRows: `calc(${sideSplitPct}% - var(--module-seam) / 2) var(--module-seam) calc(${100 - sideSplitPct}% - var(--module-seam) / 2)`,
   };
 
-  const openEffectPreview = () => {
-    const exactSec = videoRef.current && Number.isFinite(videoRef.current.currentTime)
-      ? videoRef.current.currentTime
-      : trimCurrentSec;
-    videoRef.current?.pause();
+  const openEffectPreview = useCallback(() => {
+    const video = videoRef.current;
+    const exactSec = video && Number.isFinite(video.currentTime) ? video.currentTime : playback.getSnapshot();
+    fxInitialPlayingRef.current = Boolean(video && !video.paused);
+    video?.pause();
     fxInitialSecRef.current = exactSec;
     setEffectPlaying(false);
     setShowEffect(true);
-  };
+  }, [playback, videoRef]);
+  const lastFxDraft = useRef<FxPreset | null>(null);
+  useLayoutEffect(() => {
+    if (fxDraft && fxDraft !== lastFxDraft.current && !showEffect) openEffectPreview();
+    lastFxDraft.current = fxDraft;
+  }, [fxDraft, openEffectPreview, showEffect]);
+  const onEffectPlaybackChange = useCallback((playing: boolean) => {
+    if (playing) fxInitialPlayingRef.current = false;
+    setEffectPlaying(playing);
+  }, []);
 
   const sourcePosition = () => {
     if (showEffect) {
@@ -320,8 +336,10 @@ export function MonitorTrimView() {
                   <TrackCompositionPreview
                     transportRef={effectPlayer}
                     trackDraft={stagePreset.draft}
+                    fxDraft={fxDraft}
                     initialSourceSec={fxInitialSecRef.current}
-                    onPlaybackChange={setEffectPlaying}
+                    initiallyPlaying={fxInitialPlayingRef.current}
+                    onPlaybackChange={onEffectPlaybackChange}
                     onSourceTimeChange={onFxTimeUpdate}
                     onMix={setEffectMix}
                   />
@@ -337,7 +355,9 @@ export function MonitorTrimView() {
           {activeTab !== 'trim' ? (
             <div className="song-inspector">
               {activeTab === 'source' ? <SourceMatrixView /> : (
-                <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} onPointerApply={focusMonitor} />
+                <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} onPointerApply={focusMonitor}
+                  onModifierApply={() => { if (!showEffect) openEffectPreview(); }}
+                  fxDraft={fxDraft} onFxDraftChange={onFxDraftChange} />
               )}
             </div>
           ) : <>

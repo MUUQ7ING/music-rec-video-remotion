@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Callable
 
 from backend import download as download_mod
-from backend.netease import fetch_netease_lyrics_full, search_netease_song_id
+from backend import netease as netease_mod
+from backend import qq_music as qq_music_mod
 from backend.preprocess import parse_time_str
 from backend.schema import PlaylistConfig, SongItem, load_playlist, save_playlist
 
@@ -175,13 +176,14 @@ def fetch_and_save_lyrics(
     if not force and existing_path.is_file():
         return existing_path
 
+    qq_id = (song.qq_music_id or "").strip()
     sid = (song.netease_id or "").strip()
-    if not sid:
-        sid = search_netease_song_id(song.title, song.artist, song.album) or ""
+    if not qq_id and not sid:
+        sid = netease_mod.search_netease_song_id(song.title, song.artist, song.album) or ""
         if sid:
             song.netease_id = sid
 
-    if not sid:
+    if not qq_id and not sid:
         if log:
             log(f"[WARN] NetEase song ID not found for: {song.artist} - {song.title}")
         return None
@@ -191,18 +193,40 @@ def fetch_and_save_lyrics(
         song.lyrics_path = out_path.relative_to(project_root).as_posix()
         return out_path
 
-    orig_lrc, trans_lrc, yrc_lrc = fetch_netease_lyrics_full(sid)
-    lines = merge_bilingual_yrc(yrc_lrc, trans_lrc)
+    tracks = (netease_mod.NeteaseLyricTracks(*qq_music_mod.fetch_lyrics(qq_id)) if qq_id
+              else netease_mod.fetch_netease_lyric_tracks(sid))
+    lines = merge_bilingual_yrc(tracks.word_timing, tracks.word_translation or tracks.translation)
     has_word_timing = bool(lines)
+    standard_lines = merge_bilingual_lrc(tracks.original, tracks.translation or tracks.word_translation)
+    if lines and tracks.word_translation and tracks.translation:
+        fallback_by_text: dict[str, list[dict]] = {}
+        for row in standard_lines:
+            if row["trans"]:
+                fallback_by_text.setdefault(row["orig"], []).append(row)
+        for line in lines:
+            if not line["trans"]:
+                candidates = fallback_by_text.get(line["orig"], [])
+                nearest = min(candidates, key=lambda row: abs(row["time"] - line["time"]), default=None)
+                if nearest is not None and abs(nearest["time"] - line["time"]) <= 1:
+                    line["trans"] = nearest["trans"]
     if not lines:
-        lines = merge_bilingual_lrc(orig_lrc, trans_lrc)
+        lines = standard_lines
     if not lines:
         if log:
-            log(f"[INFO] Instrumental or no timed lyrics: {song.title} (id={sid})")
+            log(f"[INFO] Instrumental or no timed lyrics: {song.title} (id={qq_id or sid})")
         return None
 
+    translations_by_text: dict[str, set[str]] = {}
+    for row in lines + standard_lines:
+        if row["trans"]:
+            translations_by_text.setdefault(row["orig"], set()).add(row["trans"])
+    for row in lines:
+        translations = translations_by_text.get(row["orig"], set())
+        if not row["trans"] and len(translations) == 1:
+            row["trans"] = next(iter(translations))
+
     payload = {
-        "netease_id": sid,
+        **({"qq_music_id": qq_id} if qq_id else {"netease_id": sid}),
         "title": song.title,
         "artist": song.artist,
         "has_translation": any(bool(item["trans"]) for item in lines),

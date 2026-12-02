@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CHASSIS_DEPTH, createChassis, FLOOR_Z } from './chassis';
 import { createFrontControls } from './controls';
-import { layoutPosition, workstationProjections } from './coordinates';
+import { facePosition, layoutPosition, workstationProjections } from './coordinates';
 import { createSideHardware } from './hardware';
 import { createWorkstationMaterials, setupStudioLighting } from './materials';
 
@@ -37,11 +37,23 @@ function updateProjection(shell: HTMLElement, camera: THREE.PerspectiveCamera, b
     return { x: (tx * d - b * ty) / determinant, y: (a * ty - tx * c) / determinant };
   });
   const transform = new THREE.Matrix4().makeTranslation(-origin.x, -origin.y, 0).multiply(matrix);
-  const value = `matrix3d(${transform.elements.map(entry => entry / factor).join(',')})`;
-  return value;
+  const projection = `matrix3d(${transform.elements.map(entry => entry / factor).join(',')})`;
+  const panel = shell.querySelector<HTMLElement>('.task-console');
+  if (!panel) return { projection, canvasClip: '' };
+
+  const { x, y } = facePosition(panel, shell);
+  const right = x + panel.offsetWidth;
+  const bottom = y + panel.offsetHeight;
+  const panelCorners = [[x, y], [right, y], [right, bottom], [x, bottom]]
+    .map(([px, py]) => {
+      const point = new THREE.Vector3(px, py, 0).applyMatrix4(matrix);
+      return `${point.x.toFixed(2)}px ${point.y.toFixed(2)}px`;
+    });
+  const canvasClip = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${panelCorners.join(', ')}, ${panelCorners[0]})`;
+  return { projection, canvasClip };
 }
 
-export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLElement) {
+export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLElement, onTextureLoad: () => void) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
@@ -53,7 +65,7 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
   renderer.shadowMap.autoUpdate = false;
   const materials = createWorkstationMaterials();
   const chassis = createChassis(materials);
-  const hardware = createSideHardware(materials);
+  const hardware = createSideHardware(materials, onTextureLoad);
   const controls = createFrontControls(shell, materials);
 
   const floorGeometry = new THREE.PlaneGeometry(1, 1);
@@ -66,6 +78,7 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
 
   let lastWidth = 0;
   let lastHeight = 0;
+  let lastDark = false;
   let lastViewportWidth = 0;
   let lastViewportHeight = 0;
   let lastPixelRatio = 0;
@@ -89,12 +102,14 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
         lastViewportWidth = width;
         lastViewportHeight = height;
       }
-      if (w !== lastWidth || h !== lastHeight) {
-        chassis.rebuild(w, h);
+      const dark = document.documentElement.dataset.theme === 'dark';
+      if (w !== lastWidth || h !== lastHeight || dark !== lastDark) {
+        chassis.rebuild(w, h, dark);
         hardware.layout(w, h);
         floor.scale.set(w + 320, h + 320, 1);
         lastWidth = w;
         lastHeight = h;
+        lastDark = dark;
       }
 
       body.rotation.set(THREE.MathUtils.degToRad(pose.pitch), THREE.MathUtils.degToRad(pose.yaw), 0, 'YXZ');
@@ -127,22 +142,25 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       body.updateMatrixWorld();
       const cameraLocal = camera.position.clone().applyMatrix4(body.matrixWorld.clone().invert());
       const facingFront = cameraLocal.z > 1e-6;
-      const dark = document.documentElement.dataset.theme === 'dark';
       lighting.setTheme(dark);
       materials.applyTheme(dark);
+      hardware.applyTheme(dark);
       floorMaterial.opacity = dark ? 0.36 : 0.24;
       controls.update(w, h, dark, cameraLocal);
+      let canvasClip = '';
       if (facingFront) {
         delete shell.dataset.workstationBackside;
-        const nextProjection = updateProjection(shell, camera, body, width, height);
-        if (nextProjection !== lastProjection) {
-          lastProjection = nextProjection;
-          shell.style.setProperty('--workstation-projection', nextProjection);
+        const mapping = updateProjection(shell, camera, body, width, height);
+        canvasClip = mapping.canvasClip;
+        if (mapping.projection !== lastProjection) {
+          lastProjection = mapping.projection;
+          shell.style.setProperty('--workstation-projection', mapping.projection);
         }
       } else {
         shell.dataset.workstationBackside = '';
         workstationProjections.delete(shell);
       }
+      if (canvas.style.clipPath !== canvasClip) canvas.style.clipPath = canvasClip;
       const showFloor = !moving && facingFront && pose.pitch > -12;
       floor.visible = showFloor;
       lighting.key.shadow.intensity = showFloor ? 1 : 0;
@@ -158,6 +176,7 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
     dispose() {
       workstationProjections.delete(shell);
       shell.style.removeProperty('--workstation-projection');
+      canvas.style.removeProperty('clip-path');
       delete shell.dataset.workstationBackside;
       controls.dispose();
       chassis.dispose();

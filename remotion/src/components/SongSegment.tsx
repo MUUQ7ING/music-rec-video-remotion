@@ -22,6 +22,7 @@ import {
 import { AudioSpectrum } from './AudioSpectrum';
 import { IntroCard } from './IntroCard';
 import { VisualEffects } from './VisualEffects';
+import { resolveHudStyle, type HudStyleConfig } from '../utils/hudStyle';
 
 interface SongSegmentProps {
   song: SongItem;
@@ -32,25 +33,7 @@ interface SongSegmentProps {
   audioOutFrames?: number;
   mediaBaseUrl?: string;
   meterMix?: boolean;
-}
-
-const SERIF_FONT =
-  '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif';
-
-function buildShadow(isBright: boolean, boost?: 'auto' | 'normal' | 'strong'): string {
-  const strong = boost === 'strong' || (boost !== 'normal' && isBright);
-  if (strong) {
-    return '0 3px 16px rgba(0, 0, 0, 0.96), 0 1px 5px rgba(0, 0, 0, 0.98), 0 0 28px rgba(0, 0, 0, 0.75)';
-  }
-  return '0 2px 14px rgba(0, 0, 0, 0.85), 0 1px 3px rgba(0, 0, 0, 0.9)';
-}
-
-function buildBarTextShadow(isBright: boolean, boost?: 'auto' | 'normal' | 'strong'): string {
-  const strong = boost === 'strong' || (boost !== 'normal' && isBright);
-  if (strong) {
-    return '2px 3px 7px rgba(0, 0, 0, 0.75), 4px 6px 14px rgba(0, 0, 0, 0.36)';
-  }
-  return '2px 3px 6px rgba(0, 0, 0, 0.62), 4px 6px 12px rgba(0, 0, 0, 0.26)';
+  hudOverrides?: Partial<HudStyleConfig>;
 }
 
 export const SongSegment: React.FC<SongSegmentProps> = ({
@@ -62,7 +45,10 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   audioOutFrames = 48,
   mediaBaseUrl,
   meterMix,
+  hudOverrides,
 }) => {
+  const hud = resolveHudStyle(song, hudOverrides);
+  const SERIF_FONT = hud.fontFamily;
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
 
@@ -200,10 +186,6 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
     }
   }
 
-  const isBottomBright =
-    song.shadow_boost === 'strong' ||
-    (song.shadow_boost !== 'normal' && Boolean(song.detected_bright?.bottom));
-
   // Title marquee when title is long
   const isLongTitle = visualWidth(song.title) > 34;
   const titleContainerW = 880;
@@ -255,12 +237,14 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       <VisualEffects
         effect={visualEffect}
         modifiers={visualModifiers}
+        visualParams={clipOverride?.visual_params ?? song.visual_params}
         audioSrc={mediaAudioUrl}
         startSec={startSec}
         coverUrl={coverUrl}
         lyrics={lyrics}
         currentMediaSec={currentMediaSec}
         isCoverMode={song.media_source === 'netease_cover' || Boolean(!videoUrl && audioUrl)}
+        hasVideo={Boolean(videoUrl) && song.media_source !== 'netease_cover'}
       >
         {videoUrl ? (
           <OffthreadVideo
@@ -297,42 +281,42 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         />
       ) : null}
 
-      {/* Top-left #Index */}
-      <div
-        style={{
-          position: 'absolute',
-          left: 34,
-          top: 30,
-          fontFamily: SERIF_FONT,
-          fontSize: 82,
-          fontWeight: 600,
-          lineHeight: 1.05,
-          color: '#ffffff',
-          letterSpacing: '0.02em',
-          textShadow: buildShadow(Boolean(song.detected_bright?.index), song.shadow_boost),
-          opacity: uiOpacity,
-        }}
-      >
-        {indexText}
-      </div>
+      {hud.showIndex ? (
+        <div
+          style={{
+            position: 'absolute',
+            left: 34,
+            top: 30,
+            fontFamily: hud.fontFamily,
+            fontSize: hud.indexFontSize,
+            fontWeight: 600,
+            lineHeight: 1.05,
+            color: hud.indexColor,
+            letterSpacing: '0.02em',
+            textShadow: hud.indexShadow,
+            opacity: uiOpacity,
+          }}
+        >
+          {indexText}
+        </div>
+      ) : null}
 
-      {/* Top-right Recommendation Reason (supports multi-paragraph auto or manual timing) */}
-      {currentReasonText ? (
+      {hud.showReason && currentReasonText ? (
         <div
           style={{
             position: 'absolute',
             right: 36,
             top: 38,
             maxWidth: 1200,
-            fontFamily: SERIF_FONT,
-            fontSize: 40,
+            fontFamily: hud.fontFamily,
+            fontSize: hud.reasonFontSize,
             fontWeight: 600,
             lineHeight: 1.4,
-            color: '#ffffff',
+            color: hud.reasonColor,
             textAlign: 'right',
             whiteSpace: 'pre-wrap',
             letterSpacing: '0.02em',
-            textShadow: buildShadow(Boolean(song.detected_bright?.reason), song.shadow_boost),
+            textShadow: hud.reasonShadow,
             opacity: reasonOpacity,
             transform: `translateY(${reasonTranslateY}px)`,
           }}
@@ -341,7 +325,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         </div>
       ) : null}
 
-      {/* Floating Frosted-Glass Bottom Bar (X=28..1892, Y=870..1056) */}
+      {hud.showBottomBar ? (
       <div
         style={{
           position: 'absolute',
@@ -349,14 +333,12 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
           bottom: 24,
           width: 1864,
           height: 186,
-          borderRadius: 12,
+          borderRadius: hud.barRadius,
           overflow: 'hidden',
-          backgroundColor: isBottomBright
-            ? 'rgba(18, 22, 30, 0.28)'
-            : 'rgba(20, 24, 34, 0.16)',
-          backdropFilter: 'blur(28px) saturate(155%)',
-          WebkitBackdropFilter: 'blur(28px) saturate(155%)',
-          border: '1px solid rgba(255, 255, 255, 0.22)',
+          backgroundColor: hud.barBackground,
+          backdropFilter: `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)`,
+          WebkitBackdropFilter: `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)`,
+          border: `1px solid ${hud.barBorderColor}`,
           boxShadow: '0 10px 32px rgba(0, 0, 0, 0.28)',
           opacity: uiOpacity,
           transform: `translateY(${barTranslateY}px)`,
@@ -380,7 +362,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
           ) : null}
-          {mediaAudioUrl ? (
+          {hud.showSpectrum && mediaAudioUrl ? (
             <div style={{ position: 'absolute', left: 0, bottom: 0, width: 186, height: 68 }}>
               <AudioSpectrum audioSrc={mediaAudioUrl} startSec={startSec} width={186} height={68} />
             </div>
@@ -419,12 +401,12 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
               style={{
                 display: 'inline-block',
                 fontFamily: SERIF_FONT,
-                fontSize: 44,
+                fontSize: hud.titleFontSize,
                 fontWeight: 600,
                 lineHeight: 1.2,
-                color: '#ffffff',
+                color: hud.barTextColor,
                 letterSpacing: '0.015em',
-                textShadow: buildBarTextShadow(isBottomBright, song.shadow_boost),
+                textShadow: hud.barTextShadow,
                 transform: `translateX(${marqueeOffset}px)`,
               }}
             >
@@ -441,7 +423,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
                 lineHeight: 1.25,
                 color: 'rgba(235, 240, 250, 0.92)',
                 letterSpacing: '0.02em',
-                textShadow: buildBarTextShadow(isBottomBright, song.shadow_boost),
+                textShadow: hud.barTextShadow,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -460,7 +442,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
               lineHeight: 1.25,
               color: 'rgba(219, 230, 242, 0.86)',
               letterSpacing: '0.025em',
-              textShadow: buildBarTextShadow(isBottomBright, song.shadow_boost),
+              textShadow: hud.barTextShadow,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -494,7 +476,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
                 lineHeight: 1.25,
                 color: '#ffffff',
                 textAlign: 'right',
-                textShadow: buildBarTextShadow(isBottomBright, song.shadow_boost),
+                textShadow: hud.barTextShadow,
               }}
             >
               {activeLyric.orig}
@@ -508,7 +490,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
                   lineHeight: 1.25,
                   color: 'rgba(235, 240, 250, 0.88)',
                   textAlign: 'right',
-                  textShadow: buildBarTextShadow(isBottomBright, song.shadow_boost),
+                  textShadow: hud.barTextShadow,
                 }}
               >
                 {activeLyric.trans}
@@ -517,27 +499,29 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
           </div>
         ) : null}
 
-        {/* Real-time 60fps Progress Bar along bottom edge of glass bar */}
-        <div
-          style={{
-            position: 'absolute',
-            left: 186,
-            right: 0,
-            bottom: 0,
-            height: 4,
-            backgroundColor: 'rgba(255, 255, 255, 0.14)',
-          }}
-        >
+        {hud.showProgressBar ? (
           <div
             style={{
-              width: `${progressPct}%`,
-              height: '100%',
-              backgroundColor: 'rgba(255, 255, 255, 0.9)',
-              boxShadow: '0 0 8px rgba(255, 255, 255, 0.55)',
+              position: 'absolute',
+              left: 186,
+              right: 0,
+              bottom: 0,
+              height: 4,
+              backgroundColor: 'rgba(255, 255, 255, 0.14)',
             }}
-          />
-        </div>
+          >
+            <div
+              style={{
+                width: `${progressPct}%`,
+                height: '100%',
+                backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                boxShadow: '0 0 8px rgba(255, 255, 255, 0.55)',
+              }}
+            />
+          </div>
+        ) : null}
       </div>
+      ) : null}
     </AbsoluteFill>
   );
 };

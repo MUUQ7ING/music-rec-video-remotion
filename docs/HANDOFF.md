@@ -1,9 +1,9 @@
 # 交接文档：架构分析与 P0 重构
 
-> **最后更新**：2026-11-30
+> **最后更新**：2026-12-02
 > **面向对象**：接手本项目的其他 Agent / 开发者
-> **阅读顺序**：第 1 节（现状）→ 第 3 节（已完成）→ 第 5 节（约定与雷区）→ 第 6 节（待办）
-> **当前分支状态**：P0、P1、全屏修复和 P2 均尚未提交。第 3.6 节列出 P0 的变更，第 6 节记录后续改动。
+> **阅读顺序**：第 1 节（现状）→ 第 3 节（已完成）→ 第 5 节（约定与雷区）→ 第 6 节（进度与待办）
+> **当前分支状态**：`main` 工作区含未提交改动（含 P0–P2 后的 3D 工作台、FX 副机与 Remotion 音频动效迭代，详见第 6 节）。
 
 ---
 
@@ -26,9 +26,9 @@
 |---|---|---|
 | `server.py` | **74 行**（原 1672） | 仅 app 组装、中间件、静态挂载、启动入口 |
 | `api/` | 11 个文件 / 36 个 API 操作（31 条路径） | 按域拆分的 8 个 router + 静态服务 |
-| `backend/` | 16 个模块 | 原有 10 个 + 新增 6 个（settings/tasks/playlist_service/pipeline/remotion_runner/errors） |
-| `web/src` | 约 8.2k 行 / 44 个 TS(X) | `useStudioStore.tsx` 独占约 2.4k 行（未动） |
-| `remotion/src` | 13 个文件 | 时间线计算 `segments.ts` 同时被前端复用 |
+| `backend/` | 22 个 `.py` 模块 | 含 `settings`/`tasks`/`playlist_service`/`pipeline`/`remotion_runner`/`errors`/`qq_music`/`netease_auth` 等 |
+| `web/src` | 75 个 TS(X) | 含 `workstation3d/` 3D 工作台与 `FxCompanion` FX 副机 |
+| `remotion/src` | 21 个文件 | 含 `StageWaveforms`/`SpectrumTerrain`/`BackgroundParticles`/`visualParams`，时间线 `segments.ts` 同时被前端复用 |
 | `scripts/` | `export_types.py` 115 行 | Pydantic → TS 类型生成器 |
 
 ### 1.3 路由分布（重构后）
@@ -327,10 +327,24 @@ npm --prefix web run build
 - 默认只接受本机访问，同时检查 Host 和 Origin。通过 `MRV_LAN_HOST` 显式绑定本机的局域网 IPv4 后，服务器启动时生成登录链接。浏览器用链接换取 HttpOnly 会话；API 客户端也可使用 Bearer 令牌。
 - 同源访问可直接使用。需要额外浏览器来源时，显式配置 `MRV_ALLOWED_ORIGINS`。测试覆盖未登录拒绝、登录后访问、允许来源和未知来源。浏览器验证了登录链接跳转后能加载歌单并建立 SSE 连接。P2 完成时全量测试 77 项通过。
 
+### 2026-12-02 Remotion 音频动效、3D Logs 遮挡与 FX 副机升级（已完成）
+
+- **3 个新 Remotion 音频动效修饰器**：在 `remotion/src/components/StageWaveforms.tsx`、`VisualEffects.tsx` 与 `web/src/types/studio.ts` 新增 `radial_spectrum`（环形频谱，开启后 `AudioCoverStage` 自动切换为圆形旋转黑胶）、`led_vu_matrix`（28×12 工业电平矩阵）、`neon_ribbons`（三层谐波霓虹丝带）；修饰器总数 10 → 13。
+- **3D 工作台 Logs 浮层遮挡修复**：`web/src/components/workstation3d/scene.ts` 为 WebGL `<canvas>` 动态设置 `clip-path: polygon(evenodd, ...)` 挖空 `.task-console` 投影区，`controls.ts` 排除 `.task-console button` 挤出；明暗双主题 3D E2E 与截图核验通过。
+- **FX 渲染一致性修复**：
+  - `AudioCoverStage.tsx` 将背景模糊对齐默认封面（`blur(36px)` + `scale(1.1)` + `brightness(0.38)` + `saturate(1.15)`，仅 `coverBrightness < 1` 时叠暗角），解决开启鼓点脉冲后背景变糊变暗问题。
+  - `VisualEffects.tsx` 将 `grid_background` 从 CSS `1px linear-gradient` 改为 SVG 矢量 `<path>`，解决 2D 低倍率缩放（`~0.24x`）下网格线被子像素采样丢弃的问题。
+- **FX 副机（MRV-02）布局重构与参数细化**：
+  - `backend/schema.py`（`VisualParams`）与 `remotion/src/utils/visualParams.ts` 扩展 14 项细化参数（合计 22 项，保留总 `amplitude` 与旧版 v1 预设兼容），并通过 `scripts/export_types.py` 同步生成 TS 类型。
+  - `FxCompanion.tsx` / `fx-companion.css` 重构为固定顶栏 + 3 分类修饰器矩阵 + 独立滚动可折叠参数卡 + 吸底操作舱；桌面端（`>= 1500px`）左侧支持拖拽调宽（`280`–`520px`，双击复位 `336px`，持久化至 `localStorage`）。
+  - `matte-shell.css` 与 `nothing-dark.css` 同步主机明暗双主题材质与描边体系。
+- **本轮验证（2026-12-02）**：`scripts/export_types.py --check`、`tsc --noEmit -p remotion`、`npm --prefix web run build` 均通过；后端快速测试 `66 passed`；Stage FX / FX 副机 E2E `2 passed`；3D 工作台明暗双主题 E2E `2 passed`。
+
 ---
 
 ## 7. 后续
 
+- 此前快速全量测试（`pytest -q -m "not slow"`，112 passed / 4 failed）存在 4 项与本轮改动无关的既有失败待排查：`test_workbench_backdrop_tracks_chassis_position[light/dark]`、`test_workstation_print_tracks_the_project`、`test_bili_cancel_race_and_netease_audio_modal_toast`。
 - YouTube 传 URL 获取文件的专用接口仍是独立需求，现有仓库仅做过比较。人机验证问题尚未解决。
 - SSE 已验证实时更新和重连快照，200 毫秒延迟目标还未单独测量。
-- 用户的 `playlist.json` 歌单修改和已有的 `.workbuddy-ai/` 与本轮代码改动分别审查。
+- 用户的 `playlist.json` 歌单修改、`.remotion/`、`.workbuddy-ai/` 与代码改动提交前需分别审查。

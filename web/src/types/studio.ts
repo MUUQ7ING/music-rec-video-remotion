@@ -44,17 +44,14 @@ export type TransitionStyle =
   | 'none';
 
 export type VisualEffectMode =
-  | 'auto'
-  | 'none'
-  | 'lyric_stage'
-  | 'vinyl_spin'
-  | 'flow_lyrics'
-  | 'ken_burns'
-  | 'cyber_hud'
-  | 'spectrum_terrain'
-  | 'waveform_aura';
+  | 'mv'
+  | 'cover'
+  | 'lyric_stage';
 
-export type VisualModifierId = 'beat_pulse' | 'float_3d' | 'glitch' | 'retro_crt';
+export type VisualModifierId =
+  | 'beat_pulse' | 'float_3d' | 'glitch' | 'retro_crt'
+  | 'spectrum_terrain' | 'background_particles' | 'flow_lyrics' | 'waveform_aura' | 'cyber_hud' | 'grid_background'
+  | 'radial_spectrum' | 'led_vu_matrix' | 'neon_ribbons';
 
 export interface DetectedBright {
   index?: boolean;
@@ -212,15 +209,9 @@ export const TRANSITION_OPTIONS: Array<{ value: string; label: string }> = [
 ];
 
 export const VISUAL_EFFECT_OPTIONS: Array<{ value: VisualEffectMode; label: string }> = [
-  { value: 'auto', label: '自动 (MV无动效 / 封面鼓点)' },
-  { value: 'none', label: '默认纯封面 / 原画面' },
-  { value: 'lyric_stage', label: '侧立封面 + 滚动歌词' },
-  { value: 'vinyl_spin', label: '黑胶唱片旋转' },
-  { value: 'flow_lyrics', label: '流光歌词 (静态封面/光斑)' },
-  { value: 'ken_burns', label: '电影推拉 (Ken Burns)' },
-  { value: 'cyber_hud', label: '赛博频谱 (Cyber HUD)' },
-  { value: 'spectrum_terrain', label: '频谱地形' },
-  { value: 'waveform_aura', label: '声波光环 (Waveform Aura)' },
+  { value: 'mv', label: 'MV' },
+  { value: 'cover', label: '封面' },
+  { value: 'lyric_stage', label: '侧立封面 + 歌词' },
 ];
 
 export const VISUAL_MODIFIER_OPTIONS: Array<{ id: VisualModifierId; label: string; code: string }> = [
@@ -228,4 +219,13 @@ export const VISUAL_MODIFIER_OPTIONS: Array<{ id: VisualModifierId; label: strin
   { id: 'float_3d', label: '3D 悬浮', code: '3D' },
   { id: 'glitch', label: '赛博故障', code: 'GLITCH' },
   { id: 'retro_crt', label: '复古胶片', code: 'CRT' },
+  { id: 'spectrum_terrain', label: '频谱地形', code: 'TERRAIN' },
+  { id: 'background_particles', label: '背景粒子', code: 'DUST' },
+  { id: 'flow_lyrics', label: '流光歌词', code: 'FLOW' },
+  { id: 'waveform_aura', label: '波形', code: 'WAVE' },
+  { id: 'cyber_hud', label: '频谱', code: 'FFT' },
+  { id: 'grid_background', label: '网格化背景', code: 'GRID' },
+  { id: 'radial_spectrum', label: '环形频谱', code: 'RING' },
+  { id: 'led_vu_matrix', label: '工业电平矩阵', code: 'VU' },
+  { id: 'neon_ribbons', label: '霓虹音浪丝带', code: 'RIBBON' },
 ];

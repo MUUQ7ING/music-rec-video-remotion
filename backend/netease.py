@@ -13,6 +13,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 import requests
 
 from backend import music_search
@@ -342,23 +343,37 @@ def search_netease_song_id(
     return None
 
 
-def fetch_netease_lyrics_full(song_id: int | str) -> tuple[str, str, str]:
-    """Fetch original LRC, Chinese translation LRC, and YRC word-level lyrics from NetEase."""
+class NeteaseLyricTracks(NamedTuple):
+    original: str = ""
+    translation: str = ""
+    word_timing: str = ""
+    word_translation: str = ""
+
+
+def fetch_netease_lyric_tracks(song_id: int | str) -> NeteaseLyricTracks:
     try:
         resp = requests.get(
             "https://music.163.com/api/song/lyric",
-            params={"id": str(song_id), "lv": 1, "tv": 1, "yv": 1, "rv": 1, "kv": -1},
+            params={"id": str(song_id), "lv": -1, "tv": -1, "yv": -1, "ytv": -1},
             headers=HEADERS,
             timeout=10,
         )
         resp.raise_for_status()
         data = resp.json()
-        orig_lrc = ((data.get("lrc") or {}).get("lyric") or "").strip()
-        trans_lrc = ((data.get("tlyric") or {}).get("lyric") or "").strip()
-        yrc_lrc = ((data.get("yrc") or {}).get("lyric") or "").strip()
-        return orig_lrc, trans_lrc, yrc_lrc
-    except Exception:
-        return "", "", ""
+        if data.get("code") != 200:
+            return NeteaseLyricTracks()
+        return NeteaseLyricTracks(*(
+            ((data.get(key) or {}).get("lyric") or "").strip()
+            for key in ("lrc", "tlyric", "yrc", "ytlrc")
+        ))
+    except (requests.RequestException, ValueError, AttributeError):
+        return NeteaseLyricTracks()
+
+
+def fetch_netease_lyrics_full(song_id: int | str) -> tuple[str, str, str]:
+    """Fetch original LRC, Chinese translation LRC, and YRC word-level lyrics from NetEase."""
+    tracks = fetch_netease_lyric_tracks(song_id)
+    return tracks.original, tracks.translation, tracks.word_timing
 
 
 def fetch_netease_lyrics(song_id: int | str) -> tuple[str, str]:

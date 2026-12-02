@@ -125,7 +125,9 @@ def worker_download_single(
             tasks.log(f"未找到可用的下载链接: {title}")
             return
 
-        tasks.log(f"开始下载 {title} ({quality}p)...")
+        quality = download_mod.normalize_video_quality(quality)
+        quality_label = "最高画质" if quality == "best" else f"{quality}p"
+        tasks.log(f"开始下载 {title} ({quality_label})...")
         progress = 15
 
         def report(percent: int) -> None:
@@ -159,7 +161,7 @@ def worker_download_single(
                 if candidate_url:
                     target_model.media_source = "video_url"
                     target_model.file_path = new_raw
-                    target_model.normalized_path = ""
+                target_model.normalized_path = ""
                 target_song.update(target_model.model_dump())
                 playlist_service.save_playlist(latest)
                 for path in playlist_service.cleanup_replaced_mv(previous_mv, new_raw, latest):
@@ -371,17 +373,18 @@ def worker_netease_audio_single(
         song = playlist.songs[resolved_index]
         effective_key = song_key if song_key is not None else playlist_service.make_song_key(song)
         mode_label = "封面合成 1080p MP4" if mode == "video" else "纯音频"
+        provider_label = "QQ 音乐" if song.qq_music_id else "网易云"
         tasks.set_progress(
-            current_song=f"网易云({mode_label}): {song.artist} - {song.title}",
+            current_song=f"{provider_label}({mode_label}): {song.artist} - {song.title}",
             progress_percent=15,
         )
 
         previous_lyrics = song.lyrics_path
         result = None
-        if mode == "audio" and not force and playlist_service.file_exists(song.audio_path):
+        if mode == "audio" and not force and not song.qq_music_id and playlist_service.file_exists(song.audio_path):
             tasks.log(f"使用已有音频，检查歌词: {song.title}")
         else:
-            tasks.log(f"开始下载网易云音源 ({mode_label}): {song.artist} - {song.title}")
+            tasks.log(f"开始下载{provider_label}音源 ({mode_label}): {song.artist} - {song.title}")
             result = netease_audio_mod.download_netease_for_song(
                 song=song,
                 base_dir=settings.base_dir,
@@ -396,7 +399,7 @@ def worker_netease_audio_single(
 
         if mode == "audio":
             try:
-                if lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, log=tasks.log):
+                if lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, force=True, log=tasks.log):
                     tasks.log(f"歌词已就绪: {song.title}")
                 else:
                     tasks.log(f"未找到可用歌词: {song.title}")
@@ -431,12 +434,12 @@ def worker_netease_audio_single(
         if mode == "video" and result is not None:
             if latest_song.file_path == song.file_path:
                 preprocess_after_download(save_idx, refresh_norm=True, song_key=effective_key)
-            tasks.log(f"网易云音源 + 封面合成完成: {song.title} ({result['quality']})")
+            tasks.log(f"{provider_label}音源 + 封面合成完成: {song.title} ({result['quality']})")
         elif result is not None:
-            tasks.log(f"网易云纯音频下载完成: {song.title} ({result['quality']})")
+            tasks.log(f"{provider_label}纯音频下载完成: {song.title} ({result['quality']})")
         tasks.set_progress(progress_percent=100)
     except Exception as exc:
-        tasks.log(f"网易云音源下载失败: {exc}")
+        tasks.log(f"音源下载失败: {exc}")
 
 
 def worker_netease_audio_batch(

@@ -71,15 +71,31 @@ export function syncTimingsArray(
   return arr;
 }
 
+const clipTokens = new WeakMap<Partial<SongClip>, symbol>();
+
+export function getClipToken(clip: Partial<SongClip>): symbol {
+  let token = clipTokens.get(clip);
+  if (!token) {
+    token = Symbol('clip');
+    clipTokens.set(clip, token);
+  }
+  return token;
+}
+
+export function transferClipToken(from: Partial<SongClip>, to: SongClip): SongClip {
+  clipTokens.set(to, getClipToken(from));
+  return to;
+}
+
 export function cloneClip(c: Partial<SongClip>): SongClip {
-  return {
+  return transferClipToken(c, {
     ...c,
     start: c.start || '0:00',
     end: c.end || '0:30',
     reason: c.reason || '',
     reason_mode: c.reason_mode === 'manual' ? 'manual' : 'auto',
     reason_timings: Array.isArray(c.reason_timings) ? [...c.reason_timings] : [],
-  };
+  });
 }
 
 export function getEffectiveClips(song: SongItem | null | undefined): SongClip[] {
@@ -110,6 +126,7 @@ export function applyClipsToSong(song: SongItem, clips: SongClip[]): SongItem {
     reason_timings: [...first.reason_timings],
     ...(normalized.length === 1 && typeof first.visual_effect === 'string' ? { visual_effect: first.visual_effect } : {}),
     ...(normalized.length === 1 && Array.isArray(first.visual_modifiers) ? { visual_modifiers: first.visual_modifiers } : {}),
+    ...(normalized.length === 1 && first.visual_params ? { visual_params: first.visual_params } : {}),
     clips: normalized.length > 1 ? normalized : [],
   };
 }

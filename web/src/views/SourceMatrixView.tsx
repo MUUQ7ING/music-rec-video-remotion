@@ -13,6 +13,25 @@ import { useActiveCandidates, useStudioStore } from '../state/useStudioStore';
 import { coverSrc } from '../utils/time';
 import { getDirectVideoUrl } from '../utils/songSearch';
 
+const MV_QUALITY_STORAGE_KEY = 'mrv_mv_quality';
+const MV_QUALITY_OPTIONS = [
+  { value: '2160', label: '4K' },
+  { value: '1440', label: '2K' },
+  { value: '1080', label: '1080P' },
+  { value: '720', label: '720P' },
+  { value: '480', label: '480P' },
+  { value: 'best', label: '最高' },
+] as const;
+
+function readStoredMvQuality() {
+  try {
+    const raw = localStorage.getItem(MV_QUALITY_STORAGE_KEY) || '1080';
+    return MV_QUALITY_OPTIONS.some(option => option.value === raw) ? raw : '1080';
+  } catch {
+    return '1080';
+  }
+}
+
 export function SourceMatrixView() {
   const {
     playlist,
@@ -47,8 +66,18 @@ export function SourceMatrixView() {
   const [submittingDirectUrl, setSubmittingDirectUrl] = useState(false);
   const [rebindScope, setRebindScope] = useState<string>();
   const [submittingCandidate, setSubmittingCandidate] = useState(false);
+  const [mvQuality, setMvQuality] = useState(readStoredMvQuality);
   const stageVideoRef = useRef<HTMLVideoElement | null>(null);
   const localUploadRef = useRef<HTMLInputElement | null>(null);
+
+  const selectMvQuality = (next: string) => {
+    setMvQuality(next);
+    try {
+      localStorage.setItem(MV_QUALITY_STORAGE_KEY, next);
+    } catch {
+      return;
+    }
+  };
 
   useEffect(() => {
     setStagePlaying(false);
@@ -64,7 +93,7 @@ export function SourceMatrixView() {
   const videoUrl = getDirectVideoUrl(customQuery);
   const originalVideoUrl = getDirectVideoUrl(activeSong.youtube_url);
   const candidateActionDisabled = videoUrl
-    ? submittingDirectUrl || (sourceCanPlayVideo && videoUrl === activeSong.youtube_url)
+    ? submittingDirectUrl
     : loadingCandidates || !customQuery.trim();
 
   const submitCandidateInput = async () => {
@@ -75,7 +104,7 @@ export function SourceMatrixView() {
     }
     setSubmittingDirectUrl(true);
     try {
-      await adoptCandidate({ url: videoUrl }, true);
+      await adoptCandidate({ url: videoUrl }, true, mvQuality);
     } finally {
       setSubmittingDirectUrl(false);
     }
@@ -85,7 +114,7 @@ export function SourceMatrixView() {
     if (submittingCandidate) return;
     setSubmittingCandidate(true);
     try {
-      const queued = await downloadSingle(activeIdx, url);
+      const queued = await downloadSingle(activeIdx, url, mvQuality);
       if (queued && activeSong.youtube_url) setSourceGalleryOpen(false);
     } finally {
       setSubmittingCandidate(false);
@@ -242,6 +271,18 @@ export function SourceMatrixView() {
                       { value: 'youtube', label: 'YT' },
                     ]}
                   />
+                  <select
+                    className="te-select mv-quality-select"
+                    data-testid="mv-quality-select"
+                    aria-label="下载分辨率"
+                    title="选择 MV 下载分辨率"
+                    value={mvQuality}
+                    onChange={(e) => selectMvQuality(e.target.value)}
+                  >
+                    {MV_QUALITY_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
                   <div className="cand-actions" data-testid="candidate-toolbar-actions">
                     <IconKey
                       size="sm"
@@ -274,8 +315,14 @@ export function SourceMatrixView() {
                             onClick={toggleStagePlay}
                           />
                         ) : null}
-                        {originalVideoUrl && !sourceCanPlayVideo ? (
-                          <IconKey icon="download" label="下载视频" size="sm" onClick={() => downloadSingle(activeIdx)} />
+                        {originalVideoUrl ? (
+                          <IconKey
+                            icon="download"
+                            label={sourceCanPlayVideo ? '重新下载视频' : '下载视频'}
+                            size="sm"
+                            data-testid="cand-redownload-btn"
+                            onClick={() => void downloadSingle(activeIdx, undefined, mvQuality)}
+                          />
                         ) : null}
                         {originalVideoUrl ? (
                           <a
@@ -344,7 +391,7 @@ export function SourceMatrixView() {
                               icon={submittingCandidate ? 'clock' : 'download'}
                               size="xs"
                               label={submittingCandidate ? '正在加入队列' : '下载并替换'}
-                              disabled={submittingCandidate || (candidate.url === activeSong.youtube_url && sourceCanPlayVideo)}
+                              disabled={submittingCandidate}
                               onClick={() => void queueCandidate(candidate.url)}
                             />
                           </>

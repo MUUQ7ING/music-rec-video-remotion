@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { roundedRectShape, UPPER_MID_Z } from './chassis';
+import sideMarkingsUrl from '../../assets/side-markings.webp';
+import { BACK_PANEL_Z, roundedRectShape, UPPER_MID_Z } from './chassis';
 import type { WorkstationMaterials } from './materials';
+
+const sideMarkingsHeight = 92;
 
 function stadiumShape(length: number, height: number) {
   const r = height / 2;
@@ -83,20 +86,32 @@ function createAudioJack(
 ): PartHandle {
   const group = new THREE.Group();
 
-  const collarGeo = new THREE.CylinderGeometry(7.2, 7.6, 2.2, 28);
-  collarGeo.rotateZ(-Math.PI / 2);
-  const collar = new THREE.Mesh(collarGeo, materials.metal);
-  collar.position.x = 0.9;
+  const face = new THREE.Shape();
+  face.absarc(0, 0, 7.1, 0, Math.PI * 2, false);
+  const opening = new THREE.Path();
+  opening.absarc(0, 0, 4.6, 0, Math.PI * 2, true);
+  face.holes.push(opening);
+  const collarGeo = new THREE.ExtrudeGeometry(face, {
+    depth: 1.35,
+    bevelEnabled: true,
+    bevelThickness: 0.25,
+    bevelSize: 0.25,
+    bevelSegments: 2,
+    curveSegments: 20,
+  });
+  collarGeo.rotateY(Math.PI / 2);
+  const collar = new THREE.Mesh(collarGeo, [materials.metal, materials.metalDark]);
+  collar.position.x = 0.28;
 
-  const ringGeo = new THREE.TorusGeometry(6.1, 0.95, 10, 28);
+  const ringGeo = new THREE.TorusGeometry(4.55, 0.3, 8, 28);
   ringGeo.rotateY(Math.PI / 2);
   const ring = new THREE.Mesh(ringGeo, ringMaterial);
-  ring.position.x = 1.85;
+  ring.position.x = 0.8;
 
-  const boreGeo = new THREE.CylinderGeometry(4.1, 4.1, 2.5, 24);
+  const boreGeo = new THREE.CylinderGeometry(4.95, 4.95, 0.4, 28);
   boreGeo.rotateZ(-Math.PI / 2);
   const bore = new THREE.Mesh(boreGeo, materials.cavity);
-  bore.position.x = 1.05;
+  bore.position.x = 0.1;
 
   group.add(collar, ring, bore);
 
@@ -113,8 +128,11 @@ function createAudioJack(
 function createUsbCPort(materials: WorkstationMaterials): PartHandle {
   const group = new THREE.Group();
 
-  const frameGeo = new THREE.ExtrudeGeometry(stadiumShape(22, 9.2), {
-    depth: 1.6,
+  const frameShape = stadiumShape(22, 9.2);
+  const opening = stadiumShape(18.6, 6.3);
+  frameShape.holes.push(opening);
+  const frameGeo = new THREE.ExtrudeGeometry(frameShape, {
+    depth: 1.35,
     bevelEnabled: true,
     bevelThickness: 0.4,
     bevelSize: 0.4,
@@ -123,22 +141,18 @@ function createUsbCPort(materials: WorkstationMaterials): PartHandle {
   });
   frameGeo.rotateY(Math.PI / 2);
   frameGeo.rotateX(Math.PI / 2);
-  const frame = new THREE.Mesh(frameGeo, materials.metal);
-  frame.position.x = 0.2;
+  const frame = new THREE.Mesh(frameGeo, [materials.metal, materials.metalDark]);
+  frame.position.x = 0.25;
 
-  const recessGeo = new THREE.ExtrudeGeometry(stadiumShape(18.6, 6.2), {
-    depth: 1.8,
-    bevelEnabled: false,
-    curveSegments: 12,
-  });
+  const recessGeo = new THREE.ShapeGeometry(stadiumShape(19, 6.7), 12);
   recessGeo.rotateY(Math.PI / 2);
   recessGeo.rotateX(Math.PI / 2);
   const recess = new THREE.Mesh(recessGeo, materials.cavity);
   recess.position.x = 0.45;
 
-  const tongueGeo = new THREE.BoxGeometry(1.6, 13.4, 1.8);
+  const tongueGeo = new THREE.BoxGeometry(0.6, 13.4, 1.5);
   const tongue = new THREE.Mesh(tongueGeo, materials.metalDark);
-  tongue.position.x = 1.25;
+  tongue.position.x = 0.65;
 
   group.add(frame, recess, tongue);
 
@@ -295,6 +309,37 @@ function createBackplateLabel(): PartHandle {
   };
 }
 
+function createSideMarkings(onTextureLoad: () => void) {
+  const texture = new THREE.TextureLoader().load(sideMarkingsUrl, onTextureLoad);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+
+  const geometry = new THREE.PlaneGeometry(12, sideMarkingsHeight);
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.rotation.y = Math.PI / 2;
+
+  return {
+    object: mesh,
+    applyTheme(dark: boolean) {
+      material.color.set(dark ? 0x343d47 : 0x454341);
+      material.opacity = dark ? 0.78 : 0.67;
+    },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+      texture.dispose();
+    },
+  };
+}
+
 function createBackServiceBay(materials: WorkstationMaterials): PartHandle {
   const group = new THREE.Group();
   const lidWidth = 262;
@@ -308,7 +353,7 @@ function createBackServiceBay(materials: WorkstationMaterials): PartHandle {
   frameMesh.position.z = -0.9;
 
   const lidGeo = new RoundedBoxGeometry(lidWidth, lidHeight, 1.6, 2, lidRadius);
-  const lid = new THREE.Mesh(lidGeo, materials.lowerPan);
+  const lid = new THREE.Mesh(lidGeo, materials.rearPaint);
   lid.position.z = -0.5;
 
   const latchGeo = new RoundedBoxGeometry(28, 7, 1.8, 2, 1.2);
@@ -413,7 +458,7 @@ function createBottomEdgeVents(materials: WorkstationMaterials): PartHandle {
   };
 }
 
-export function createSideHardware(materials: WorkstationMaterials) {
+export function createSideHardware(materials: WorkstationMaterials, onTextureLoad: () => void) {
   const group = new THREE.Group();
 
   const powerSwitch = createPowerSwitch(materials);
@@ -421,6 +466,7 @@ export function createSideHardware(materials: WorkstationMaterials) {
   const jackOut = createAudioJack(materials, materials.orange);
   const jackIn = createAudioJack(materials, materials.ringNeutral);
   const usbC = createUsbCPort(materials);
+  const sideMarkings = createSideMarkings(onTextureLoad);
   const ventGrille = createVentGrille(materials);
   const strapAnchor = createStrapAnchor(materials);
   const topPlate = createTopAccentPlate(materials);
@@ -436,6 +482,7 @@ export function createSideHardware(materials: WorkstationMaterials) {
     jackOut,
     jackIn,
     usbC,
+    sideMarkings,
     ventGrille,
     strapAnchor,
     topPlate,
@@ -460,20 +507,23 @@ export function createSideHardware(materials: WorkstationMaterials) {
 
   return {
     group,
+    applyTheme: sideMarkings.applyTheme,
     layout(width: number, height: number) {
       const rightX = width / 2;
       const leftX = -width / 2;
       const topY = height / 2;
       const bottomY = -height / 2;
       const z = UPPER_MID_Z;
-      const backZ = -67.0;
+      const backZ = BACK_PANEL_Z;
 
       const clusterTop = Math.min(height * 0.24, height / 2 - 90);
+      const usbY = clusterTop - 120;
       statusLed.object.position.set(rightX, clusterTop + 28, z);
       powerSwitch.object.position.set(rightX, clusterTop, z);
       jackOut.object.position.set(rightX, clusterTop - 52, z);
       jackIn.object.position.set(rightX, clusterTop - 80, z);
-      usbC.object.position.set(rightX, clusterTop - 120, z);
+      usbC.object.position.set(rightX, usbY, z);
+      sideMarkings.object.position.set(rightX + 0.4, usbY - 24 - sideMarkingsHeight / 2, z);
 
       ventGrille.object.position.set(leftX, height * 0.1, z);
       strapAnchor.object.position.set(leftX, -height * 0.14, z);

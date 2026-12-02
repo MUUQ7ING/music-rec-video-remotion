@@ -4,8 +4,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 export interface WorkstationMaterials {
   face: THREE.MeshBasicMaterial;
   upperShell: THREE.MeshStandardMaterial;
+  frontBevel: THREE.MeshStandardMaterial;
   gasket: THREE.MeshStandardMaterial;
   lowerPan: THREE.MeshStandardMaterial;
+  rearPaint: THREE.MeshStandardMaterial;
   rubber: THREE.MeshStandardMaterial;
   metal: THREE.MeshStandardMaterial;
   metalDark: THREE.MeshStandardMaterial;
@@ -82,10 +84,11 @@ export function setupStudioLighting(renderer: THREE.WebGLRenderer, scene: THREE.
   return {
     key,
     setTheme(dark: boolean) {
-      scene.environmentIntensity = dark ? 0.68 : 0.48;
-      hemi.intensity = dark ? 0.85 : 1.1;
-      key.intensity = dark ? 2.1 : 1.75;
-      rim.intensity = dark ? 0.9 : 0.55;
+      scene.environmentIntensity = dark ? 0.66 : 0.48;
+      hemi.intensity = dark ? 0.92 : 1.1;
+      key.intensity = dark ? 1.85 : 1.75;
+      rim.intensity = dark ? 1.05 : 0.55;
+      rim.position.z = dark ? -280 : 420;
     },
     dispose() {
       key.shadow.dispose();
@@ -106,6 +109,11 @@ export function createWorkstationMaterials(): WorkstationMaterials {
     bumpMap: grain,
     bumpScale: 0.25,
   });
+  const frontBevel = new THREE.MeshStandardMaterial({
+    color: 0xb9c2cd,
+    roughness: 0.32,
+    metalness: 0.82,
+  });
   const gasket = new THREE.MeshStandardMaterial({
     roughness: 0.9,
     metalness: 0.02,
@@ -117,6 +125,7 @@ export function createWorkstationMaterials(): WorkstationMaterials {
     bumpMap: grain,
     bumpScale: 0.2,
   });
+  const rearPaint = lowerPan.clone();
   const rubber = new THREE.MeshStandardMaterial({
     color: 0x17181b,
     roughness: 0.94,
@@ -156,15 +165,17 @@ export function createWorkstationMaterials(): WorkstationMaterials {
   });
 
   const all = [
-    face, upperShell, gasket, lowerPan, rubber,
+    face, upperShell, frontBevel, gasket, lowerPan, rearPaint, rubber,
     metal, metalDark, cavity, orange, ringNeutral, led,
   ];
 
   return {
     face,
     upperShell,
+    frontBevel,
     gasket,
     lowerPan,
+    rearPaint,
     rubber,
     metal,
     metalDark,
@@ -173,19 +184,25 @@ export function createWorkstationMaterials(): WorkstationMaterials {
     ringNeutral,
     led,
     applyTheme(dark: boolean) {
-      upperShell.color.set(dark ? 0x26282c : 0xd5d3cb);
-      upperShell.metalness = dark ? 0.26 : 0.08;
-      upperShell.roughness = dark ? 0.56 : 0.74;
+      upperShell.color.set(dark ? 0x9da8b5 : 0xd5d3cb);
+      upperShell.metalness = dark ? 0.78 : 0.08;
+      upperShell.roughness = dark ? 0.48 : 0.74;
 
       gasket.color.set(dark ? 0x0c0d0f : 0x1e2024);
 
-      lowerPan.color.set(dark ? 0x15171a : 0x34363b);
-      lowerPan.metalness = dark ? 0.24 : 0.14;
-      lowerPan.roughness = dark ? 0.6 : 0.68;
+      lowerPan.color.set(dark ? 0x6c7581 : 0x34363b);
+      lowerPan.metalness = dark ? 0.73 : 0.14;
+      lowerPan.roughness = dark ? 0.53 : 0.68;
+
+      rearPaint.color.set(dark ? 0x191c21 : 0x34363b);
+      rearPaint.metalness = dark ? 0.08 : 0.14;
+      rearPaint.roughness = dark ? 0.7 : 0.68;
 
       metal.color.set(dark ? 0xb4b8be : 0xd4d6d9);
       metalDark.color.set(dark ? 0x2f3237 : 0x45484f);
-      orange.color.set(dark ? 0xff6229 : 0xf4561c);
+      orange.color.set(dark ? 0x747d89 : 0xf4561c);
+      led.color.set(dark ? 0xff4d60 : 0xff6b2b);
+      led.emissive.set(dark ? 0xc6293e : 0xff4d00);
       ringNeutral.color.set(dark ? 0x8e9299 : 0xe8e6df);
     },
     dispose() {

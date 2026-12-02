@@ -68,10 +68,13 @@ import {
   computeTotalPlaylistDurationStr,
   fmtSec,
   getEffectiveClips,
+  getClipToken,
   parseSec,
   splitReasonParagraphs,
   syncTimingsArray,
+  transferClipToken,
 } from '../utils/time';
+import { fxFields, stageSelection, type FxPreset, type FxSelection } from './fxPreset';
 import { getDirectVideoUrl, songSearchQuery, UNKNOWN_ARTIST, UNTITLED_SONG } from '../utils/songSearch';
 
 const EMPTY_PLAYLIST: PlaylistConfig = {
@@ -367,6 +370,7 @@ export interface StudioStoreContextValue {
   activeTab: WorkspaceTab;
   setActiveTab: (t: WorkspaceTab) => void;
   activeClipIdx: number;
+  fxSelection: FxSelection | null;
   mediaVersion: number;
   mediaSyncPending: boolean;
   filteredSongs: Array<{ song: SongItem; idx: number }>;
@@ -429,6 +433,7 @@ export interface StudioStoreContextValue {
   updateActiveSongField: <K extends keyof SongItem>(key: K, value: SongItem[K]) => void;
   bindMusicSong: (provider: MusicSearchProvider, match: MusicSongMatch, expectedSong: SongItem) => Promise<boolean>;
   setClipVisualEffect: (value: string) => void;
+  applyFxPreset: (selection: FxSelection, preset: FxPreset | null) => Promise<boolean>;
   toggleVisualModifier: (modId: string) => Promise<void>;
   saveMeta: () => Promise<boolean>;
   updateIntroField: (
@@ -448,10 +453,10 @@ export interface StudioStoreContextValue {
   showCandidateGallery: boolean;
   sourceCanPlayVideo: boolean;
   setSourceMode: (mode: MediaSourceMode) => Promise<void>;
-  adoptCandidate: (cand: Pick<CandidateItem, 'url'>, autoDownload?: boolean) => Promise<void>;
+  adoptCandidate: (cand: Pick<CandidateItem, 'url'>, autoDownload?: boolean, quality?: string) => Promise<void>;
   uploadingLocal: boolean;
   uploadLocalFile: (file: File) => Promise<void>;
-  downloadSingle: (idx?: number, candidateUrl?: string) => Promise<boolean>;
+  downloadSingle: (idx?: number, candidateUrl?: string, quality?: string) => Promise<boolean>;
   downloadAll: () => Promise<void>;
   runPreprocess: () => Promise<void>;
   analyzeAllVisuals: () => Promise<void>;
@@ -774,6 +779,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       successMessage?: string;
       overridePlaylist?: PlaylistConfig;
       cleanupRemoved?: boolean;
+      reportError?: boolean;
     }): Promise<boolean> => {
       const epoch = saveEpochRef.current;
       const syncEpochAtStart = mediaSyncEpochRef.current;
@@ -816,6 +822,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         }
         return true;
       } catch (err) {
+        if (opts?.reportError === false) return false;
         const msg = err instanceof Error ? err.message : '保存失败，请检查服务或磁盘状态';
         dirtyRef.current = true;
         setDirty(true);
@@ -886,6 +893,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [activeClipIdx, activeClips.length]);
 
   const activeClip = activeClips[clampedClipIdx] || null;
+  const fxSelection = activeSong && activeClip ? {
+    song: getSongToken(activeSong),
+    clip: activeClips.length > 1 ? getClipToken(activeClip) : null,
+  } : null;
 
   const activeMediaUrl = useMemo(() => {
     if (mediaSyncPending || !activeSong || (!activeSong.has_file && !activeSong.has_normalized)) {
@@ -991,7 +1002,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       return updateSongAt(idx, (song) => {
         const clips = getEffectiveClips(song);
         const cIdx = Math.max(0, Math.min(activeClipIdx, clips.length - 1));
-        const updated = clips.map((c, i) => (i === cIdx ? updater(c, clips) : c));
+        const updated = clips.map((c, i) => (i === cIdx ? transferClipToken(c, updater(c, clips)) : c));
         return applyClipsToSong(song, updated);
       });
     },
@@ -1372,19 +1383,79 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const setClipVisualEffect = useCallback((value: string) => {
     if (activeClips.length < 2) {
-      updateActiveSongField('visual_effect', value);
+      updateSongAt(activeIdxRef.current, song => ({
+        ...song, ...stageSelection(song.visual_effect, song.visual_modifiers), visual_effect: value,
+      }));
       return;
     }
-    updateActiveClip(clip => ({ ...clip, visual_effect: value === 'inherit' ? undefined : value }));
-  }, [activeClips.length, updateActiveClip, updateActiveSongField]);
+    updateActiveClip(clip => value === 'inherit' ? { ...clip, visual_effect: undefined } : {
+      ...clip,
+      ...(clip.visual_effect && stageSelection(clip.visual_effect).visual_modifiers.length ? {
+        visual_modifiers: stageSelection(clip.visual_effect, clip.visual_modifiers ?? activeSong?.visual_modifiers).visual_modifiers,
+      } : {}),
+      visual_effect: value,
+    });
+  }, [activeClips.length, activeSong?.visual_modifiers, updateActiveClip, updateSongAt]);
+
+  const applyFxPreset = useCallback((selection: FxSelection, preset: FxPreset | null) => {
+    const patchTarget = (current: PlaylistConfig) => {
+      const idx = findSongIndexByToken(current.songs, selection.song);
+      const song = current.songs[idx];
+      if (!song) return null;
+      let updated: SongItem;
+      if (selection.clip === null) {
+        if (!preset) return null;
+        updated = { ...song, ...fxFields(preset) };
+      } else {
+        const clips = song.clips ?? [];
+        const clipIdx = clips.findIndex(clip => getClipToken(clip) === selection.clip);
+        if (clipIdx < 0) return null;
+        const fields = preset ? fxFields(preset) : {
+          visual_effect: undefined, visual_modifiers: undefined, visual_params: undefined,
+        };
+        updated = { ...song, clips: clips.map((clip, index) => index === clipIdx
+          ? transferClipToken(clip, { ...clip, ...fields })
+          : clip) };
+      }
+      const songs = [...current.songs];
+      songs[idx] = transferSongToken(song, updated);
+      return { ...current, songs };
+    };
+    const save = async () => {
+      const current = playlistRef.current;
+      const next = patchTarget(current);
+      if (!next || !await executeSave({ overridePlaylist: next, successMessage: 'FX 参数已应用', reportError: false })) return false;
+      const committed = playlistRef.current === current ? next : patchTarget(playlistRef.current);
+      if (committed) commitPlaylist(committed, false);
+      return true;
+    };
+    const queued = saveChainRef.current.then(save, save);
+    saveChainRef.current = queued;
+    return queued;
+  }, [commitPlaylist, executeSave]);
 
   const toggleVisualModifier = useCallback(async (modId: string) => {
-    const toggle = (mods: string[] = []) => mods.includes(modId) ? mods.filter(mod => mod !== modId) : [...mods, modId];
+    const toggle = (effect: string, mods: string[]) => {
+      const selection = stageSelection(effect, mods);
+      return {
+        visual_effect: selection.visual_effect,
+        visual_modifiers: selection.visual_modifiers.includes(modId)
+          ? selection.visual_modifiers.filter(mod => mod !== modId) : [...selection.visual_modifiers, modId],
+      };
+    };
     const next = activeClips.length > 1
-      ? updateActiveClip(clip => ({ ...clip, visual_modifiers: toggle(clip.visual_modifiers ?? activeSong?.visual_modifiers) }))
-      : updateSongAt(activeIdxRef.current, song => ({ ...song, visual_modifiers: toggle(song.visual_modifiers) }));
+      ? updateActiveClip(clip => {
+          const before = clip.visual_effect ?? activeSong?.visual_effect ?? 'mv';
+          const updated = toggle(before, clip.visual_modifiers ?? activeSong?.visual_modifiers ?? []);
+          return {
+            ...clip, ...updated,
+            visual_effect: before === updated.visual_effect || (!clip.visual_effect && !stageSelection(before).visual_modifiers.length)
+              ? clip.visual_effect : updated.visual_effect,
+          };
+        })
+      : updateSongAt(activeIdxRef.current, song => ({ ...song, ...toggle(song.visual_effect, song.visual_modifiers) }));
     if (next) await savePlaylist({ silent: true, overridePlaylist: next });
-  }, [activeClips.length, activeSong?.visual_modifiers, savePlaylist, updateActiveClip, updateSongAt]);
+  }, [activeClips.length, activeSong?.visual_effect, activeSong?.visual_modifiers, savePlaylist, updateActiveClip, updateSongAt]);
 
   const saveMeta = useCallback(async () => {
     return savePlaylist({ silent: false });
@@ -1647,7 +1718,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   );
 
   const downloadSingle = useCallback(
-    async (idx = activeIdxRef.current, candidateUrl?: string) => {
+    async (idx = activeIdxRef.current, candidateUrl?: string, quality = '1080') => {
       if (idx < 0) return false;
       const playlistAtRequest = playlistRef.current;
       const song = playlistAtRequest.songs[idx];
@@ -1664,7 +1735,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         });
       }
       try {
-        const data = await downloadSingleApi(currentIdx, true, '1080', candidateUrl);
+        const data = await downloadSingleApi(currentIdx, true, quality, candidateUrl);
         notify(data.message || '已加入下载队列');
         return true;
       } catch (err) {
@@ -1689,7 +1760,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [notify, notifyError, savePlaylist]);
 
   const adoptCandidate = useCallback(
-    async (cand: Pick<CandidateItem, 'url'>, autoDownload = false) => {
+    async (cand: Pick<CandidateItem, 'url'>, autoDownload = false, quality = '1080') => {
       const idx = activeIdxRef.current;
       const prevSong = playlistRef.current.songs[idx];
       if (!prevSong) return;
@@ -1711,7 +1782,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const ok = await savePlaylist({ silent: true, overridePlaylist: next });
       if (!ok) return;
       if (autoDownload) {
-        await downloadSingle(idx);
+        await downloadSingle(idx, undefined, quality);
       } else {
         notify('已锁定候选视频');
       }
@@ -2223,6 +2294,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     activeTab,
     setActiveTab,
     activeClipIdx: clampedClipIdx,
+    fxSelection,
     mediaVersion,
     mediaSyncPending,
     filteredSongs,
@@ -2285,6 +2357,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     updateActiveSongField,
     bindMusicSong,
     setClipVisualEffect,
+    applyFxPreset,
     toggleVisualModifier,
     saveMeta,
     updateIntroField,

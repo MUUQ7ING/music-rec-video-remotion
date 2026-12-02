@@ -1,5 +1,6 @@
 import { useShortcutActions } from '../state/shortcuts';
 import { applyStagePreset, useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
+import { previewFx, type FxPreset } from '../state/fxPreset';
 import { isPublicDemo } from '../api/publicDemo';
 import { ReasonPanel } from './ReasonPanel';
 import { ColumnDivider } from './ColumnDivider';
@@ -15,17 +16,21 @@ import { fmtSec, parseSec } from '../utils/time';
 import { computeIntroTiming } from '../../../remotion/src/utils/time';
 import { expandPlaylistSegments } from '../../../remotion/src/utils/segments';
 import type { PlaylistConfig } from '../../../remotion/src/types';
+import type { SongItem } from '../types/studio';
 import { useStudioStore } from '../state/useStudioStore';
 import { IntroGlobalView } from '../views/IntroGlobalView';
 import { StageFxView } from '../views/StageFxView';
 import { TactileButton } from './ui/TactileButton';
 import { Bay } from './ui/Bay';
 
-export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null }: {
+export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxDraft = null, onFxDraftChange }: {
   full?: boolean;
   trackDraft?: StagePresetDraft | null;
+  fxDraft?: FxPreset | null;
+  onFxDraftChange?: (preset: FxPreset) => void;
   transportRef?: RefObject<PlayerRef | null>;
   initialSourceSec?: number;
+  initiallyPlaying?: boolean;
   onMix?: (mix: MixReading | null) => void;
   onPlaybackChange?: (playing: boolean) => void;
   onSourceTimeChange?: (seconds: number) => void;
@@ -43,18 +48,23 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const previewSong = full ? null : activeSong;
   const previewClip = full ? null : activeClip;
   const inputProps = useMemo(() => {
+    const applyDrafts = (song: SongItem) => {
+      if (!fxDraft) return applyStagePreset(song, activeClipIdx, draft);
+      const patched = song.clips?.length ? {
+        ...song,
+        clips: song.clips.map((clip, index) => index === activeClipIdx ? previewFx(clip, fxDraft) : clip),
+      } : previewFx(song, fxDraft);
+      return applyStagePreset(patched, activeClipIdx, draft);
+    };
     const songs = full
-      ? playlist.songs.map((song, index) => index === activeIdx ? applyStagePreset(song, activeClipIdx, draft) : song)
-      : previewSong ? [applyStagePreset(previewSong, activeClipIdx, draft)] : [];
-    const scopedClip = previewClip && draft?.kind === 'visual' && (previewSong?.clips?.length ?? 0) > 1
-      ? { ...previewClip, visual_effect: draft.value === 'inherit' ? undefined : draft.value }
-      : previewClip;
+      ? playlist.songs.map((song, index) => index === activeIdx ? applyDrafts(song) : song)
+      : previewSong ? [applyDrafts(previewSong)] : [];
     const composition: PlaylistConfig = {
       ...playlist,
       intro: full ? playlist.intro : { ...playlist.intro, enabled: false },
       songs: songs.map(song => ({
         ...song,
-        clips: scopedClip ? [scopedClip] : song.clips,
+        clips: previewClip ? [song.clips?.[activeClipIdx] ?? previewClip] : song.clips,
         normalized_path: song.has_normalized ? song.normalized_path : '',
         file_path: song.has_file ? song.file_path : '',
         audio_path: song.has_audio ? song.audio_path : '',
@@ -63,7 +73,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       })),
     };
     return { playlist: composition, mediaBaseUrl: '/api/composition-media' };
-  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft]);
+  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxDraft]);
   const fps = playlist.fps || 60;
   const segments = useMemo(() => {
     let frame = 0;
@@ -155,7 +165,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     if (!instance || !onPlaybackChange) return;
     const play = () => onPlaybackChange(true);
     const pause = () => onPlaybackChange(false);
-    pause();
+    onPlaybackChange(instance.isPlaying());
     instance.addEventListener('play', play);
     instance.addEventListener('pause', pause);
     instance.addEventListener('ended', pause);
@@ -218,7 +228,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     [inputProps, mixCallback],
   );
   const canPreview = full || (isPublicDemo && activeSong?.cover_url) ||
-    activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio;
+    activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio || activeSong?.has_cover || Boolean(activeSong?.cover_url);
   const preview = canPreview ? (
     <Player
       ref={player}
@@ -227,6 +237,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       inputProps={playerInputProps}
       durationInFrames={Math.max(1, frames)}
       initialFrame={initialFrame}
+      autoPlay={initiallyPlaying}
       compositionWidth={width}
       compositionHeight={height}
       fps={fps}
@@ -321,7 +332,8 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       <div className="full-inspector">
         <ColumnDivider side="sequence" />
         <div className="song-inspector">
-          {activeView === 'intro' ? <IntroGlobalView embedded /> : <StageFxView embedded compact {...stagePreset}>
+          {activeView === 'intro' ? <IntroGlobalView embedded /> : (
+            <StageFxView embedded compact {...stagePreset} fxDraft={fxDraft} onFxDraftChange={onFxDraftChange}>
             {chosen && (
               <Bay
                 title={`CLIP ${activeClipIdx + 1} / ${activeClips.length}`}
@@ -351,7 +363,8 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                 </dl>
               </Bay>
             )}
-          </StageFxView>}
+            </StageFxView>
+          )}
         </div>
       </div>
     </div>

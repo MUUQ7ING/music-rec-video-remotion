@@ -62,6 +62,33 @@ class TransitionConfig(BaseModel):
     audio_duration: float = 0.8
 
 
+class VisualParams(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+    cover_x: float | None = Field(default=None, ge=-25, le=25)
+    cover_y: float | None = Field(default=None, ge=-25, le=25)
+    cover_scale: float | None = Field(default=None, ge=50, le=160)
+    bg_blur: float | None = Field(default=None, ge=0, le=200)
+    lyrics_x: float | None = Field(default=None, ge=-25, le=25)
+    lyrics_y: float | None = Field(default=None, ge=-25, le=25)
+    lyrics_scale: float | None = Field(default=None, ge=60, le=160)
+    amplitude: float | None = Field(default=None, ge=0, le=250)
+    beat_strength: float | None = Field(default=None, ge=0, le=200)
+    float_intensity: float | None = Field(default=None, ge=0, le=200)
+    glitch_intensity: float | None = Field(default=None, ge=0, le=200)
+    glitch_sensitivity: float | None = Field(default=None, ge=25, le=200)
+    crt_intensity: float | None = Field(default=None, ge=0, le=200)
+    particle_density: float | None = Field(default=None, ge=25, le=200)
+    particle_speed: float | None = Field(default=None, ge=0, le=250)
+    grid_size: float | None = Field(default=None, ge=24, le=120)
+    grid_opacity: float | None = Field(default=None, ge=5, le=80)
+    glow_intensity: float | None = Field(default=None, ge=0, le=200)
+    vinyl_speed: float | None = Field(default=None, ge=0, le=250)
+    vu_columns: float | None = Field(default=None, ge=12, le=48)
+    ribbon_speed: float | None = Field(default=None, ge=0, le=250)
+    terrain_speed: float | None = Field(default=None, ge=25, le=200)
+
+
 class SongClip(BaseModel):
     """A sub-segment within a single song (for multi-drop/multi-part showcases)."""
 
@@ -74,6 +101,7 @@ class SongClip(BaseModel):
     reason_timings: list[float] = Field(default_factory=list)
     visual_effect: str | None = None
     visual_modifiers: list[str] | None = None
+    visual_params: VisualParams | None = None
 
 
 class SourceMedia(BaseModel):
@@ -109,6 +137,7 @@ class SongItem(BaseModel):
     transition_style: str = "inherit"
     visual_effect: str = "auto"
     visual_modifiers: list[str] = Field(default_factory=list)
+    visual_params: VisualParams | None = None
     display_index: Optional[int] = None
     # Lyrics settings
     lyrics_path: str = ""
