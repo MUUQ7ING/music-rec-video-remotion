@@ -1197,10 +1197,11 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
     expect(marks).to_have_css("pointer-events", "none")
     expect(surface).to_have_css("pointer-events", "none")
     if theme == "dark":
-        expect(surface).to_have_css("background-color", "rgb(0, 0, 0)")
+        expect(surface).to_have_css("background-color", "rgb(24, 26, 30)")
+        expect(surface).to_have_css("background-image", re.compile(r"radial-gradient"))
         expect(shell).to_have_css("background-color", "rgb(11, 11, 11)")
         expect(shell).to_have_css("background-image", "none")
-        expect(shell).to_have_css("box-shadow", "none")
+        expect(shell).not_to_have_css("box-shadow", "none")
         expect(shell).to_have_css("outline-width", "1px")
         expect(page.get_by_test_id("export-btn")).to_have_css("background-color", "rgb(255, 255, 255)")
         expect(page.locator(".edit-mode-keys [role='tablist']")).to_have_css("background-color", "rgb(26, 26, 26)")
@@ -2104,6 +2105,12 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     toggle = page.get_by_test_id("fx-companion-toggle")
     toggle.click()
     expect(lab).to_be_hidden()
+    page.wait_for_function("""() => {
+      const shell = document.querySelector('.shell').getBoundingClientRect();
+      const surface = document.querySelector('.workbench-surface');
+      return Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-left')) - shell.left) < 1
+        && Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-width')) - shell.width) < 1;
+    }""", timeout=3000)
     toggle.click()
     expect(lab).to_be_visible()
     drag_handle = lab.get_by_test_id("fx-companion-drag-handle")
@@ -4878,4 +4885,77 @@ def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist
     pause.click()
     loop.click()
     expect(loop).to_have_attribute("aria-pressed", "false")
+    runtime.assert_clean()
+
+
+def test_hud_companion_tri_deck_and_live_preview(browser_page, seeded_playlist):
+    import sys
+    from playwright.sync_api import expect
+
+    _seed_sync_lyrics_media(seeded_playlist)
+    path = seeded_playlist / "playlist.json"
+
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1860, "height": 1000})
+    _goto_studio(page, url)
+
+    hud = page.get_by_test_id("hud-companion")
+    fx = page.get_by_test_id("fx-companion")
+    shell = page.locator(".shell")
+
+    expect(hud).to_be_visible()
+    expect(fx).to_be_visible()
+    hud_box = hud.bounding_box()
+    shell_box = shell.bounding_box()
+    fx_box = fx.bounding_box()
+    assert hud_box["x"] + hud_box["width"] <= shell_box["x"] + 1
+    assert fx_box["x"] >= shell_box["x"] + shell_box["width"] - 1
+
+    hud_toggle = page.get_by_test_id("hud-companion-toggle")
+    hud_toggle.click()
+    expect(hud).to_be_hidden()
+    page.wait_for_function("""() => {
+      const shell = document.querySelector('.shell').getBoundingClientRect();
+      const surface = document.querySelector('.workbench-surface');
+      return Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-left')) - shell.left) < 1
+        && Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-width')) - shell.width) < 1;
+    }""", timeout=3000)
+    hud_toggle.click()
+    expect(hud).to_be_visible()
+
+    page.get_by_role("button", name="FX Preview").click()
+    card = page.locator('[data-hud-part="card"]')
+    expect(card).to_have_attribute("data-hud-layout", "wide_bar")
+
+    hud.get_by_test_id("hud-layout-compact_float").click()
+    hud.get_by_test_id("hud-preset-dark_matte").click()
+    expect(card).to_have_attribute("data-hud-layout", "compact_float")
+    expect(card).to_have_attribute("data-hud-preset", "dark_matte")
+
+    page.keyboard.press("Meta+s" if sys.platform == "darwin" else "Control+s")
+    page.wait_for_function(
+        """async () => {
+          const res = await fetch('/api/playlist');
+          const data = await res.json();
+          return data.hud_style?.layout === 'compact_float' && data.hud_style?.card_preset === 'dark_matte';
+        }""",
+        timeout=5000,
+    )
+    saved = json.loads(path.read_text())
+    assert saved["hud_style"]["layout"] == "compact_float"
+    assert saved["hud_style"]["card_preset"] == "dark_matte"
+
+    hud.get_by_test_id("hud-scope-song").click()
+    hud.get_by_test_id("hud-layout-minimal_center").click()
+    expect(card).to_have_attribute("data-hud-layout", "minimal_center")
+    hud.get_by_test_id("hud-apply-song").click()
+    expect(hud.get_by_test_id("hud-clear-song")).to_be_visible()
+    saved = json.loads(path.read_text())
+    assert saved["songs"][0]["hud_style"]["layout"] == "minimal_center"
+
+    hud.get_by_test_id("hud-clear-song").click()
+    expect(hud.get_by_test_id("hud-clear-song")).to_be_hidden()
+    expect(card).to_have_attribute("data-hud-layout", "compact_float")
+    saved = json.loads(path.read_text())
+    assert "hud_style" not in saved["songs"][0]
     runtime.assert_clean()

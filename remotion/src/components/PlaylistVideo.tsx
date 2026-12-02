@@ -91,6 +91,7 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                 index={seg.songIndex}
                 clipOverride={seg.clip}
                 intro={flatIdx === 0 && hasIntro ? intro : undefined}
+                playlistHud={playlist.hud_style}
                 audioInFrames={seg.audioInFrames}
                 audioOutFrames={seg.audioOutFrames}
                 mediaBaseUrl={mediaBaseUrl}

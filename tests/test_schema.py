@@ -103,3 +103,48 @@ def test_concurrent_atomic_saves_never_corrupt(tmp_path):
     assert errors == []
     final = load_playlist(target)
     assert len(final.songs) == 1
+
+
+def test_hud_style_roundtrip_and_validation(tmp_path):
+    import pytest
+    from pydantic import ValidationError
+    from backend.schema import HudStyleParams
+
+    target = tmp_path / "playlist.json"
+    pl = PlaylistConfig(
+        hud_style=HudStyleParams(
+            layout="compact_float",
+            card_preset="dark_matte",
+            bar_opacity=72,
+            bar_blur=20,
+            font_preset="sans",
+            shadow_style="glow",
+            shadow_strength=130,
+            text_motion="blur_in",
+            index_color="#f5efe6",
+            show_album=False,
+        ),
+        songs=[
+            SongItem(
+                title="Track 1",
+                artist="Artist 1",
+                hud_style=HudStyleParams(layout="minimal_center", title_size=52, show_lyrics=False),
+            )
+        ],
+    )
+    save_playlist(pl, target)
+    loaded = load_playlist(target)
+    assert loaded.hud_style is not None
+    assert loaded.hud_style.layout == "compact_float"
+    assert loaded.hud_style.card_preset == "dark_matte"
+    assert loaded.hud_style.show_album is False
+    assert loaded.songs[0].hud_style is not None
+    assert loaded.songs[0].hud_style.layout == "minimal_center"
+    assert loaded.songs[0].hud_style.title_size == 52
+    assert loaded.songs[0].hud_style.show_lyrics is False
+
+    with pytest.raises(ValidationError):
+        HudStyleParams(index_color="not-a-hex")
+
+    with pytest.raises(ValidationError):
+        HudStyleParams(bar_opacity=150)

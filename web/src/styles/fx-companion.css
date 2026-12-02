@@ -1,7 +1,22 @@
-.fx-workbench[data-companion-visible='true'] {
+.fx-workbench {
   height: 100%;
   overflow: hidden auto;
   overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
+}
+
+.fx-workbench > .shell {
+  order: 0;
+  flex: none;
+}
+
+.fx-workbench > .hud-companion {
+  order: 1;
+}
+
+.fx-workbench > .fx-companion:not(.hud-companion) {
+  order: 2;
 }
 
 .fx-companion[hidden] { display: none; }
@@ -23,6 +38,10 @@
   translate: var(--fx-companion-x, 0px) var(--fx-companion-y, 0px);
 }
 
+.hud-companion {
+  translate: var(--hud-companion-x, 0px) var(--hud-companion-y, 0px);
+}
+
 .fx-companion.moved,
 .fx-companion.moving {
   z-index: 32;
@@ -33,16 +52,44 @@
 }
 
 @media (min-width: 1500px) {
-  .fx-workbench[data-companion-visible='true'] {
+  .fx-workbench[data-companion-visible='true'],
+  .fx-workbench[data-hud-visible='true'] {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--fx-companion-width, 312px);
     align-items: start;
     gap: 14px;
     padding-inline: var(--shell-inset);
   }
 
-  .fx-workbench[data-companion-visible='true'] > .shell {
+  .fx-workbench[data-hud-visible='true'][data-companion-visible='false'] {
+    grid-template-columns: var(--hud-companion-width, 296px) minmax(0, 1fr);
+  }
+
+  .fx-workbench[data-hud-visible='false'][data-companion-visible='true'],
+  .fx-workbench[data-hud-visible='true'][data-companion-visible='true'] {
+    grid-template-columns: minmax(0, 1fr) var(--fx-companion-width, 312px);
+  }
+
+  .fx-workbench[data-companion-visible='true'] > .shell,
+  .fx-workbench[data-hud-visible='true'] > .shell {
+    order: 0;
     --frame-width: 100%;
+  }
+
+  .fx-workbench[data-hud-visible='true'][data-companion-visible='false'] > .hud-companion {
+    order: -1;
+  }
+
+  .fx-workbench[data-hud-visible='true'][data-companion-visible='true'] > .hud-companion {
+    order: 2;
+    grid-column: 1 / -1;
+    width: min(560px, 100%);
+    height: auto;
+    max-height: none;
+    margin: 0 auto 24px;
+  }
+
+  .fx-workbench[data-companion-visible='true'] > .fx-companion:not(.hud-companion) {
+    order: 1;
   }
 
   .fx-companion {
@@ -51,6 +98,10 @@
     max-height: calc(100dvh - 2 * var(--shell-inset));
     margin: max(var(--shell-inset), calc((100dvh - clamp(700px, 74dvh, 1040px)) / 2)) 0 24px;
     overflow: hidden;
+  }
+
+  .hud-companion {
+    height: var(--hud-companion-height, clamp(700px, 74dvh, 1040px));
   }
 
   .fx-companion-resize {
@@ -85,6 +136,21 @@
   .fx-companion.resizing .fx-companion-resize::after {
     opacity: 1;
     border-color: var(--selection-signal);
+  }
+}
+
+@media (min-width: 1720px) {
+  .fx-workbench[data-hud-visible='true'][data-companion-visible='true'] {
+    grid-template-columns: var(--hud-companion-width, 296px) minmax(0, 1fr) var(--fx-companion-width, 312px);
+  }
+
+  .fx-workbench[data-hud-visible='true'][data-companion-visible='true'] > .hud-companion {
+    order: -1;
+    grid-column: auto;
+    width: 100%;
+    height: var(--hud-companion-height, clamp(700px, 74dvh, 1040px));
+    max-height: calc(100dvh - 2 * var(--shell-inset));
+    margin: max(var(--shell-inset), calc((100dvh - clamp(700px, 74dvh, 1040px)) / 2)) 0 24px;
   }
 }
 
@@ -384,4 +450,75 @@
   background: var(--key-face);
   border: 1px solid var(--case-edge);
   border-radius: 3px;
+}
+
+.hud-scope-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.hud-option-group {
+  display: grid;
+  gap: 5px;
+}
+
+.hud-chip-grid {
+  display: grid;
+  gap: 5px;
+}
+
+.hud-chip-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hud-chip-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fx-companion .hud-chip {
+  justify-content: center;
+  padding-inline: 5px;
+}
+
+.hud-color-list {
+  display: grid;
+  gap: 6px;
+}
+
+.hud-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hud-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+
+.hud-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--selection-signal);
+  outline-offset: 1px;
+}
+
+.hud-color-input {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-hair);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
 }

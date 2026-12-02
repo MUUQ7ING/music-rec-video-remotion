@@ -2,9 +2,13 @@
   --font-sans: 'Space Grotesk Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'Space Mono', 'PingFang SC', 'Microsoft YaHei', monospace;
   --workbench-digit-font: var(--font-mono);
-  --workbench-mark: #383838;
-  --workbench-label: var(--ink-dim);
-  --workbench-case-shadow: none;
+  --workbench-surface: #181a1e;
+  --workbench-glow: #23272e;
+  --workbench-dot: rgb(255 255 255 / 5.5%);
+  --workbench-major-dot: rgb(255 255 255 / 16%);
+  --workbench-mark: #4c525c;
+  --workbench-label: #7a818c;
+  --workbench-case-shadow: 0 14px 36px rgb(0 0 0 / 55%);
   --workbench-case-outline: 1px solid var(--border);
   --keycap-bg: #1a1a1a;
   --keycap-hover: #262626;
@@ -19,8 +23,6 @@
   --flat-pill-bg: #1a1a1a;
   --flat-active-soft: #252525;
 }
-
-[data-theme="dark"] .workbench-surface { background: #000; }
 
 [data-theme="dark"] .workbench-marks {
   font-family: var(--font-mono);

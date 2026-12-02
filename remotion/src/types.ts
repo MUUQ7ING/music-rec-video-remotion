@@ -1,4 +1,5 @@
 import type {
+  HudStyleParams,
   IntroConfig,
   PlaylistConfig,
   ResolutionConfig,
@@ -7,7 +8,7 @@ import type {
   TransitionConfig,
 } from './types/generated';
 
-export type { IntroConfig, PlaylistConfig, ResolutionConfig, SongClip, TransitionConfig };
+export type { HudStyleParams, IntroConfig, PlaylistConfig, ResolutionConfig, SongClip, TransitionConfig };
 
 export interface DetectedBright {
   index?: boolean;

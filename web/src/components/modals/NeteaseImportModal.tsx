@@ -14,13 +14,21 @@ export function NeteaseImportModal() {
   } = useStudioStore();
 
   const [url, setUrl] = useState('');
-  const [limit, setLimit] = useState(10);
+  const [limitText, setLimitText] = useState('10');
   const [append, setAppend] = useState(false);
   const [separate, setSeparate] = useState(false);
   const [savingProjects, setSavingProjects] = useState(false);
   const [projectError, setProjectError] = useState('');
 
   if (!showNeteaseModal) return null;
+
+  const parsedLimit = (() => {
+    const trimmed = limitText.trim();
+    if (!trimmed) return 10;
+    const n = parseInt(trimmed, 10);
+    if (!Number.isFinite(n) || n < 0) return 10;
+    return Math.min(500, n);
+  })();
 
   const handleSubmit = async () => {
     if (separate) {
@@ -31,7 +39,7 @@ export function NeteaseImportModal() {
           setProjectError('当前项目保存失败，请重试');
           return;
         }
-        await importProjectsApi(url.split(/\s+/), limit);
+        await importProjectsApi(url.split(/\s+/), parsedLimit);
         window.location.reload();
       } catch (error) {
         setProjectError(error instanceof Error ? error.message : '项目导入失败');
@@ -40,7 +48,7 @@ export function NeteaseImportModal() {
       }
       return;
     }
-    const ok = await importNetease(url, limit, append);
+    const ok = await importNetease(url, parsedLimit, append);
     if (ok) {
       setUrl('');
     }
@@ -83,14 +91,14 @@ export function NeteaseImportModal() {
 
           <div className="field-grid-2">
             <div className="field">
-              <label className="field-label">TRACK LIMIT</label>
+              <label className="field-label">TRACK LIMIT (0 = 全部)</label>
               <input
                 type="number"
-                min="1"
-                max="100"
+                min="0"
+                max="500"
                 className="te-input mono"
-                value={limit}
-                onChange={(e) => setLimit(parseInt(e.target.value, 10) || 10)}
+                value={limitText}
+                onChange={(e) => setLimitText(e.target.value)}
               />
             </div>
 

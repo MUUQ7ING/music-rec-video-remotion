@@ -149,3 +149,40 @@ def test_download_qq_binding_uses_lx_tx_even_with_legacy_netease_id(tmp_path, mo
     assert result["song_id"] == "QQMid123"
     assert result["audio_path"] == song.audio_path
     assert (tmp_path / song.audio_path).read_bytes().startswith(b"ID3")
+
+
+def test_fetch_playlist_hydrates_truncated_tracks_beyond_ten(monkeypatch):
+    import json
+    from backend import netease as netease_mod
+
+    monkeypatch.setattr(netease_mod.netease_auth_mod, "load_netease_cookies", lambda: {})
+    all_ids = [{"id": 1000 + i} for i in range(65)]
+    initial_tracks = [
+        {"id": 1000 + i, "name": f"Track {i}", "ar": [{"name": f"Artist {i}"}], "al": {"name": "Alb", "picUrl": ""}, "dt": 180000}
+        for i in range(10)
+    ]
+
+    def fake_post(url, data=None, **kwargs):
+        if "v6/playlist/detail" in url:
+            return _FakeResp({"code": 200, "playlist": {"name": "65 Songs", "tracks": initial_tracks, "trackIds": all_ids}})
+        if "v3/song/detail" in url:
+            req_ids = [item["id"] for item in json.loads(data["c"])]
+            return _FakeResp({
+                "code": 200,
+                "songs": [
+                    {"id": tid, "name": f"Track {tid - 1000}", "ar": [{"name": f"Artist {tid - 1000}"}], "al": {"name": "Alb", "picUrl": "https://img/a.jpg"}, "dt": 210000}
+                    for tid in req_ids
+                ],
+            })
+        raise AssertionError(f"unexpected url: {url}")
+
+    monkeypatch.setattr(netease_mod.requests, "post", fake_post)
+
+    pl_data = netease_mod.fetch_playlist_data("999999", limit=65)
+    assert len(pl_data["tracks"]) == 65
+    songs = netease_mod.convert_tracks_to_songs(pl_data["tracks"], limit=65)
+    assert len(songs) == 65
+    assert songs[0]["title"] == "Track 0"
+    assert songs[64]["title"] == "Track 64"
+    assert songs[64]["artist"] == "Artist 64"
+    assert songs[64]["album"] == "Alb"

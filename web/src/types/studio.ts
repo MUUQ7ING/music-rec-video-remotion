@@ -1,6 +1,7 @@
 import type { SongItem as GeneratedSongItem } from './generated';
 
 export type {
+  HudStyleParams,
   IntroConfig,
   PlaylistConfig,
   ResolutionConfig,

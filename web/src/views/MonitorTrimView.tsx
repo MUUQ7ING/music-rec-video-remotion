@@ -2,6 +2,7 @@ import { editingRatio, revealInScroller } from '../components/workstation3d/coor
 import { useShortcutActions } from '../state/shortcuts';
 import { useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
 import type { FxPreset } from '../state/fxPreset';
+import type { HudDraft } from '../state/hudPreset';
 import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
@@ -23,8 +24,9 @@ import { coverSrc, fmtSec, parseSec } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
-export function MonitorTrimView({ fxDraft, onFxDraftChange }: {
+export function MonitorTrimView({ fxDraft, hudDraft = null, onFxDraftChange }: {
   fxDraft: FxPreset | null;
+  hudDraft?: HudDraft | null;
   onFxDraftChange: (preset: FxPreset) => void;
 }) {
   const {
@@ -337,6 +339,7 @@ export function MonitorTrimView({ fxDraft, onFxDraftChange }: {
                     transportRef={effectPlayer}
                     trackDraft={stagePreset.draft}
                     fxDraft={fxDraft}
+                    hudDraft={hudDraft}
                     initialSourceSec={fxInitialSecRef.current}
                     initiallyPlaying={fxInitialPlayingRef.current}
                     onPlaybackChange={onEffectPlaybackChange}

@@ -34,6 +34,13 @@ export function WorkbenchBackdrop({ shellRef }: { shellRef: RefObject<HTMLDivEle
     const positionObserver = new MutationObserver(readPosition);
     sizeObserver.observe(shell);
     positionObserver.observe(shell, { attributes: true, attributeFilter: ['style'] });
+    if (shell.parentElement) {
+      sizeObserver.observe(shell.parentElement);
+      positionObserver.observe(shell.parentElement, {
+        attributes: true,
+        attributeFilter: ['data-companion-visible', 'data-hud-visible', 'style'],
+      });
+    }
     window.addEventListener('resize', readPosition);
     readPosition();
 

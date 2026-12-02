@@ -89,6 +89,37 @@ class VisualParams(BaseModel):
     terrain_speed: float | None = Field(default=None, ge=25, le=200)
 
 
+class HudStyleParams(BaseModel):
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+    layout: Literal["wide_bar", "compact_float", "minimal_center"] | None = None
+    card_preset: Literal["glass", "dark_matte", "minimal", "light_frost"] | None = None
+    bar_opacity: float | None = Field(default=None, ge=0, le=100)
+    bar_blur: float | None = Field(default=None, ge=0, le=60)
+    bar_saturate: float | None = Field(default=None, ge=50, le=250)
+    bar_radius: float | None = Field(default=None, ge=0, le=40)
+    bar_margin_bottom: float | None = Field(default=None, ge=0, le=120)
+    bar_border_opacity: float | None = Field(default=None, ge=0, le=100)
+    font_preset: Literal["serif", "sans", "mono"] | None = None
+    shadow_style: Literal["soft", "strong", "glow", "outline", "none"] | None = None
+    shadow_strength: float | None = Field(default=None, ge=0, le=200)
+    text_motion: Literal["slide_up", "fade", "blur_in", "none"] | None = None
+    index_size: float | None = Field(default=None, ge=36, le=140)
+    index_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    reason_size: float | None = Field(default=None, ge=20, le=80)
+    reason_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    title_size: float | None = Field(default=None, ge=24, le=72)
+    title_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    lyric_scale: float | None = Field(default=None, ge=60, le=150)
+    show_index: bool | None = None
+    show_reason: bool | None = None
+    show_bottom_bar: bool | None = None
+    show_spectrum: bool | None = None
+    show_progress_bar: bool | None = None
+    show_album: bool | None = None
+    show_lyrics: bool | None = None
+
+
 class SongClip(BaseModel):
     """A sub-segment within a single song (for multi-drop/multi-part showcases)."""
 
@@ -138,6 +169,7 @@ class SongItem(BaseModel):
     visual_effect: str = "auto"
     visual_modifiers: list[str] = Field(default_factory=list)
     visual_params: VisualParams | None = None
+    hud_style: HudStyleParams | None = None
     display_index: Optional[int] = None
     # Lyrics settings
     lyrics_path: str = ""
@@ -158,6 +190,7 @@ class PlaylistConfig(BaseModel):
     fps: int = 60
     intro: IntroConfig = Field(default_factory=IntroConfig)
     transition: TransitionConfig = Field(default_factory=TransitionConfig)
+    hud_style: HudStyleParams | None = None
     songs: list[SongItem] = Field(default_factory=list)
 
 

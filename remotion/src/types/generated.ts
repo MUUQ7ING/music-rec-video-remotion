@@ -48,6 +48,35 @@ export interface VisualParams {
   terrain_speed?: number | null;
 }
 
+export interface HudStyleParams {
+  layout?: 'wide_bar' | 'compact_float' | 'minimal_center' | null;
+  card_preset?: 'glass' | 'dark_matte' | 'minimal' | 'light_frost' | null;
+  bar_opacity?: number | null;
+  bar_blur?: number | null;
+  bar_saturate?: number | null;
+  bar_radius?: number | null;
+  bar_margin_bottom?: number | null;
+  bar_border_opacity?: number | null;
+  font_preset?: 'serif' | 'sans' | 'mono' | null;
+  shadow_style?: 'soft' | 'strong' | 'glow' | 'outline' | 'none' | null;
+  shadow_strength?: number | null;
+  text_motion?: 'slide_up' | 'fade' | 'blur_in' | 'none' | null;
+  index_size?: number | null;
+  index_color?: string | null;
+  reason_size?: number | null;
+  reason_color?: string | null;
+  title_size?: number | null;
+  title_color?: string | null;
+  lyric_scale?: number | null;
+  show_index?: boolean | null;
+  show_reason?: boolean | null;
+  show_bottom_bar?: boolean | null;
+  show_spectrum?: boolean | null;
+  show_progress_bar?: boolean | null;
+  show_album?: boolean | null;
+  show_lyrics?: boolean | null;
+}
+
 export interface SongClip {
   start: string;
   end: string;
@@ -90,6 +119,7 @@ export interface SongItem {
   visual_effect: string;
   visual_modifiers: string[];
   visual_params?: VisualParams | null;
+  hud_style?: HudStyleParams | null;
   display_index?: number | null;
   lyrics_path: string;
   lyrics_offset: number;
@@ -105,6 +135,7 @@ export interface PlaylistConfig {
   fps: number;
   intro: IntroConfig;
   transition: TransitionConfig;
+  hud_style?: HudStyleParams | null;
   songs: SongItem[];
   [key: string]: unknown;
 }

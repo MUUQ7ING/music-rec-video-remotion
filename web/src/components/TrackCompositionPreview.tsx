@@ -1,6 +1,7 @@
 import { useShortcutActions } from '../state/shortcuts';
 import { applyStagePreset, useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
 import { previewFx, type FxPreset } from '../state/fxPreset';
+import type { HudDraft } from '../state/hudPreset';
 import { isPublicDemo } from '../api/publicDemo';
 import { ReasonPanel } from './ReasonPanel';
 import { ColumnDivider } from './ColumnDivider';
@@ -23,10 +24,11 @@ import { StageFxView } from '../views/StageFxView';
 import { TactileButton } from './ui/TactileButton';
 import { Bay } from './ui/Bay';
 
-export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxDraft = null, onFxDraftChange }: {
+export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxDraft = null, hudDraft = null, onFxDraftChange }: {
   full?: boolean;
   trackDraft?: StagePresetDraft | null;
   fxDraft?: FxPreset | null;
+  hudDraft?: HudDraft | null;
   onFxDraftChange?: (preset: FxPreset) => void;
   transportRef?: RefObject<PlayerRef | null>;
   initialSourceSec?: number;
@@ -49,18 +51,24 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const previewClip = full ? null : activeClip;
   const inputProps = useMemo(() => {
     const applyDrafts = (song: SongItem) => {
-      if (!fxDraft) return applyStagePreset(song, activeClipIdx, draft);
-      const patched = song.clips?.length ? {
-        ...song,
-        clips: song.clips.map((clip, index) => index === activeClipIdx ? previewFx(clip, fxDraft) : clip),
-      } : previewFx(song, fxDraft);
-      return applyStagePreset(patched, activeClipIdx, draft);
+      let nextSong = song;
+      if (fxDraft) {
+        nextSong = song.clips?.length ? {
+          ...song,
+          clips: song.clips.map((clip, index) => index === activeClipIdx ? previewFx(clip, fxDraft) : clip),
+        } : previewFx(song, fxDraft);
+      }
+      if (hudDraft && hudDraft.scope === 'song') {
+        nextSong = { ...nextSong, hud_style: hudDraft.params };
+      }
+      return applyStagePreset(nextSong, activeClipIdx, draft);
     };
     const songs = full
       ? playlist.songs.map((song, index) => index === activeIdx ? applyDrafts(song) : song)
       : previewSong ? [applyDrafts(previewSong)] : [];
     const composition: PlaylistConfig = {
       ...playlist,
+      hud_style: hudDraft && hudDraft.scope === 'global' ? hudDraft.params : playlist.hud_style,
       intro: full ? playlist.intro : { ...playlist.intro, enabled: false },
       songs: songs.map(song => ({
         ...song,
@@ -73,7 +81,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       })),
     };
     return { playlist: composition, mediaBaseUrl: '/api/composition-media' };
-  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxDraft]);
+  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxDraft, hudDraft]);
   const fps = playlist.fps || 60;
   const segments = useMemo(() => {
     let frame = 0;

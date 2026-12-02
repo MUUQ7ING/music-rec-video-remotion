@@ -5,7 +5,9 @@ import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
 import { WorkstationResize } from './components/WorkstationResize';
 import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
 import { FxCompanion } from './components/FxCompanion';
+import { HudCompanion } from './components/HudCompanion';
 import type { FxPreset } from './state/fxPreset';
+import type { HudDraft, HudScope } from './state/hudPreset';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
 import { Topbar } from './components/Topbar';
@@ -33,6 +35,7 @@ const desktopViewport = '(min-width: 1100px) and (min-height: 700px) and (pointe
 const TrackCompositionPreview = lazy(() => import('./components/TrackCompositionPreview'));
 
 const COMPANION_OPEN_KEY = 'mrv_fx_companion_open';
+const HUD_OPEN_KEY = 'mrv_hud_companion_open';
 
 function readCompanionOpen() {
   try {
@@ -42,14 +45,26 @@ function readCompanionOpen() {
   }
 }
 
-function StudioShell({ shellRef, projected, companionHidden, onCloseCompanion }: {
+function readHudOpen() {
+  try {
+    return localStorage.getItem(HUD_OPEN_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseCompanion, onCloseHud }: {
   shellRef: RefObject<HTMLDivElement | null>;
   projected: boolean;
   companionHidden: boolean;
+  hudHidden: boolean;
   onCloseCompanion: () => void;
+  onCloseHud: () => void;
 }) {
   const [fullEdit, setFullEdit] = useState(false);
   const [fxDrafts, setFxDrafts] = useState(() => new Map<symbol, FxPreset>());
+  const [hudScope, setHudScope] = useState<HudScope>('global');
+  const [hudDraft, setHudDraft] = useState<HudDraft | null>(null);
   const {
     hydrated,
     playlist,
@@ -61,6 +76,7 @@ function StudioShell({ shellRef, projected, companionHidden, onCloseCompanion }:
     activeClips,
     fxSelection,
     applyFxPreset,
+    applyHudStyle,
     toast,
     dismissToast,
     retrySave,
@@ -91,6 +107,10 @@ function StudioShell({ shellRef, projected, companionHidden, onCloseCompanion }:
   useShortcutActions(!hydrated ? {} : {
     save: () => {
       void (async () => {
+        if (hudDraft) {
+          const ok = await applyHudStyle(hudDraft.scope, hudDraft.params, hudDraft.songToken);
+          if (ok) setHudDraft(null);
+        }
         if (fxDraft && fxSelection && fxTarget) {
           const ok = await applyFxPreset({ song: fxSelection.song, clip: fxSelection.clip }, fxDraft);
           if (ok) setFxDraft(null, fxTarget);
@@ -110,10 +130,16 @@ function StudioShell({ shellRef, projected, companionHidden, onCloseCompanion }:
   const modals = <><NeteaseImportModal /><BiliAuthModal /><NeteaseAudioModal /></>;
   const modalOpen = showNeteaseModal || showBiliModal || showNeteaseAudioModal;
 
-  if (!hydrated) return <div ref={shellRef} className="shell" />;
+  if (!hydrated) {
+    return (
+      <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
+        <div key="workstation-shell" ref={shellRef} className="shell" />
+      </div>
+    );
+  }
 
   const workstation = (
-    <div ref={shellRef} className="shell">
+    <div key="workstation-shell" ref={shellRef} className="shell">
       <Topbar fullEdit={fullEdit} onFullEditChange={setFullEdit} />
 
       <div className="workspace">
@@ -179,12 +205,12 @@ function StudioShell({ shellRef, projected, companionHidden, onCloseCompanion }:
             </div>
           )}
           {sequenceEdit ? (
-            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full fxDraft={fxDraft} onFxDraftChange={setFxDraft} /></Suspense>
+            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full fxDraft={fxDraft} hudDraft={hudDraft} onFxDraftChange={setFxDraft} /></Suspense>
           ) : songs.length === 0 && activeView !== 'intro' ? (
             <EmptyStateView />
           ) : activeView === 'intro' ? (
             <IntroGlobalView />
-          ) : activeSong ? <MonitorTrimView fxDraft={fxDraft} onFxDraftChange={setFxDraft} /> : null}
+          ) : activeSong ? <MonitorTrimView fxDraft={fxDraft} hudDraft={hudDraft} onFxDraftChange={setFxDraft} /> : null}
         </main>
       </div>
 
@@ -208,8 +234,16 @@ function StudioShell({ shellRef, projected, companionHidden, onCloseCompanion }:
   );
 
   return (
-    <div className="fx-workbench" data-companion-visible={!companionHidden}>
+    <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
       {workstation}
+      <HudCompanion
+        hidden={hudHidden}
+        scope={hudScope}
+        onScopeChange={setHudScope}
+        draft={hudDraft}
+        onDraft={setHudDraft}
+        onClose={onCloseHud}
+      />
       <FxCompanion hidden={companionHidden} draft={fxDraft} onDraft={setFxDraft} onClose={onCloseCompanion} />
     </div>
   );
@@ -221,6 +255,7 @@ export function App() {
   const [desktop, setDesktop] = useState(() => window.matchMedia(desktopViewport).matches);
   const [view, setView] = useState<'flat' | 'loading' | 'projected'>('flat');
   const [companionOpen, setCompanionOpen] = useState(readCompanionOpen);
+  const [hudOpen, setHudOpen] = useState(readHudOpen);
   const [error, setError] = useState(false);
   const onReady = useCallback(() => setView('projected'), []);
   const onFailure = useCallback(() => {
@@ -231,6 +266,14 @@ export function App() {
     setCompanionOpen(next);
     try {
       localStorage.setItem(COMPANION_OPEN_KEY, String(next));
+    } catch {
+      return;
+    }
+  }, []);
+  const setHudVisible = useCallback((next: boolean) => {
+    setHudOpen(next);
+    try {
+      localStorage.setItem(HUD_OPEN_KEY, String(next));
     } catch {
       return;
     }
@@ -260,22 +303,36 @@ export function App() {
           shellRef={shellRef}
           projected={view === 'projected'}
           companionHidden={view !== 'flat' || !companionOpen}
+          hudHidden={view !== 'flat' || !hudOpen}
           onCloseCompanion={() => setCompanionVisible(false)}
+          onCloseHud={() => setHudVisible(false)}
         />
         <ControlTooltip />
         <div className="workbench-top-controls" data-testid="workbench-top-controls">
           {error && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
           {view === 'flat' && (
-            <button
-              type="button"
-              className="workbench-top-btn"
-              data-testid="fx-companion-toggle"
-              aria-label={companionOpen ? '关闭 FX 副机' : '打开 FX 副机'}
-              aria-pressed={companionOpen}
-              onClick={() => setCompanionVisible(!companionOpen)}
-            >
-              FX 副机
-            </button>
+            <>
+              <button
+                type="button"
+                className="workbench-top-btn"
+                data-testid="hud-companion-toggle"
+                aria-label={hudOpen ? '关闭卡片副机' : '打开卡片副机'}
+                aria-pressed={hudOpen}
+                onClick={() => setHudVisible(!hudOpen)}
+              >
+                卡片副机
+              </button>
+              <button
+                type="button"
+                className="workbench-top-btn"
+                data-testid="fx-companion-toggle"
+                aria-label={companionOpen ? '关闭 FX 副机' : '打开 FX 副机'}
+                aria-pressed={companionOpen}
+                onClick={() => setCompanionVisible(!companionOpen)}
+              >
+                FX 副机
+              </button>
+            </>
           )}
           {desktop && (
             <button

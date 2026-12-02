@@ -60,18 +60,95 @@ def extract_playlist_id(text_or_url: str) -> str | None:
     return None
 
 
-def fetch_playlist_data(playlist_id: str) -> dict:
+def _fetch_song_details_by_ids(track_ids: list[int], cookies: dict | None = None) -> dict[int, dict]:
+    by_id: dict[int, dict] = {}
+    url = "https://music.163.com/api/v3/song/detail"
+    for offset in range(0, len(track_ids), 200):
+        chunk = track_ids[offset:offset + 200]
+        if not chunk:
+            continue
+        payload = json.dumps([{"id": tid} for tid in chunk], separators=(",", ":"))
+        try:
+            resp = requests.post(url, data={"c": payload}, headers=HEADERS, cookies=cookies, timeout=12)
+            data = resp.json()
+            for song in data.get("songs") or []:
+                if isinstance(song, dict) and song.get("id") is not None:
+                    by_id[int(song["id"])] = song
+        except Exception as e:
+            print(f"[WARN] song detail batch failed: {e}")
+    return by_id
+
+
+def _hydrate_playlist_tracks(
+    tracks: list[dict],
+    track_ids_raw: list[dict] | None,
+    limit: int,
+    cookies: dict | None,
+) -> list[dict]:
+    all_ids: list[int] = []
+    for item in track_ids_raw or []:
+        if isinstance(item, dict) and item.get("id") is not None:
+            all_ids.append(int(item["id"]))
+        elif isinstance(item, int):
+            all_ids.append(item)
+    if not all_ids:
+        return tracks
+    target_ids = all_ids[:limit] if limit > 0 else all_ids[:500]
+    existing_by_id: dict[int, dict] = {}
+    for t in tracks:
+        if isinstance(t, dict) and t.get("id") is not None:
+            existing_by_id[int(t["id"])] = t
+    missing_ids = [tid for tid in target_ids if tid not in existing_by_id]
+    if missing_ids:
+        existing_by_id.update(_fetch_song_details_by_ids(missing_ids, cookies=cookies))
+    hydrated = [existing_by_id[tid] for tid in target_ids if tid in existing_by_id]
+    return hydrated or tracks
+
+
+def fetch_playlist_data(playlist_id: str, limit: int = 0) -> dict:
     cookies = netease_auth_mod.load_netease_cookies() or None
+    v6_url = "https://music.163.com/api/v6/playlist/detail"
+    try:
+        resp = requests.post(
+            v6_url,
+            data={"id": playlist_id, "n": 100000, "s": 8},
+            headers=HEADERS,
+            cookies=cookies,
+            timeout=10,
+        )
+        data = resp.json()
+        if data.get("code") == 200 and data.get("playlist"):
+            pl = data["playlist"]
+            tracks = _hydrate_playlist_tracks(
+                pl.get("tracks") or [],
+                pl.get("trackIds"),
+                limit=limit,
+                cookies=cookies,
+            )
+            return {
+                "name": pl.get("name", "网易云歌单"),
+                "description": pl.get("description", ""),
+                "tracks": tracks,
+            }
+    except Exception as e:
+        print(f"[WARN] API v6 failed: {e}")
+
     url1 = f"https://music.163.com/api/playlist/detail?id={playlist_id}"
     try:
         resp = requests.get(url1, headers=HEADERS, cookies=cookies, timeout=10)
         data = resp.json()
         if data.get("code") == 200 and data.get("result"):
             res = data["result"]
+            tracks = _hydrate_playlist_tracks(
+                res.get("tracks") or [],
+                res.get("trackIds"),
+                limit=limit,
+                cookies=cookies,
+            )
             return {
                 "name": res.get("name", "网易云歌单"),
                 "description": res.get("description", ""),
-                "tracks": res.get("tracks", []),
+                "tracks": tracks,
             }
     except Exception as e:
         print(f"[WARN] API 1 failed: {e}")
@@ -82,10 +159,16 @@ def fetch_playlist_data(playlist_id: str) -> dict:
         data = resp.json()
         if data.get("code") == 200 and data.get("playlist"):
             pl = data["playlist"]
+            tracks = _hydrate_playlist_tracks(
+                pl.get("tracks") or [],
+                pl.get("trackIds"),
+                limit=limit,
+                cookies=cookies,
+            )
             return {
                 "name": pl.get("name", "网易云歌单"),
                 "description": pl.get("description", ""),
-                "tracks": pl.get("tracks", []),
+                "tracks": tracks,
             }
     except Exception as e:
         print(f"[ERROR] API 2 failed: {e}")
@@ -124,13 +207,14 @@ def convert_tracks_to_songs(
 
     for t in selected:
         title = (t.get("name") or "").strip()
-        artists_list = [(a.get("name") or "").strip() for a in (t.get("artists") or []) if isinstance(a, dict)]
+        raw_artists = t.get("artists") or t.get("ar") or []
+        artists_list = [(a.get("name") or "").strip() for a in raw_artists if isinstance(a, dict)]
         artist = " / ".join(filter(None, artists_list)) or "未知艺人"
-        album_obj = t.get("album") or {}
+        album_obj = t.get("album") or t.get("al") or {}
         album = (album_obj.get("name") or "").strip()
         cover_url = (album_obj.get("picUrl") or "").strip()
 
-        dur_ms = t.get("duration") or 0
+        dur_ms = t.get("duration") or t.get("dt") or 0
         dur_sec = dur_ms / 1000.0 if dur_ms > 0 else 240.0
 
         cur_start = start_sec

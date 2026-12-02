@@ -43,6 +43,7 @@ import {
   type ActiveView,
   type BiliStatus,
   type CandidateItem,
+  type HudStyleParams,
   type CandidatePlatform,
   type EffectiveSourceMode,
   type IntroBgMode,
@@ -74,6 +75,8 @@ import {
   syncTimingsArray,
   transferClipToken,
 } from '../utils/time';
+import { type HudScope } from './hudPreset';
+import { cleanHudParams } from '../../../remotion/src/utils/hudStyle';
 import { fxFields, stageSelection, type FxPreset, type FxSelection } from './fxPreset';
 import { getDirectVideoUrl, songSearchQuery, UNKNOWN_ARTIST, UNTITLED_SONG } from '../utils/songSearch';
 
@@ -371,6 +374,7 @@ export interface StudioStoreContextValue {
   setActiveTab: (t: WorkspaceTab) => void;
   activeClipIdx: number;
   fxSelection: FxSelection | null;
+  activeSongToken: symbol | null;
   mediaVersion: number;
   mediaSyncPending: boolean;
   filteredSongs: Array<{ song: SongItem; idx: number }>;
@@ -434,6 +438,7 @@ export interface StudioStoreContextValue {
   bindMusicSong: (provider: MusicSearchProvider, match: MusicSongMatch, expectedSong: SongItem) => Promise<boolean>;
   setClipVisualEffect: (value: string) => void;
   applyFxPreset: (selection: FxSelection, preset: FxPreset | null) => Promise<boolean>;
+  applyHudStyle: (scope: HudScope, style: HudStyleParams | null, songToken?: symbol | null) => Promise<boolean>;
   toggleVisualModifier: (modId: string) => Promise<void>;
   saveMeta: () => Promise<boolean>;
   updateIntroField: (
@@ -893,6 +898,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [activeClipIdx, activeClips.length]);
 
   const activeClip = activeClips[clampedClipIdx] || null;
+  const activeSongToken = activeSong ? getSongToken(activeSong) : null;
   const fxSelection = activeSong && activeClip ? {
     song: getSongToken(activeSong),
     clip: activeClips.length > 1 ? getClipToken(activeClip) : null,
@@ -1425,6 +1431,42 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const current = playlistRef.current;
       const next = patchTarget(current);
       if (!next || !await executeSave({ overridePlaylist: next, successMessage: 'FX 参数已应用', reportError: false })) return false;
+      const committed = playlistRef.current === current ? next : patchTarget(playlistRef.current);
+      if (committed) commitPlaylist(committed, false);
+      return true;
+    };
+    const queued = saveChainRef.current.then(save, save);
+    saveChainRef.current = queued;
+    return queued;
+  }, [commitPlaylist, executeSave]);
+
+  const applyHudStyle = useCallback((scope: HudScope, style: HudStyleParams | null, songToken?: symbol | null) => {
+    const cleaned = style ? cleanHudParams(style) : null;
+    const normalized = cleaned && Object.keys(cleaned).length > 0 ? cleaned : undefined;
+    const patchTarget = (current: PlaylistConfig): PlaylistConfig | null => {
+      if (scope === 'global') {
+        return { ...current, hud_style: normalized };
+      }
+      if (!songToken) return null;
+      const idx = findSongIndexByToken(current.songs, songToken);
+      const song = current.songs[idx];
+      if (!song) return null;
+      const songs = [...current.songs];
+      songs[idx] = transferSongToken(song, { ...song, hud_style: normalized });
+      return { ...current, songs };
+    };
+    const successMessage =
+      scope === 'global'
+        ? normalized
+          ? '全局卡片样式已应用'
+          : '全局卡片样式已恢复默认'
+        : normalized
+          ? '单曲卡片样式已应用'
+          : '已恢复继承全局样式';
+    const save = async () => {
+      const current = playlistRef.current;
+      const next = patchTarget(current);
+      if (!next || !await executeSave({ overridePlaylist: next, successMessage, reportError: false })) return false;
       const committed = playlistRef.current === current ? next : patchTarget(playlistRef.current);
       if (committed) commitPlaylist(committed, false);
       return true;
@@ -2018,7 +2060,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       if (!trimmed) return false;
       setImportingNetease(true);
       try {
-        const data = await importNeteaseApi(trimmed, limit || 10, append);
+        const data = await importNeteaseApi(trimmed, Number.isFinite(limit) && limit >= 0 ? limit : 10, append);
         setShowNeteaseModal(false);
         await fetchPlaylist(false);
         if ((playlistRef.current.songs || []).length > 0) {
@@ -2295,6 +2337,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setActiveTab,
     activeClipIdx: clampedClipIdx,
     fxSelection,
+    activeSongToken,
     mediaVersion,
     mediaSyncPending,
     filteredSongs,
@@ -2358,6 +2401,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     bindMusicSong,
     setClipVisualEffect,
     applyFxPreset,
+    applyHudStyle,
     toggleVisualModifier,
     saveMeta,
     updateIntroField,
