@@ -66,6 +66,7 @@ export function SourceMatrixView() {
   const [submittingDirectUrl, setSubmittingDirectUrl] = useState(false);
   const [rebindScope, setRebindScope] = useState<string>();
   const [submittingCandidate, setSubmittingCandidate] = useState(false);
+  const [candidatePick, setCandidatePick] = useState<{ scope: string; url: string }>();
   const [mvQuality, setMvQuality] = useState(readStoredMvQuality);
   const stageVideoRef = useRef<HTMLVideoElement | null>(null);
   const localUploadRef = useRef<HTMLInputElement | null>(null);
@@ -83,6 +84,10 @@ export function SourceMatrixView() {
     setStagePlaying(false);
   }, [activeIdx, activeMediaUrl, activeSourceMode]);
 
+  useEffect(() => {
+    if (!showCandidateGallery) setCandidatePick(undefined);
+  }, [showCandidateGallery]);
+
   if (!activeSong) return null;
 
   const trackScope = JSON.stringify([playlist.project_id, activeIdx]);
@@ -92,8 +97,12 @@ export function SourceMatrixView() {
 
   const videoUrl = getDirectVideoUrl(customQuery);
   const originalVideoUrl = getDirectVideoUrl(activeSong.youtube_url);
+  const candidateScope = JSON.stringify([trackScope, activePlatform]);
+  const pickedUrl = candidatePick?.scope === candidateScope ? candidatePick.url : activeSong.youtube_url;
+  const selectedCandidate = activeCandidates.find(candidate => candidate.url === pickedUrl) ?? activeCandidates[0];
+  const urlToSave = videoUrl || (showCandidateGallery && !loadingCandidates ? selectedCandidate?.url : undefined);
   const candidateActionDisabled = videoUrl
-    ? submittingDirectUrl
+    ? submittingDirectUrl || submittingCandidate
     : loadingCandidates || !customQuery.trim();
 
   const submitCandidateInput = async () => {
@@ -116,6 +125,16 @@ export function SourceMatrixView() {
     try {
       const queued = await downloadSingle(activeIdx, url, mvQuality);
       if (queued && activeSong.youtube_url) setSourceGalleryOpen(false);
+    } finally {
+      setSubmittingCandidate(false);
+    }
+  };
+
+  const saveCandidateLink = async (url: string) => {
+    if (submittingCandidate || submittingDirectUrl) return;
+    setSubmittingCandidate(true);
+    try {
+      await adoptCandidate({ url });
     } finally {
       setSubmittingCandidate(false);
     }
@@ -294,6 +313,14 @@ export function SourceMatrixView() {
                     />
                     <IconKey
                       size="sm"
+                      icon="save"
+                      label={videoUrl ? '仅保存链接' : '保存链接'}
+                      data-testid="cand-save-btn"
+                      disabled={!urlToSave || urlToSave === originalVideoUrl || submittingCandidate || submittingDirectUrl}
+                      onClick={() => { if (urlToSave) void saveCandidateLink(urlToSave); }}
+                    />
+                    <IconKey
+                      size="sm"
                       icon={showCandidateGallery ? 'main-video' : 'video-candidates'}
                       label={showCandidateGallery ? '返回主视频' : '更换候选'}
                       data-testid="cand-switch-btn"
@@ -357,11 +384,14 @@ export function SourceMatrixView() {
                       </div>
                     ) : (
                       <CandidatePicker
-                        key={`${playlist.project_id}:${activeIdx}:${activePlatform}`}
+                        key={candidateScope}
                         items={activeCandidates}
                         label="视频搜索结果"
                         kind="video"
-                        initialId={activeSong.youtube_url}
+                        selection={{
+                          id: selectedCandidate?.url,
+                          onChange: url => setCandidatePick({ scope: candidateScope, url }),
+                        }}
                         rowTestId={index => `cand-card-${index}`}
                         summarize={candidate => {
                           const platform = candidate.platform === 'bilibili' ? 'BILI' : 'YT';
@@ -391,7 +421,7 @@ export function SourceMatrixView() {
                               icon={submittingCandidate ? 'clock' : 'download'}
                               size="xs"
                               label={submittingCandidate ? '正在加入队列' : '下载并替换'}
-                              disabled={submittingCandidate}
+                              disabled={submittingCandidate || submittingDirectUrl}
                               onClick={() => void queueCandidate(candidate.url)}
                             />
                           </>

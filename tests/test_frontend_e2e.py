@@ -2862,6 +2862,7 @@ def test_source_can_download_a_direct_url_from_candidate_panel(browser_page, see
     expect(submit.locator("svg")).to_have_count(1)
     search_size = submit.bounding_box()
     quality_select = candidates.get_by_test_id("mv-quality-select")
+    assert quality_select.bounding_box()["width"] == pytest.approx(58)
     quality_select.select_option("2160")
     new_url = "https://youtu.be/NewVideo001"
     direct_url.fill(new_url)
@@ -2872,6 +2873,17 @@ def test_source_can_download_a_direct_url_from_candidate_panel(browser_page, see
     assert download_size["width"] == pytest.approx(search_size["width"])
     assert download_size["height"] == pytest.approx(search_size["height"])
     assert download_size["height"] == pytest.approx(candidates.get_by_test_id("cand-switch-btn").bounding_box()["height"])
+    save_link = candidates.get_by_test_id("cand-save-btn")
+    expect(save_link).to_have_accessible_name("仅保存链接")
+    expect(save_link).to_have_text("")
+    expect(save_link.locator("svg")).to_have_count(1)
+    assert save_link.bounding_box()["width"] == pytest.approx(search_size["width"])
+    assert save_link.bounding_box()["height"] == pytest.approx(search_size["height"])
+    with page.expect_response(lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.ok):
+        save_link.click()
+    saved = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
+    assert saved["songs"][0]["youtube_url"] == new_url
+    assert queued == []
     with page.expect_response(lambda response: "/api/download_single" in response.url and response.ok):
         direct_url.press("Enter")
     assert queued[0]["index"] == 0
@@ -2901,7 +2913,16 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
                 "url": "https://www.bilibili.com/video/BV1abc",
                 "thumbnail": "",
                 "platform": "bilibili",
-            }
+            },
+            {
+                "id": "BV1def",
+                "title": "Alternate video",
+                "url": "https://www.bilibili.com/video/BV1def",
+                "duration_str": "2:20",
+                "uploader": "Channel Y",
+                "thumbnail": "",
+                "platform": "bilibili",
+            },
         ],
     }
     page.route(
@@ -2993,7 +3014,18 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     assert page.evaluate("navigator.clipboard.readText()") == old_url
 
     page.get_by_test_id("cand-switch-btn").click()
-    page.get_by_test_id("cand-card-0").wait_for(state="visible", timeout=3000)
+    page.get_by_test_id("cand-card-1").click()
+    _expect_contains(page.get_by_test_id("video-candidate-detail"), "Alternate video")
+    save_link = toolbar.get_by_role("button", name="保存链接")
+    assert save_link.evaluate("""button => button.previousElementSibling.dataset.testid === 'cand-search-btn' &&
+        button.nextElementSibling.dataset.testid === 'cand-switch-btn'""")
+    assert page.get_by_test_id("video-candidate-detail").get_by_role("button", name="保存链接").count() == 0
+
+    with page.expect_response(lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.ok):
+        save_link.click()
+    saved = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
+    assert saved["songs"][0]["youtube_url"] == "https://www.bilibili.com/video/BV1def"
+    locked_stage.wait_for(state="visible", timeout=5000)
 
     with page.expect_response(
         lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200

@@ -11,20 +11,21 @@ export interface CandidateSummary {
 }
 
 export function CandidatePicker<T>({
-  items, summarize, label, kind, initialId, rowTestId, detailImage, actions,
+  items, summarize, label, kind, selection, rowTestId, detailImage, actions,
 }: {
   items: T[];
   summarize: (item: T) => CandidateSummary;
   label: string;
   kind: 'video' | 'music';
-  initialId?: string;
+  selection?: { id?: string; onChange: (id: string) => void };
   rowTestId?: (index: number) => string;
   detailImage?: (item: T) => ReactNode;
   actions: (item: T) => ReactNode;
 }) {
-  const [pickedId, setPickedId] = useState(initialId);
+  const [pickedId, setPickedId] = useState<string>();
   const entries = items.map(item => ({ item, ...summarize(item) }));
-  const selected = entries.find(entry => entry.id === pickedId) ?? entries[0];
+  const selectedId = selection ? selection.id : pickedId;
+  const selected = entries.find(entry => entry.id === selectedId) ?? entries[0];
   if (!selected) return null;
   const image = (entry: CandidateSummary, alt = '') => (
     <SafeImage
@@ -44,7 +45,7 @@ export function CandidatePicker<T>({
               className="candidate-row"
               aria-pressed={entry.id === selected.id}
               data-testid={rowTestId?.(index)}
-              onClick={() => setPickedId(entry.id)}
+              onClick={() => (selection?.onChange ?? setPickedId)(entry.id)}
             >
               <span className="candidate-thumbnail" aria-hidden="true">{image(entry)}</span>
               <span className="candidate-copy">

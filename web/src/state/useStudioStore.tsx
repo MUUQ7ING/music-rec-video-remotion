@@ -1826,7 +1826,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       if (autoDownload) {
         await downloadSingle(idx, undefined, quality);
       } else {
-        notify('已锁定候选视频');
+        notify('已保存视频链接');
       }
     },
     [downloadSingle, notify, savePlaylist, updateSongAt],

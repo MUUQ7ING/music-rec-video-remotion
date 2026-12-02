@@ -1245,6 +1245,8 @@
   gap: 6px;
 }
 
+.shell .cand-actions > .icon-key:disabled { transform: none; }
+
 .shell .candidate-actions > .te-btn,
 .shell .cand-toolbar .candidate-link {
   display: inline-flex;
