@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import HTTPException
+from pydantic import BaseModel, Field
 
 from backend import download as download_mod
 from backend import schema, source_media
@@ -21,6 +22,26 @@ PROJECT_ID_PATTERN = re.compile(r"default|[a-f0-9]{32}")
 playlist_lock = threading.RLock()
 
 
+class PlaylistConflict(ValueError):
+    pass
+
+
+class PlaylistChanges(BaseModel):
+    project_id: str = "default"
+    fields: dict = Field(default_factory=dict)
+    songs: dict[str, dict] = Field(default_factory=dict)
+    previous_order: list[str] | None = None
+    order: list[str] | None = None
+
+
+def playlist_revision() -> tuple[int, int, int] | None:
+    try:
+        stat = settings.playlist_file.stat()
+    except FileNotFoundError:
+        return None
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
 def load_playlist() -> dict:
     playlist = schema.load_playlist(settings.playlist_file)
     for song in playlist.songs:
@@ -30,6 +51,42 @@ def load_playlist() -> dict:
             song.file_path = asset.file_path if asset else ""
             song.normalized_path = asset.normalized_path if asset else ""
     return playlist.model_dump()
+
+
+def playlist_snapshot() -> dict:
+    data = load_playlist()
+    for song in data["songs"]:
+        for field in ("file", "cover", "normalized", "lyrics", "audio"):
+            song[f"has_{field}"] = file_exists(song[f"{field}_path"])
+        for field in ("file", "audio"):
+            song[f"{field}_size_mb"] = file_size_mb(song[f"{field}_path"]) if song[f"has_{field}"] else 0
+    return data
+
+
+def apply_playlist_changes(current: dict, changes: PlaylistChanges) -> dict:
+    songs = {song["song_id"]: song for song in current["songs"]}
+    current_order = list(songs)
+    order = changes.order if changes.order is not None else current_order
+    if current_order != order and current_order != changes.previous_order:
+        raise PlaylistConflict("曲目列表已在其他页面修改，请检查最新列表后重试")
+    if len(order) != len(set(order)) or set(changes.songs) - set(order):
+        raise PlaylistConflict("待保存的曲目已变更，请检查最新列表后重试")
+    for song_id in order:
+        fields = changes.songs.get(song_id, {})
+        previous = songs.get(song_id)
+        if previous is None and (changes.order is None or not {"title", "artist"} <= fields.keys()):
+            raise PlaylistConflict("待保存的曲目已被移除，请检查最新列表")
+        song = {**(previous or {}), **fields, "song_id": song_id}
+        if previous and song["youtube_url"] != previous["youtube_url"]:
+            assets = song.get("media_by_source") or {}
+            video = assets.get("video_url")
+            if video and video.get("source_url") is None:
+                song["media_by_source"] = {
+                    **assets, "video_url": {**video, "source_url": previous["youtube_url"]},
+                }
+        songs[song_id] = song
+    fields = {key: value for key, value in changes.fields.items() if key != "project_id"}
+    return {**current, **fields, "songs": [songs[song_id] for song_id in order]}
 
 
 def save_playlist(data: dict) -> None:

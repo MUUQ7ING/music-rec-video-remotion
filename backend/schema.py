@@ -6,10 +6,11 @@ import json
 import os
 import tempfile
 import threading
+import uuid
 from pathlib import Path
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 DEFAULT_PLAYLIST_PATH = Path(__file__).resolve().parent.parent / "playlist.json"
@@ -72,6 +73,13 @@ class VisualParams(BaseModel):
     lyrics_x: float | None = Field(default=None, ge=-25, le=25)
     lyrics_y: float | None = Field(default=None, ge=-25, le=25)
     lyrics_scale: float | None = Field(default=None, ge=60, le=160)
+    stage_cover_tilt: float | None = Field(default=None, ge=0, le=45)
+    stage_motion: float | None = Field(default=None, ge=0, le=200)
+    stage_bg_brightness: float | None = Field(default=None, ge=0, le=100)
+    stage_lyrics_tilt: float | None = Field(default=None, ge=0, le=45)
+    stage_row_height: float | None = Field(default=None, ge=100, le=180)
+    stage_context_opacity: float | None = Field(default=None, ge=0, le=200)
+    stage_scroll_speed: float | None = Field(default=None, ge=25, le=200)
     amplitude: float | None = Field(default=None, ge=0, le=250)
     beat_strength: float | None = Field(default=None, ge=0, le=200)
     float_intensity: float | None = Field(default=None, ge=0, le=200)
@@ -146,6 +154,7 @@ class SongItem(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
+    song_id: str | None = None
     title: str
     artist: str
     album: str = ""
@@ -192,6 +201,26 @@ class PlaylistConfig(BaseModel):
     transition: TransitionConfig = Field(default_factory=TransitionConfig)
     hud_style: HudStyleParams | None = None
     songs: list[SongItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def assign_song_ids(self):
+        reserved = {song.song_id for song in self.songs if song.song_id}
+        used = set()
+        counts = {}
+        for song in self.songs:
+            if not song.song_id or song.song_id in used:
+                key = (song.netease_id, song.qq_music_id, song.title, song.artist)
+                sequence = counts.get(key, 0)
+                while True:
+                    identity = json.dumps([getattr(self, "project_id", "default"), key, sequence])
+                    song_id = uuid.uuid5(uuid.NAMESPACE_URL, identity).hex
+                    sequence += 1
+                    if song_id not in reserved and song_id not in used:
+                        break
+                counts[key] = sequence
+                song.song_id = song_id
+            used.add(song.song_id)
+        return self
 
 
 def _strip_runtime_song_fields(data: dict) -> dict:

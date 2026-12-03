@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 import yt_dlp
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel
 
 from backend import bilibili as bilibili_mod
@@ -205,13 +205,16 @@ def netease_qr_generate_api():
 
 
 @router.get("/api/netease/auth/qr/poll")
-def netease_qr_poll_api(unikey: str = Query(...)):
+def netease_qr_poll_api(response: Response, unikey: str = Query(...)):
+    response.headers["Cache-Control"] = "no-store"
     try:
         result = netease_auth_mod.poll_netease_qr(unikey)
         if result.get("status") == "success":
             user = result.get("user") or {}
             vip_tag = f" ({user.get('vip_label')})" if user.get("vip_label") else ""
             tasks.log(f"网易云扫码登录成功: {user.get('nickname', '')}{vip_tag}")
+        elif result.get("status") == "error":
+            tasks.log(f"网易云扫码登录失败: {result['message']}")
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc

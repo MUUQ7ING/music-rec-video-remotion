@@ -1,4 +1,5 @@
 import { isPublicDemo, publicDemoResponse } from './publicDemo';
+import type { PlaylistChanges } from '../state/playlistChanges';
 import {
   RUNTIME_SONG_FIELDS,
   type BiliQrGenerateResponse,
@@ -147,13 +148,13 @@ export async function fetchPlaylistApi(): Promise<PlaylistConfig> {
 
 export async function savePlaylistApi(
   playlist: PlaylistConfig,
-  opts?: { cleanupRemoved?: boolean },
+  opts?: { cleanupRemoved?: boolean; changes?: PlaylistChanges },
 ): Promise<{ status: string; message?: string; deleted_files?: string[] }> {
   return requestJson<{ status: string; message?: string; deleted_files?: string[] }>('/api/playlist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      data: sanitizePlaylistForSave(playlist),
+      ...(opts?.changes ? { changes: opts.changes } : { data: sanitizePlaylistForSave(playlist) }),
       ...(opts?.cleanupRemoved ? { cleanup_removed: true } : {}),
     }),
   });
@@ -347,6 +348,7 @@ export async function generateNeteaseQrApi(): Promise<NeteaseQrGenerateResponse>
 export async function pollNeteaseQrApi(unikey: string): Promise<NeteaseQrPollResponse> {
   return requestJson<NeteaseQrPollResponse>(
     `/api/netease/auth/qr/poll?unikey=${encodeURIComponent(unikey)}`,
+    { cache: 'no-store' },
   );
 }
 

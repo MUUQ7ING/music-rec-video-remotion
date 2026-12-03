@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import {
   defaultVisualParams,
   visualParamControls,
@@ -40,7 +40,7 @@ const glowModifiers: VisualModifierId[] = [
 ];
 
 const modifierGroups: Array<{ title: string; ids: VisualModifierId[] }> = [
-  { title: '画面与质感', ids: ['beat_pulse', 'float_3d', 'glitch', 'retro_crt'] },
+  { title: '画面与质感', ids: ['beat_pulse', 'float_3d', 'glitch', 'retro_crt', 'vinyl_sleeve'] },
   {
     title: '音频可视化',
     ids: ['spectrum_terrain', 'waveform_aura', 'cyber_hud', 'radial_spectrum', 'led_vu_matrix', 'neon_ribbons'],
@@ -58,6 +58,13 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   lyrics_x: { label: '横向', unit: '%', tone: 'blue' },
   lyrics_y: { label: '纵向', unit: '%', tone: 'blue' },
   lyrics_scale: { label: '字号', unit: '%', tone: 'blue' },
+  stage_cover_tilt: { label: '封面侧转', unit: '°', tone: 'ivory' },
+  stage_motion: { label: '漂浮幅度', unit: '%', tone: 'ivory' },
+  stage_bg_brightness: { label: '背景亮度', unit: '%', tone: 'ivory' },
+  stage_lyrics_tilt: { label: '歌词侧转', unit: '°', tone: 'blue' },
+  stage_row_height: { label: '歌词行高', unit: 'px', tone: 'blue' },
+  stage_context_opacity: { label: '其余行亮度', unit: '%', tone: 'blue' },
+  stage_scroll_speed: { label: '滚动速度', unit: '%', tone: 'blue' },
   amplitude: { label: '总幅度', unit: '%', tone: 'orange' },
   glow_intensity: { label: '霓虹辉光', unit: '%', tone: 'blue' },
   beat_strength: { label: '脉冲强度', unit: '%', tone: 'orange' },
@@ -331,6 +338,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
     knobs = [],
     faders = [],
     missing,
+    extra,
   }: {
     id: string;
     title: string;
@@ -338,6 +346,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
     knobs?: readonly VisualParamKey[];
     faders?: readonly VisualParamKey[];
     missing?: string;
+    extra?: ReactNode;
   }) => {
     if (!preset) return null;
     const allKeys: VisualParamKey[] = [...knobs, ...faders];
@@ -368,6 +377,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
             <p className="fx-companion-missing">{missing}</p>
           ) : (
             <>
+              {extra}
               {knobs.length > 0 && (
                 <div className="fx-companion-controls">
                   {knobs.map(key => {
@@ -430,6 +440,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
   };
 
   const effect = preset?.visual_effect ?? 'mv';
+  const standingLyrics = effect === 'lyric_stage';
   const options = VISUAL_EFFECT_OPTIONS;
   const index = Math.max(0, options.findIndex(option => option.value === effect));
   const enabledModifiers = preset?.visual_modifiers ?? [];
@@ -567,13 +578,20 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
             <div className="fx-companion-cards">
               {showCoverCard && renderCard({
                 id: 'cover',
-                title: '封面舞台',
+                title: standingLyrics ? '侧立封面' : '封面舞台',
                 code: 'COVER',
                 knobs: coverControls,
-                faders: ['bg_blur'],
-                missing: hasCover ? undefined : '此曲目缺少封面',
+                faders: standingLyrics ? ['stage_cover_tilt', 'stage_motion', 'bg_blur', 'stage_bg_brightness'] : ['bg_blur'],
+                missing: hasCover || standingLyrics ? undefined : '此曲目缺少封面',
               })}
-              {has('flow_lyrics') && renderCard({
+              {standingLyrics && renderCard({
+                id: 'lyric_stage',
+                title: '侧立歌词',
+                code: 'LYRICS',
+                knobs: lyricsControls,
+                faders: ['stage_lyrics_tilt', 'stage_row_height', 'stage_context_opacity', 'stage_scroll_speed'],
+              })}
+              {!standingLyrics && has('flow_lyrics') && renderCard({
                 id: 'flow_lyrics',
                 title: '流光歌词',
                 code: 'FLOW',
@@ -625,11 +643,30 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
                 code: 'GRID',
                 faders: ['grid_size', 'grid_opacity'],
               })}
-              {has('radial_spectrum') && hasAudio && renderCard({
-                id: 'radial_spectrum',
-                title: '环形频谱 · 黑胶',
-                code: 'RING',
+              {(has('vinyl_sleeve') || (has('radial_spectrum') && hasAudio)) && renderCard({
+                id: 'vinyl_spin',
+                title: has('vinyl_sleeve') ? '封面叠黑胶' : '环形频谱 · 黑胶',
+                code: has('vinyl_sleeve') ? 'VINYL' : 'RING',
                 faders: ['vinyl_speed'],
+                extra: (
+                  <TactileButton
+                    size="xs"
+                    className="fx-mod-chip"
+                    aria-pressed={preset.visual_params.vinyl_speed > 0}
+                    data-testid="fx-vinyl-spin-toggle"
+                    disabled={groupBusy}
+                    onClick={() => edit({
+                      ...preset,
+                      visual_params: {
+                        ...preset.visual_params,
+                        vinyl_speed: preset.visual_params.vinyl_speed > 0 ? 0 : 100,
+                      },
+                    })}
+                  >
+                    <span className={preset.visual_params.vinyl_speed > 0 ? 'te-led accent' : 'te-led off'} aria-hidden="true" />
+                    <span>{preset.visual_params.vinyl_speed > 0 ? '黑胶旋转 ON' : '黑胶静止 OFF'}</span>
+                  </TactileButton>
+                ),
               })}
               {has('led_vu_matrix') && hasAudio && renderCard({
                 id: 'led_vu_matrix',

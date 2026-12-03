@@ -18,13 +18,14 @@ from backend import qq_music as qq_music_mod
 from backend.preprocess import parse_time_str
 from backend.schema import PlaylistConfig, SongItem, load_playlist, save_playlist
 
-TIME_TAG_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
+TIME_TAG_RE = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
 YRC_LINE_RE = re.compile(r"^\[(\d+),(\d+)\](.*)$")
 YRC_WORD_RE = re.compile(r"\((\d+),(\d+),\d+\)(.*?)(?=\(\d+,\d+,\d+\)|$)")
 META_PREFIX_RE = re.compile(
     r"^(作词|作曲|编曲|制作人|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|监制|词|曲|演唱|歌手|Lyrics|Composed|Arranged|Produced|Mixed|Mastered)\s*[:：]",
     re.IGNORECASE,
 )
+INSTRUMENTAL_RE = re.compile(r"纯音乐[，, ]*请(?:您)?欣赏[。！!]?")
 
 
 def parse_lrc_lines(lrc_text: str) -> list[tuple[float, str]]:
@@ -40,8 +41,8 @@ def parse_lrc_lines(lrc_text: str) -> list[tuple[float, str]]:
         tags = TIME_TAG_RE.findall(line)
         if not tags:
             continue
-        lyric_body = TIME_TAG_RE.sub("", line).strip()
-        if not lyric_body or META_PREFIX_RE.match(lyric_body):
+        lyric_body = TIME_TAG_RE.sub("", line.removeprefix("\ufeff")).strip()
+        if not lyric_body or META_PREFIX_RE.match(lyric_body) or INSTRUMENTAL_RE.fullmatch(lyric_body):
             continue
         for mm, ss, frac in tags:
             sec = int(mm) * 60 + int(ss)
@@ -198,6 +199,9 @@ def fetch_and_save_lyrics(
     lines = merge_bilingual_yrc(tracks.word_timing, tracks.word_translation or tracks.translation)
     has_word_timing = bool(lines)
     standard_lines = merge_bilingual_lrc(tracks.original, tracks.translation or tracks.word_translation)
+    if not lines and not standard_lines and sid and not qq_id:
+        fallback = netease_mod.fetch_netease_lyric_tracks(sid, include_word_timing=False)
+        standard_lines = merge_bilingual_lrc(fallback.original, fallback.translation or tracks.translation)
     if lines and tracks.word_translation and tracks.translation:
         fallback_by_text: dict[str, list[dict]] = {}
         for row in standard_lines:

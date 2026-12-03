@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from backend import netease as netease_mod
 from backend import pipeline, playlist_service
@@ -14,23 +14,19 @@ router = APIRouter()
 
 @router.get("/api/playlist")
 def get_playlist_api():
-    data = playlist_service.load_playlist()
-    for song in data.get("songs", []):
-        file_path = song.get("file_path", "")
-        song["has_file"] = playlist_service.file_exists(file_path)
-        song["file_size_mb"] = playlist_service.file_size_mb(file_path) if song["has_file"] else 0
-        song["has_cover"] = playlist_service.file_exists(song.get("cover_path", ""))
-        song["has_normalized"] = playlist_service.file_exists(song.get("normalized_path", ""))
-        song["has_lyrics"] = playlist_service.file_exists(song.get("lyrics_path", ""))
-        audio_path = song.get("audio_path", "")
-        song["has_audio"] = playlist_service.file_exists(audio_path)
-        song["audio_size_mb"] = playlist_service.file_size_mb(audio_path) if song["has_audio"] else 0
-    return data
+    return playlist_service.playlist_snapshot()
 
 
 class PlaylistUpdateRequest(BaseModel):
-    data: dict
+    data: dict | None = None
+    changes: playlist_service.PlaylistChanges | None = None
     cleanup_removed: bool = False
+
+    @model_validator(mode="after")
+    def validate_payload(self):
+        if (self.data is None) == (self.changes is None):
+            raise ValueError("保存时须提供歌单或修改字段")
+        return self
 
 
 @router.post("/api/playlist")
@@ -39,17 +35,22 @@ def update_playlist_api(req: PlaylistUpdateRequest):
     try:
         with playlist_service.playlist_lock:
             prev_playlist = playlist_service.load_playlist()
-            if req.data.get("project_id", "default") != prev_playlist.get("project_id", "default"):
+            project_id = req.changes.project_id if req.changes else req.data.get("project_id", "default")
+            if project_id != prev_playlist.get("project_id", "default"):
                 return error_response(409, "当前影片项目已切换，请刷新")
-            playlist_service.save_playlist(req.data)
+            data = playlist_service.apply_playlist_changes(prev_playlist, req.changes) if req.changes else req.data
+            if data != prev_playlist:
+                playlist_service.save_playlist(data)
             if req.cleanup_removed:
                 deleted_files = playlist_service.cleanup_unreferenced_song_files(
-                    prev_playlist, req.data
+                    prev_playlist, data
                 )
                 if deleted_files:
                     tasks.log(
                         f"已清理 {len(deleted_files)} 个本地素材文件: {', '.join(deleted_files)}"
                     )
+    except playlist_service.PlaylistConflict as exc:
+        return error_response(409, str(exc))
     except ValidationError as exc:
         errors = exc.errors()
         msg = (
@@ -67,7 +68,7 @@ def update_playlist_api(req: PlaylistUpdateRequest):
 
 class NeteaseImportRequest(BaseModel):
     url: str
-    limit: int = 10
+    limit: int = Field(default=0, ge=0, le=netease_mod.MAX_PLAYLIST_TRACKS)
     append: bool = False
 
 

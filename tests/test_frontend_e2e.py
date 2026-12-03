@@ -2239,6 +2239,67 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     runtime.assert_clean()
 
 
+def test_fx_companion_adjusts_and_saves_standing_lyrics_stage(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    _seed_sync_lyrics_media(seeded_playlist)
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["songs"][0]["visual_effect"] = "lyric_stage"
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1700, "height": 1000})
+    _goto_studio(page, url)
+    lab = page.get_by_test_id("fx-companion")
+    page.get_by_role("button", name="FX Preview", exact=True).click()
+    cover_stage = page.get_by_test_id("lyric-stage-cover")
+    lyrics_stage = page.get_by_test_id("lyric-stage-lyrics")
+    expect(cover_stage).to_have_attribute("style", re.compile(r"rotateY\(16deg\)"))
+    expect(lyrics_stage.get_by_text("第二行翻译")).to_be_attached()
+    row = lyrics_stage.get_by_text("第二行翻译").locator("..")
+    expect(lyrics_stage).to_have_css("mask-image", "none")
+    expect(row).to_have_css("filter", "none")
+    expect(row).to_have_css("transform", "none")
+    expect(row.locator("..")).to_have_css("transform", "none")
+    lab.get_by_test_id("fx-param-stage_motion").press("Home")
+    lab.get_by_test_id("fx-param-stage_cover_tilt").press("End")
+    expect(cover_stage).to_have_attribute("style", re.compile(r"rotateY\(45deg\)"))
+    lab.get_by_test_id("fx-param-stage_lyrics_tilt").press("Home")
+    expect(lyrics_stage).to_have_css("transform", "none")
+    lab.get_by_test_id("fx-param-stage_row_height").press("End")
+    lab.get_by_test_id("fx-param-stage_context_opacity").press("Home")
+    lab.get_by_test_id("fx-param-stage_scroll_speed").press("End")
+    expect(row).to_have_css("height", "180px")
+    expect(row).to_have_css("opacity", "0")
+    lab.get_by_test_id("fx-param-bg_blur").press("Home")
+    lab.get_by_test_id("fx-param-stage_bg_brightness").press("End")
+    background = page.get_by_test_id("lyric-stage-background")
+    expect(background).to_have_css("filter", "blur(0px) brightness(1) saturate(1.4)")
+    lyrics_transform = lyrics_stage.evaluate("el => getComputedStyle(el).transform")
+    lab.get_by_role("button", name="3D 悬浮", exact=True).click()
+    expect(cover_stage).to_have_attribute("style", re.compile(r"rotateX\(8deg\)"))
+    lab.get_by_role("button", name="鼓点脉冲", exact=True).click()
+    pulse = page.get_by_test_id("lyric-stage-cover-pulse")
+    expect(pulse.get_by_test_id("lyric-stage-cover")).to_have_count(1)
+    expect(pulse.get_by_test_id("lyric-stage-lyrics")).to_have_count(0)
+    expect(pulse.get_by_test_id("lyric-stage-background")).to_have_count(0)
+    expect(lyrics_stage).to_have_css("transform", lyrics_transform)
+    assert "visual_params" not in json.loads(path.read_text())["songs"][0]
+
+    lab.get_by_test_id("fx-apply-song").click()
+    expect(lab.get_by_role("status")).to_have_text("已应用到曲目")
+    saved = json.loads(path.read_text())["songs"][0]["visual_params"]
+    assert saved["stage_cover_tilt"] == 45
+    assert saved["stage_context_opacity"] == 0
+    assert saved["stage_scroll_speed"] == 200
+    assert saved["stage_bg_brightness"] == 100
+    _reload_and_hydrate(page)
+    expect(lab.get_by_test_id("fx-param-stage_cover_tilt")).to_have_value("45")
+    expect(lab.get_by_test_id("fx-param-stage_context_opacity")).to_have_value("0")
+    runtime.assert_clean()
+
+
 def test_fx_preview_aura_has_visible_amplitude(browser_page, seeded_playlist):
     _seed_sync_lyrics_media(seeded_playlist)
     page, url, runtime = browser_page
@@ -2794,6 +2855,56 @@ def test_source_track_details_downloads_audio_and_lyrics(browser_page, seeded_pl
     runtime.assert_clean()
 
 
+@pytest.mark.parametrize("has_word_timing", [True, False])
+def test_source_track_right_click_downloads_only_lyrics(browser_page, seeded_playlist, monkeypatch, has_word_timing):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    playlist_path = seeded_playlist / "playlist.json"
+    playlist = json.loads(playlist_path.read_text(encoding="utf-8"))
+    song = playlist["songs"][0]
+    song.update(netease_id="12345", qq_music_id=None, lyrics_path="", audio_path="")
+    save_playlist(playlist, playlist_path)
+    monkeypatch.setattr(
+        netease_mod,
+        "fetch_netease_lyric_tracks",
+        lambda _song_id: netease_mod.NeteaseLyricTracks(
+            original="[00:01.00]Line lyric",
+            word_timing="[1000,500](1000,250,0)Word (1250,250,0)lyric" if has_word_timing else "",
+        ),
+    )
+    audio_requests = []
+    page.on("request", lambda request: audio_requests.append(request.url) if "/api/netease_audio/download" in request.url else None)
+
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-source").click()
+    action = page.get_by_test_id("track-download-music")
+    with page.expect_response(lambda response: "/api/lyrics/0" in response.url and response.request.method == "POST") as result:
+        action.click(button="right")
+    response = result.value
+    assert response.ok
+    payload = response.json()
+    assert payload["has_word_timing"] is has_word_timing
+    if has_word_timing:
+        assert [word["text"] for word in payload["lines"][0]["words"]] == ["Word ", "lyric"]
+    else:
+        assert "words" not in payload["lines"][0]
+    expect(page.get_by_role("menuitem", name="仅下载歌词")).to_have_count(0)
+    lyric_format = "逐词歌词" if has_word_timing else "普通 LRC 歌词"
+    expect(page.get_by_text(f"已下载 1 句{lyric_format}")).to_be_visible()
+
+    page.get_by_test_id("tab-trim").click()
+    expect(page.get_by_test_id("lyrics-panel")).to_contain_text("Word lyric" if has_word_timing else "Line lyric")
+    page.get_by_test_id("lyrics-offset-plus").click()
+    with page.expect_response(lambda response: "/api/playlist" in response.url and response.request.method == "POST" and response.ok):
+        page.get_by_test_id("apply-trim-save-btn").click()
+    saved_song = json.loads(playlist_path.read_text(encoding="utf-8"))["songs"][0]
+    assert saved_song["lyrics_path"] == payload["lyrics_path"]
+    assert saved_song["audio_path"] == ""
+    assert audio_requests == []
+    runtime.assert_clean()
+
+
 def test_source_can_synthesize_cover_video_without_a_preview(browser_page, seeded_playlist, monkeypatch):
     from playwright.sync_api import expect
     from backend import preprocess
@@ -2897,6 +3008,38 @@ def test_source_can_download_a_direct_url_from_candidate_panel(browser_page, see
         redownload.click()
     assert queued[1]["quality"] == "720"
     assert queued[1]["force"] is True
+    runtime.assert_clean()
+
+
+def test_video_binding_syncs_while_another_tab_edits_trim(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    editor, url, runtime = browser_page
+    binder = editor.context.new_page()
+    _goto_studio(editor, url)
+    _goto_studio(binder, url)
+    editor.get_by_test_id("tab-trim").click()
+    trim_in = editor.get_by_test_id("io-in-box")
+    trim_in.get_by_role("button", name="Nudge later", exact=True).click()
+    expect(trim_in.locator(".io-readout")).to_have_text("0:01.1")
+
+    binder.get_by_test_id("tab-source").click()
+    new_url = "https://youtu.be/NewVideo001"
+    binder.get_by_test_id("cand-search-input").fill(new_url)
+    with binder.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):
+        binder.get_by_test_id("cand-save-btn").click()
+
+    editor.get_by_test_id("tab-source").click()
+    expect(editor.get_by_test_id("cand-bay").get_by_text("已绑定 · 待下载", exact=True).first).to_be_visible()
+    editor.get_by_test_id("tab-trim").click()
+    expect(trim_in.locator(".io-readout")).to_have_text("0:01.1")
+    with editor.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok) as saved:
+        editor.get_by_test_id("apply-trim-save-btn").click()
+    changes = saved.value.request.post_data_json["changes"]
+    assert all("youtube_url" not in fields for fields in changes["songs"].values())
+    song = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))["songs"][0]
+    assert song["youtube_url"] == new_url
+    assert song["start"] == "0:01.1"
     runtime.assert_clean()
 
 
@@ -3131,6 +3274,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     menu.get_by_role("button", name=re.compile(r"导入网易云|网易云歌单")).click()
     _assert_modal_unobstructed(page, "modal-netease-import", ("modal-close-btn",))
     import_dialog = page.get_by_test_id("modal-netease-import")
+    assert import_dialog.get_by_role("spinbutton", name=re.compile(r"TRACK LIMIT")).input_value() == "0"
     for field in import_dialog.locator(".te-input").all():
         assert field.evaluate("""el => {
           const style = getComputedStyle(el);
@@ -3807,6 +3951,54 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
             page.keyboard.press("Escape")
             page.get_by_test_id("modal-netease-import").wait_for(state="hidden", timeout=3000)
 
+    runtime.assert_clean()
+
+
+def test_netease_status_distinguishes_lx_configuration_from_login(browser_page):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    account = {"logged_in": False, "nickname": "", "user_id": 0, "vip_type": 0, "vip_label": ""}
+    qr_checks = iter(["scanned", "success"])
+
+    def poll_approval(route):
+        if next(qr_checks) == "scanned":
+            route.fulfill(json={"status": "scanned", "message": "已扫码，请在手机端确认登录"})
+            return
+        account.update(logged_in=True, nickname="Test User", user_id=123)
+        route.fulfill(json={"status": "success", "message": "登录成功", "user": account})
+
+    page.route("**/api/netease/auth/status", lambda route: route.fulfill(json=account))
+    page.route("**/api/netease/auth/qr/generate", lambda route: route.fulfill(json={
+        "unikey": "test-key", "qr_url": "https://music.163.com/login?codekey=test-key",
+    }))
+    page.route(re.compile(r"/api/netease/auth/qr/poll\?"), poll_approval)
+    page.route("**/api/netease_audio/config", lambda route: route.fulfill(json={
+        "configured": True, "lx_configured": True, "netease_logged_in": account["logged_in"],
+        "api_url": "", "api_key_masked": "", "default_quality": "flac", "qualities": ["flac"],
+    }))
+    _goto_studio(page, url)
+
+    def open_settings():
+        page.get_by_test_id("batch-menu-btn").click()
+        settings = page.get_by_role("button", name="网易云音源设置")
+        expect(settings.locator(".te-led")).to_have_class(f'te-led {"green" if account["logged_in"] else "amber"}')
+        settings.click()
+
+    open_settings()
+    status = page.get_by_test_id("netease-audio-source-status")
+    expect(status).to_have_text("仅配置 LX")
+    expect(status.locator(".te-led")).to_have_class("te-led amber")
+    expect(page.get_by_test_id("netease-auth-connected")).to_have_count(0)
+    expect(page.get_by_test_id("netease-qr-message")).to_have_text("已扫码，请在手机端确认登录")
+    expect(status).to_have_text("网易云已登录")
+    expect(page.get_by_test_id("netease-auth-connected")).to_contain_text("Test User")
+
+    _reload_and_hydrate(page, has_songs=True)
+    open_settings()
+    expect(status).to_have_text("网易云已登录")
+    expect(status.locator(".te-led")).to_have_class("te-led green")
+    expect(page.get_by_test_id("netease-auth-connected")).to_contain_text("Test User")
     runtime.assert_clean()
 
 
@@ -4730,6 +4922,7 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     sequence_mode.click()
     assert sequence_mode.get_attribute("aria-selected") == "true"
     assert track_mode.get_attribute("aria-selected") == "false"
+    _expect_exact(page.get_by_test_id("export-size-estimate"), "· ≈ 11 MB")
     page.get_by_test_id("rack-song-0").click()
     editor = page.locator(".sequence-monitor").get_by_test_id("reason-textarea")
     editor.wait_for()

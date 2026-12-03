@@ -13,7 +13,7 @@ from backend.settings import settings
 class _FakeResp:
     def __init__(self, payload: dict, cookies: dict[str, str] | None = None):
         self._payload = payload
-        self.cookies = cookies or {}
+        self.cookies = netease_auth_mod.requests.cookies.cookiejar_from_dict(cookies or {})
 
     def json(self):
         return self._payload
@@ -32,11 +32,17 @@ def test_crypto_helpers_return_expected_fields():
 def test_netease_qr_login_and_logout_endpoints(client, isolated_env, monkeypatch):
     assert client.get("/api/netease/auth/status").json()["logged_in"] is False
 
+    polls = iter([802, 803])
+
     def fake_post(url, **kwargs):
         if "qrcode/unikey" in url:
+            assert url == "https://interface3.music.163.com/eapi/login/qrcode/unikey"
             return _FakeResp({"code": 200, "unikey": "test-key-123"})
         if "qrcode/client/login" in url:
-            return _FakeResp({"code": 803}, cookies={"MUSIC_U": "secret-token", "__csrf": "abc"})
+            assert url == "https://interface3.music.163.com/eapi/login/qrcode/client/login"
+            code = next(polls)
+            cookies = {"MUSIC_U": "secret-token", "__csrf": "abc"} if code == 803 else {}
+            return _FakeResp({"code": code}, cookies=cookies)
         if "nuser/account/get" in url:
             return _FakeResp({
                 "code": 200,
@@ -54,8 +60,12 @@ def test_netease_qr_login_and_logout_endpoints(client, isolated_env, monkeypatch
         "qr_url": "https://music.163.com/login?codekey=test-key-123",
     }
 
+    scanned = client.get("/api/netease/auth/qr/poll", params={"unikey": "test-key-123"})
+    assert scanned.json()["status"] == "scanned"
+    assert not settings.netease_cookies_file.exists()
     poll = client.get("/api/netease/auth/qr/poll", params={"unikey": "test-key-123"})
     assert poll.status_code == 200
+    assert poll.headers["cache-control"] == "no-store"
     body = poll.json()
     assert body["status"] == "success"
     assert body["user"]["logged_in"] is True
@@ -71,6 +81,14 @@ def test_netease_qr_login_and_logout_endpoints(client, isolated_env, monkeypatch
     assert out.status_code == 200
     assert not settings.netease_cookies_file.exists()
     assert client.get("/api/netease/auth/status").json()["logged_in"] is False
+
+
+def test_qr_confirmation_without_credentials_does_not_report_success(client, isolated_env, monkeypatch):
+    monkeypatch.setattr(netease_auth_mod.requests, "post", lambda *args, **kwargs: _FakeResp({"code": 803}))
+    result = client.get("/api/netease/auth/qr/poll", params={"unikey": "missing-key"})
+    assert result.json()["status"] == "error"
+    assert "未返回登录凭据" in result.json()["message"]
+    assert not settings.netease_cookies_file.exists()
 
 
 def test_fetch_audio_url_prefers_netease_and_falls_back_on_trial(isolated_env, monkeypatch):
@@ -127,6 +145,35 @@ def test_fetch_audio_url_uses_netease_account_directly(isolated_env, monkeypatch
     assert actual_q == "flac"
 
 
+@pytest.mark.parametrize("logged_in", [False, True])
+def test_disabled_lx_endpoint_skips_quality_retries_and_uses_account_if_available(isolated_env, monkeypatch, logged_in):
+    if logged_in:
+        netease_auth_mod.save_netease_cookies({"MUSIC_U": "tok"})
+    requests = []
+    logs = []
+
+    def fake_lx_post(url, **kwargs):
+        requests.append(kwargs["json"]["quality"])
+        return _FakeResp({"code": 403, "message": "外部接口已停用，请使用官方客户端"})
+
+    monkeypatch.setattr(netease_audio_mod.requests, "post", fake_lx_post)
+    monkeypatch.setattr(
+        netease_auth_mod, "fetch_netease_account_audio_url", lambda **kwargs: ("https://m8.music.126.net/full.flac", "flac")
+    )
+    cfg = {"api_url": "https://lx.example", "api_key": "k", "source_priority": "lx_first"}
+
+    if logged_in:
+        assert netease_audio_mod.fetch_netease_audio_url(186016, "flac", config=cfg, log_fn=logs.append) == (
+            "https://m8.music.126.net/full.flac", "flac"
+        )
+        assert any("回退至 网易云账号" in log for log in logs)
+    else:
+        with pytest.raises(RuntimeError, match="LX 自定义音源已停用外部接口.*扫码登录"):
+            netease_audio_mod.fetch_netease_audio_url(186016, "flac", config=cfg, log_fn=logs.append)
+    assert requests == ["flac"]
+    assert all("降级音质" not in log for log in logs)
+
+
 def test_download_qq_binding_uses_lx_tx_even_with_legacy_netease_id(tmp_path, monkeypatch):
     cfg = {"api_url": "https://lx.example", "api_key": "key", "default_quality": "master"}
     monkeypatch.setattr(netease_audio_mod, "load_music_source_config", lambda: cfg)
@@ -151,7 +198,7 @@ def test_download_qq_binding_uses_lx_tx_even_with_legacy_netease_id(tmp_path, mo
     assert (tmp_path / song.audio_path).read_bytes().startswith(b"ID3")
 
 
-def test_fetch_playlist_hydrates_truncated_tracks_beyond_ten(monkeypatch):
+def test_fetch_playlist_hydrates_truncated_tracks_beyond_ten(monkeypatch, tmp_path):
     import json
     from backend import netease as netease_mod
 
@@ -178,11 +225,13 @@ def test_fetch_playlist_hydrates_truncated_tracks_beyond_ten(monkeypatch):
 
     monkeypatch.setattr(netease_mod.requests, "post", fake_post)
 
-    pl_data = netease_mod.fetch_playlist_data("999999", limit=65)
-    assert len(pl_data["tracks"]) == 65
-    songs = netease_mod.convert_tracks_to_songs(pl_data["tracks"], limit=65)
+    target = tmp_path / "playlist.json"
+    assert netease_mod.import_netease_playlist("999999", output_path=target) == (65, "65 Songs")
+    songs = json.loads(target.read_text(encoding="utf-8"))["songs"]
     assert len(songs) == 65
     assert songs[0]["title"] == "Track 0"
     assert songs[64]["title"] == "Track 64"
     assert songs[64]["artist"] == "Artist 64"
     assert songs[64]["album"] == "Alb"
+
+    assert netease_mod.import_netease_playlist("999999", limit=10, output_path=target) == (10, "65 Songs")

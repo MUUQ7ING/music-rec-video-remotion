@@ -14,7 +14,7 @@ export function NeteaseImportModal() {
   } = useStudioStore();
 
   const [url, setUrl] = useState('');
-  const [limitText, setLimitText] = useState('10');
+  const [limitText, setLimitText] = useState('0');
   const [append, setAppend] = useState(false);
   const [separate, setSeparate] = useState(false);
   const [savingProjects, setSavingProjects] = useState(false);
@@ -22,13 +22,8 @@ export function NeteaseImportModal() {
 
   if (!showNeteaseModal) return null;
 
-  const parsedLimit = (() => {
-    const trimmed = limitText.trim();
-    if (!trimmed) return 10;
-    const n = parseInt(trimmed, 10);
-    if (!Number.isFinite(n) || n < 0) return 10;
-    return Math.min(500, n);
-  })();
+  const parsedLimit = Number(limitText);
+  const validLimit = Number.isInteger(parsedLimit) && parsedLimit >= 0 && parsedLimit <= 500;
 
   const handleSubmit = async () => {
     if (separate) {
@@ -91,8 +86,9 @@ export function NeteaseImportModal() {
 
           <div className="field-grid-2">
             <div className="field">
-              <label className="field-label">TRACK LIMIT (0 = 全部)</label>
+              <label className="field-label" htmlFor="netease-track-limit">TRACK LIMIT (0 = 全部，最多 500 首)</label>
               <input
+                id="netease-track-limit"
                 type="number"
                 min="0"
                 max="500"
@@ -126,7 +122,7 @@ export function NeteaseImportModal() {
           </TactileButton>
           <TactileButton
             variant="accent"
-            disabled={importingNetease || savingProjects || !url.trim()}
+            disabled={importingNetease || savingProjects || !url.trim() || !validLimit}
             onClick={() => handleSubmit()}
           >
             {importingNetease || savingProjects ? '导入中...' : '确认导入'}

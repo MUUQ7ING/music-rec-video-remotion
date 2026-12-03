@@ -50,7 +50,7 @@ export type VisualEffectMode =
   | 'lyric_stage';
 
 export type VisualModifierId =
-  | 'beat_pulse' | 'float_3d' | 'glitch' | 'retro_crt'
+  | 'beat_pulse' | 'float_3d' | 'glitch' | 'retro_crt' | 'vinyl_sleeve'
   | 'spectrum_terrain' | 'background_particles' | 'flow_lyrics' | 'waveform_aura' | 'cyber_hud' | 'grid_background'
   | 'radial_spectrum' | 'led_vu_matrix' | 'neon_ribbons';
 
@@ -104,6 +104,7 @@ export interface LyricLine {
 
 export interface LyricsResponse {
   netease_id?: string;
+  lyrics_path?: string;
   title?: string;
   artist?: string;
   has_translation?: boolean;
@@ -220,6 +221,7 @@ export const VISUAL_MODIFIER_OPTIONS: Array<{ id: VisualModifierId; label: strin
   { id: 'float_3d', label: '3D 悬浮', code: '3D' },
   { id: 'glitch', label: '赛博故障', code: 'GLITCH' },
   { id: 'retro_crt', label: '复古胶片', code: 'CRT' },
+  { id: 'vinyl_sleeve', label: '封面叠黑胶', code: 'VINYL' },
   { id: 'spectrum_terrain', label: '频谱地形', code: 'TERRAIN' },
   { id: 'background_particles', label: '背景粒子', code: 'DUST' },
   { id: 'flow_lyrics', label: '流光歌词', code: 'FLOW' },

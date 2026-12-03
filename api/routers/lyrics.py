@@ -23,7 +23,7 @@ def get_song_lyrics(index: int):
     if lyrics_path and os.path.isfile(lyrics_path):
         try:
             with open(lyrics_path, "r", encoding="utf-8") as handle:
-                return json.load(handle)
+                return {**json.load(handle), "lyrics_path": song.lyrics_path}
         except Exception:
             pass
     return {"lines": [], "has_translation": False}
@@ -40,14 +40,18 @@ def fetch_single_lyrics(index: int):
         song, settings.base_dir, force=True, log=tasks.log
     )
     if output and output.is_file():
-        latest = schema.load_playlist(settings.playlist_file)
-        save_idx = playlist_service.resolve_song_index(latest.songs, index, song_key)
-        if save_idx is not None:
+        with playlist_service.playlist_lock:
+            latest = schema.load_playlist(settings.playlist_file)
+            if getattr(latest, "project_id", "default") != getattr(playlist, "project_id", "default"):
+                raise HTTPException(status_code=409, detail="当前影片项目已切换")
+            save_idx = playlist_service.resolve_song_index(latest.songs, index, song_key)
+            if save_idx is None:
+                raise HTTPException(status_code=409, detail="曲目已变更")
             latest_song = latest.songs[save_idx]
             if song.netease_id and not latest_song.netease_id:
                 latest_song.netease_id = song.netease_id
             if song.lyrics_path:
                 latest_song.lyrics_path = song.lyrics_path
             schema.save_playlist(latest, settings.playlist_file)
-        return json.loads(output.read_text(encoding="utf-8"))
+        return {**json.loads(output.read_text(encoding="utf-8")), "lyrics_path": song.lyrics_path}
     return {"lines": [], "has_translation": False}

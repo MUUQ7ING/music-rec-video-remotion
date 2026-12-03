@@ -1,25 +1,6 @@
 import { staticFile } from 'remotion';
 
-export function parseTime(t: string | number | undefined): number {
-  if (typeof t === 'number') {
-    return Number.isFinite(t) ? t : 0;
-  }
-  const clean = String(t ?? '0').trim();
-  if (!clean) return 0;
-  const parts = clean.split(':');
-  if (parts.length === 2) {
-    return parseInt(parts[0], 10) * 60 + parseFloat(parts[1]);
-  }
-  if (parts.length === 3) {
-    return (
-      parseInt(parts[0], 10) * 3600 +
-      parseInt(parts[1], 10) * 60 +
-      parseFloat(parts[2])
-    );
-  }
-  const val = parseFloat(clean);
-  return Number.isFinite(val) ? val : 0;
-}
+export { parseTime } from './clipTime';
 
 export function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -38,12 +19,6 @@ export function resolveAssetUrl(
     return `${mediaBaseUrl.replace(/\/+$/, '')}/${clean}`;
   }
   return staticFile(clean);
-}
-
-export function getSongDurationSecs(start: string | number, end: string | number): number {
-  const s = parseTime(start);
-  const e = parseTime(end);
-  return Math.max(1, e - s);
 }
 
 export function visualWidth(str: string): number {

@@ -9,6 +9,7 @@ import string
 import tempfile
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlencode
 
 import requests
 from Cryptodome.Cipher import AES
@@ -154,9 +155,9 @@ def _vip_label(vip_type: int) -> str:
 
 def generate_netease_qr() -> dict:
     resp = requests.post(
-        "https://music.163.com/weapi/login/qrcode/unikey",
-        headers=WEAPI_HEADERS,
-        data=weapi_encrypt({"type": 1}),
+        "https://interface3.music.163.com/eapi/login/qrcode/unikey",
+        headers=EAPI_HEADERS,
+        data=eapi_encrypt("/api/login/qrcode/unikey", {"type": 3}),
         timeout=12,
     )
     body = resp.json()
@@ -165,11 +166,11 @@ def generate_netease_qr() -> dict:
         raise RuntimeError(f"生成网易云二维码失败: {body.get('message') or body.get('code')}")
     return {
         "unikey": unikey,
-        "qr_url": f"https://music.163.com/login?codekey={unikey}",
+        "qr_url": f"https://music.163.com/login?{urlencode({'codekey': unikey})}",
     }
 
 
-def get_netease_login_status(path: str | Path | None = None) -> dict:
+def _get_netease_login_status(cookies: dict[str, str]) -> dict:
     empty = {
         "logged_in": False,
         "nickname": "",
@@ -177,26 +178,16 @@ def get_netease_login_status(path: str | Path | None = None) -> dict:
         "vip_type": 0,
         "vip_label": "",
     }
-    cookies = load_netease_cookies(path)
     if not cookies.get("MUSIC_U"):
         return empty
-    try:
-        resp = requests.post(
-            "https://music.163.com/weapi/w/nuser/account/get",
-            headers=WEAPI_HEADERS,
-            cookies=cookies,
-            data=weapi_encrypt({}),
-            timeout=10,
-        )
-        body = resp.json()
-    except Exception:
-        return {
-            "logged_in": True,
-            "nickname": "网易云用户",
-            "user_id": 0,
-            "vip_type": 0,
-            "vip_label": "",
-        }
+    resp = requests.post(
+        "https://music.163.com/weapi/w/nuser/account/get",
+        headers=WEAPI_HEADERS,
+        cookies=cookies,
+        data=weapi_encrypt({}),
+        timeout=10,
+    )
+    body = resp.json()
     account = body.get("account") or {}
     profile = body.get("profile") or {}
     if body.get("code") != 200 or not profile:
@@ -211,11 +202,24 @@ def get_netease_login_status(path: str | Path | None = None) -> dict:
     }
 
 
+def get_netease_login_status(path: str | Path | None = None) -> dict:
+    try:
+        return _get_netease_login_status(load_netease_cookies(path))
+    except (requests.RequestException, ValueError):
+        return {
+            "logged_in": True,
+            "nickname": "网易云用户",
+            "user_id": 0,
+            "vip_type": 0,
+            "vip_label": "",
+        }
+
+
 def poll_netease_qr(unikey: str, path: str | Path | None = None) -> dict:
     resp = requests.post(
-        "https://music.163.com/weapi/login/qrcode/client/login",
-        headers=WEAPI_HEADERS,
-        data=weapi_encrypt({"key": unikey, "type": 1}),
+        "https://interface3.music.163.com/eapi/login/qrcode/client/login",
+        headers=EAPI_HEADERS,
+        data=eapi_encrypt("/api/login/qrcode/client/login", {"key": unikey, "type": 3}),
         timeout=12,
     )
     body = resp.json()
@@ -227,11 +231,16 @@ def poll_netease_qr(unikey: str, path: str | Path | None = None) -> dict:
     if code == 802:
         return {"status": "scanned", "message": "已扫码，请在手机端确认登录"}
     if code == 803:
-        cookies = {k: v for k, v in resp.cookies.items() if v}
+        cookies = resp.cookies.get_dict()
         if not cookies.get("MUSIC_U"):
-            raise RuntimeError("扫码登录未返回 MUSIC_U 凭证")
+            return {"status": "error", "message": "手机已确认，但网易云未返回登录凭据，请刷新二维码后重试"}
+        try:
+            user = _get_netease_login_status(cookies)
+        except (requests.RequestException, ValueError):
+            return {"status": "error", "message": "手机已确认，暂时无法验证网易云账号，请刷新二维码后重试"}
+        if not user["logged_in"]:
+            return {"status": "error", "message": "手机已确认，但网易云未验证该登录会话，请刷新二维码后重试"}
         save_netease_cookies(cookies, path)
-        user = get_netease_login_status(path)
         return {"status": "success", "message": "登录成功", "user": user}
     return {
         "status": "error",

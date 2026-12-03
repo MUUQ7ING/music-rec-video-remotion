@@ -18,7 +18,7 @@ import { NeteaseImportModal } from './components/modals/NeteaseImportModal';
 import { Toast } from './components/ui/Toast';
 import { ControlTooltip } from './components/ui/ControlTooltip';
 import { StudioProvider, useStudioStore } from './state/useStudioStore';
-import { formatSongDuration } from './utils/time';
+import { formatEstimatedExportSize, formatSongDuration } from './utils/time';
 import { EmptyStateView } from './views/EmptyStateView';
 import { IntroGlobalView } from './views/IntroGlobalView';
 import { MonitorTrimView } from './views/MonitorTrimView';
@@ -190,6 +190,9 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
                 <div className="deck-bar-right mono">
                   <span>{songs.length} {songs.length === 1 ? 'TRACK' : 'TRACKS'}</span>
                   <span>· {playlist.fps || 60} FPS</span>
+                  <span title="预计导出 MP4 大小，实际大小取决于画面内容" data-testid="export-size-estimate">
+                    · ≈ {formatEstimatedExportSize(playlist)}
+                  </span>
                 </div>
               ) : activeSong && (
                 <div className="deck-bar-right mono">

@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from backend import tasks as tasks_mod
+from backend import playlist_service, tasks as tasks_mod
 
 router = APIRouter()
 
@@ -26,15 +26,26 @@ def clear_logs_api():
 def events_api():
     async def stream():
         subscriber, snapshot = tasks_mod.tasks.subscribe()
+        revision = playlist_service.playlist_revision()
+        loop = asyncio.get_running_loop()
+        last_sent = loop.time()
         try:
             yield f"data: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
             while True:
                 try:
-                    snapshot = await asyncio.wait_for(subscriber.get(), timeout=15)
+                    snapshot = await asyncio.wait_for(subscriber.get(), timeout=1)
                 except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
+                    if loop.time() - last_sent >= 15:
+                        last_sent = loop.time()
+                        yield ": keepalive\n\n"
                 else:
+                    last_sent = loop.time()
                     yield f"data: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
+                current_revision = playlist_service.playlist_revision()
+                if current_revision != revision:
+                    revision = current_revision
+                    last_sent = loop.time()
+                    yield "event: playlist-changed\ndata: {}\n\n"
         finally:
             tasks_mod.tasks.unsubscribe(subscriber)
 

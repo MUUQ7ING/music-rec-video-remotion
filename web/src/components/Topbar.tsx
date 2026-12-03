@@ -59,7 +59,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
   const ledTone = chipLabel === 'SAVED' ? 'green' : chipLabel === 'SAVING' ? 'amber' : 'red';
   const ledPulse = chipLabel === 'UNSAVED' ? ' pulse' : '';
 
-  const authReady = biliUser.logged_in && neteaseAudioCfg.configured;
+  const authReady = biliUser.logged_in && neteaseAudioCfg.netease_logged_in;
 
   return (
     <header className="topbar">

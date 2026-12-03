@@ -248,6 +248,12 @@ def _fetch_lx_audio_url(
                     continue
                 break
 
+            message = str(body.get("message") or body.get("msg") or "")
+            if "外部接口已停用" in message:
+                if source == "tx":
+                    raise RuntimeError("LX 自定义音源已停用外部接口，请更换支持 QQ 音乐的音源")
+                raise RuntimeError("LX 自定义音源已停用外部接口，请在「网易云音源」扫码登录网易云账号，或更换可用音源")
+
             code = body.get("code")
             try:
                 code_num = int(code)
@@ -267,7 +273,7 @@ def _fetch_lx_audio_url(
                     continue
                 raise RuntimeError("音源请求过速 (429)，请稍后再试")
 
-            msg = body.get("message") or f"code={code_num}"
+            msg = message or f"code={code_num}"
             last_error = f"音质 {q} 获取失败 ({msg})"
             if auto_fallback and q != candidates[-1]:
                 log(f"[网易云音源] {last_error}，自动尝试降级音质...")

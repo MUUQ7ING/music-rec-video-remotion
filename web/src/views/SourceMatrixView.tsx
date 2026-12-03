@@ -52,6 +52,8 @@ export function SourceMatrixView() {
     uploadLocalFile,
     downloadSingle,
     downloadNeteaseAudioSingle,
+    refetchLyrics,
+    loadingLyrics,
     dirty,
     isSaving,
     saveMeta,
@@ -193,7 +195,24 @@ export function SourceMatrixView() {
             )}
             {musicBound && (
               <>
-                <IconKey icon="download" label="下载音乐和歌词" size="xs" data-testid="track-download-music" disabled={isSaving} onClick={downloadMusic} />
+                <IconKey
+                  icon="download"
+                  label="下载音乐和歌词"
+                  title="下载音乐和歌词 · 右键直接下载歌词"
+                  size="xs"
+                  data-testid="track-download-music"
+                  disabled={isSaving}
+                  onClick={downloadMusic}
+                  onContextMenu={event => {
+                    event.preventDefault();
+                    if (!loadingLyrics) void refetchLyrics();
+                  }}
+                  onKeyDown={event => {
+                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                    event.preventDefault();
+                    if (!loadingLyrics) void refetchLyrics();
+                  }}
+                />
                 <IconKey
                   icon={rebinding ? 'close' : 'search'}
                   label={rebinding ? '取消重新搜歌' : '重新搜歌绑定'}
@@ -257,8 +276,8 @@ export function SourceMatrixView() {
                   <span className="mono">
                     {showCandidateGallery
                       ? `${activeCandidates.length} RESULTS`
-                      : lockedCandidate || activeSong.youtube_url
-                        ? 'LOCKED'
+                      : activeSong.youtube_url
+                        ? sourceCanPlayVideo ? '已绑定' : '已绑定 · 待下载'
                         : sourceCanPlayVideo
                           ? 'CACHED'
                           : 'STANDBY'}

@@ -65,7 +65,7 @@ export function BatchDrawer() {
         onClick={() => openNeteaseAudioModal()}
       >
         <span>网易云音源设置</span>
-        <span className={neteaseAudioCfg.configured ? 'te-led green' : 'te-led amber'} />
+        <span className={neteaseAudioCfg.netease_logged_in ? 'te-led green' : 'te-led amber'} />
       </TactileButton>
 
       <TactileButton customLayout type="button" className="tools-item" disabled={busy || importingCookies} onClick={() => cookieInput.current?.click()}>

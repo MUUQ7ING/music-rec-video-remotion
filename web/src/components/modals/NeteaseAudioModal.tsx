@@ -48,7 +48,7 @@ export function NeteaseAudioModal() {
   const stopPoll = useCallback(() => {
     epochRef.current += 1;
     if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current);
+      window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
     }
   }, []);
@@ -64,7 +64,8 @@ export function NeteaseAudioModal() {
       if (epochRef.current !== epoch) return;
       setQrUrl(data.qr_url);
       setQrMessage('请使用网易云音乐 App 扫码');
-      pollTimerRef.current = window.setInterval(async () => {
+      const checkLogin = async () => {
+        pollTimerRef.current = null;
         if (epochRef.current !== epoch) return;
         try {
           const poll = await pollNeteaseQrApi(data.unikey);
@@ -74,15 +75,18 @@ export function NeteaseAudioModal() {
             stopPoll();
             if (poll.user) setUser(poll.user);
             await refreshNeteaseAudioCfg();
+            return;
           } else if (poll.status === 'expired' || poll.status === 'error') {
             stopPoll();
+            return;
           }
-        } catch {
-          if (epochRef.current === epoch) {
-            setQrMessage('轮询失败，请点击刷新重试');
-          }
+        } catch (error) {
+          if (epochRef.current !== epoch) return;
+          setQrMessage(error instanceof Error ? error.message : '暂时无法查询网易云扫码状态，正在重试');
         }
-      }, 2000);
+        if (epochRef.current === epoch) pollTimerRef.current = window.setTimeout(checkLogin, 2000);
+      };
+      pollTimerRef.current = window.setTimeout(checkLogin, 2000);
     } catch (err) {
       if (epochRef.current === epoch) {
         setQrMessage(err instanceof Error ? err.message : '生成二维码失败');
@@ -96,6 +100,7 @@ export function NeteaseAudioModal() {
 
   useEffect(() => {
     if (!showNeteaseAudioModal) {
+      setUser(EMPTY_USER);
       stopPoll();
       return;
     }
@@ -203,10 +208,11 @@ export function NeteaseAudioModal() {
           <div className="panel-head-group">
             <span className="modal-title">NETEASE AUDIO SOURCE</span>
             <Badge
-              tone={neteaseAudioCfg.configured ? 'green' : 'default'}
-              led={neteaseAudioCfg.configured ? 'green' : 'amber'}
+              tone={user.logged_in ? 'green' : 'default'}
+              led={user.logged_in ? 'green' : 'amber'}
+              testId="netease-audio-source-status"
             >
-              {neteaseAudioCfg.configured ? 'READY' : 'UNCONFIGURED'}
+              {user.logged_in ? '网易云已登录' : neteaseAudioCfg.lx_configured ? '仅配置 LX' : '网易云未登录'}
             </Badge>
           </div>
           <TactileButton

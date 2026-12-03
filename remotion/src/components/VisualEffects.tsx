@@ -32,6 +32,7 @@ export type VisualEffectType =
   | 'auto'
   | 'mv'
   | 'cover'
+  | 'vinyl_sleeve'
   | 'none'
   | 'beat_pulse'
   | 'ken_burns'
@@ -103,6 +104,7 @@ interface AudioDrivenEffectProps {
   params?: ResolvedVisualParams;
   animateBeat?: boolean;
   float3d?: boolean;
+  coverPulse?: boolean;
   showWave?: boolean;
   showSpectrum?: boolean;
   showRadial?: boolean;
@@ -124,7 +126,7 @@ const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
   dataOffsetInSeconds: number;
 }> = ({
   mode, startSec, coverUrl, children, audioData, dataOffsetInSeconds,
-  params = defaultVisualParams, animateBeat = false, float3d = false, showWave = false, showSpectrum = false,
+  params = defaultVisualParams, animateBeat = false, float3d = false, coverPulse = false, showWave = false, showSpectrum = false,
   showRadial = false, showVu = false, showRibbons = false,
 }) => {
   const frame = useCurrentFrame();
@@ -200,22 +202,22 @@ const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
 
   if (mode === 'beat_pulse') {
     const beat = bassEnergy * params.beat_strength / 100;
-    const scale = 1.02 + beat * 0.12;
+    const scale = (coverPulse ? 1 : 1.02) + beat * 0.12;
     const brightness = 1 + beat * 0.1;
-    return (
-      <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#000' }}>
-        <AbsoluteFill
-          style={{
-            transform: `scale(${scale})`,
-            filter: `brightness(${brightness})`,
-            transformOrigin: 'center center',
-            willChange: 'transform',
-          }}
-        >
-          {children}
-        </AbsoluteFill>
+    const layer = (
+      <AbsoluteFill
+        data-testid={coverPulse ? 'lyric-stage-cover-pulse' : undefined}
+        style={{
+          transform: `scale(${scale})`,
+          filter: `brightness(${brightness})`,
+          transformOrigin: 'center center',
+          willChange: 'transform',
+        }}
+      >
+        {children}
       </AbsoluteFill>
     );
+    return coverPulse ? layer : <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#000' }}>{layer}</AbsoluteFill>;
   }
 
   if (mode === 'glitch') {
@@ -755,10 +757,13 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
     return wrapped;
   };
 
-  if (resolvedEffect === 'cover' || (!hasVideo && (resolvedEffect === 'mv' || (resolvedEffect === 'none' && hasBackdrop)))) {
+  const hasVinylSleeve = activeModifiers.has('vinyl_sleeve') || resolvedEffect === 'vinyl_sleeve';
+
+  if (resolvedEffect === 'cover' || resolvedEffect === 'vinyl_sleeve' || (!hasVideo && (resolvedEffect === 'mv' || (resolvedEffect === 'none' && hasBackdrop)))) {
     return wrapScreenModifiers(
       <AudioCoverStage audioSrc={audioSrc} startSec={startSec} coverUrl={coverUrl} coverBrightness={1}
-        animateBeat={hasBeatPulse} float3d={hasFloat3d} vinylSpin={showRadial} showParticles={false} backdropOverlay={backdrop}
+        animateBeat={hasBeatPulse} float3d={hasFloat3d} vinylSpin={showRadial} vinylSleeve={hasVinylSleeve && !showRadial}
+        showParticles={false} backdropOverlay={backdrop}
         params={params}>{children}</AudioCoverStage>,
     );
   }
@@ -864,7 +869,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
         break;
       }
     }
-    const rowHeight = 122;
+    const rowHeight = params.stage_row_height;
     const viewportH = 560;
     const anchorY = viewportH * 0.36 - rowHeight / 2;
     const lineStartSec = lines[activeIdx]?.time ?? 0;
@@ -872,18 +877,136 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
     const prevIdx = Math.max(0, activeIdx - 1);
     const prevOffset = -(prevIdx * rowHeight) + anchorY;
     const currOffset = -(activeIdx * rowHeight) + anchorY;
-    const scrollSpring = activeIdx === 0 ? 1 : springStep(elapsedSinceLine * 1.35);
-    const targetOffset = prevOffset + (currOffset - prevOffset) * scrollSpring;
+    const scrollSpring = activeIdx === 0 ? 1 : springStep(elapsedSinceLine * 1.35 * params.stage_scroll_speed / 100);
+    const targetOffset = Math.round(prevOffset + (currOffset - prevOffset) * scrollSpring);
+    const lyricsTransform = params.stage_lyrics_tilt === 0 && params.lyrics_scale === 100
+      ? undefined
+      : `rotateY(${-params.stage_lyrics_tilt}deg) scale(${params.lyrics_scale / 100})`;
+    const lyricShadow = '0 1px 2px rgba(0, 0, 0, 0.9), 0 2px 6px rgba(0, 0, 0, 0.65)';
 
     const t = frame / fps;
-    const gentleRotY = 16 + Math.sin(t * 0.6) * 3;
-    const gentleFloatY = Math.sin(t * 0.9) * 6;
+    const motionScale = params.stage_motion / 100;
+    const floatScale = hasFloat3d ? params.float_intensity / 100 : 0;
+    const coverRotX = 2 + Math.cos(t * 0.55) * 6 * floatScale;
+    const coverRotY = params.stage_cover_tilt + Math.sin(t * 0.6) * 3 * motionScale + Math.sin(t * 0.7) * 9 * floatScale;
+    const coverY = Math.sin(t * 0.9) * 6 * motionScale + Math.sin(t * 1.1) * 10 * floatScale;
 
-    const standingStage = (
+    const cover = coverUrl ? (
+      <div
+        data-testid="lyric-stage-cover"
+        data-vinyl-sleeve={hasVinylSleeve ? 'true' : undefined}
+        data-vinyl-spinning={hasVinylSleeve ? (params.vinyl_speed > 0 ? 'true' : 'false') : undefined}
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100%',
+          transform: `perspective(1200px) translate3d(0, ${coverY.toFixed(2)}px, 0) rotateY(${coverRotY.toFixed(2)}deg) rotateX(${coverRotX.toFixed(2)}deg) scale(${params.cover_scale / 100})`,
+          willChange: 'transform',
+        }}
+      >
+        {hasVinylSleeve ? (
+          <div
+            style={{
+              position: 'absolute',
+              left: 230,
+              top: 12,
+              width: 446,
+              height: 446,
+              borderRadius: '50%',
+              overflow: 'hidden',
+              background:
+                'radial-gradient(circle, #141418 0%, #09090c 54%, #1d1d24 64%, #0b0b0e 76%, #1b1b22 88%, #08080a 100%)',
+              boxShadow: '-10px 24px 64px rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(255, 255, 255, 0.14)',
+            }}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                borderRadius: '50%',
+                background:
+                  'repeating-radial-gradient(circle at center, rgba(255, 255, 255, 0.05) 0px, rgba(255, 255, 255, 0.05) 1px, transparent 1px, transparent 5px)',
+                transform: `rotate(${(t * 24 * params.vinyl_speed / 100).toFixed(2)}deg)`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <div
+                style={{
+                  width: '38%',
+                  height: '38%',
+                  borderRadius: '50%',
+                  overflow: 'hidden',
+                  boxShadow: '0 0 0 4px rgba(10, 10, 14, 0.92), 0 0 0 6px rgba(255, 255, 255, 0.18)',
+                }}
+              >
+                <Img
+                  src={coverUrl}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              </div>
+            </div>
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                borderRadius: '50%',
+                background:
+                  'conic-gradient(from 32deg, transparent 0deg, rgba(255, 255, 255, 0.12) 26deg, transparent 56deg, transparent 182deg, rgba(255, 255, 255, 0.08) 212deg, transparent 244deg)',
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                transform: 'translate(-50%, -50%)',
+                backgroundColor: '#09090b',
+                border: '3px solid rgba(255, 255, 255, 0.36)',
+                boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.9)',
+              }}
+            />
+          </div>
+        ) : null}
+        <div
+          style={{
+            position: 'relative',
+            width: 470,
+            height: 470,
+            borderRadius: hasVinylSleeve ? 14 : 22,
+            overflow: 'hidden',
+            boxShadow:
+              '-18px 28px 75px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.22)',
+          }}
+        >
+          <Img
+            src={coverUrl}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+          {hasVinylSleeve ? (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                background:
+                  'linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 2.5%, rgba(0, 0, 0, 0.18) 4%, transparent 8%, transparent 94%, rgba(0, 0, 0, 0.26) 100%)',
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+    ) : null;
+
+    return wrapScreenModifiers(
       <AbsoluteFill style={{ backgroundColor: '#09090b', overflow: 'hidden' }}>
         <AbsoluteFill
+          data-testid="lyric-stage-background"
           style={{
-            filter: 'blur(46px) brightness(0.34) saturate(1.4)',
+            filter: `blur(${46 * params.bg_blur / 100}px) brightness(${params.stage_bg_brightness / 100}) saturate(1.4)`,
             transform: 'scale(1.16)',
           }}
         >
@@ -892,73 +1015,56 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
 
         {backdrop}
 
-        {/* Left: 3D Angled Standing Album Cover */}
         <AbsoluteFill
           style={{
-            left: 110 + width * params.cover_x / 100,
+            left: (hasVinylSleeve ? 76 : 110) + width * params.cover_x / 100,
             top: 195 + height * params.cover_y / 100,
-            width: 470,
+            width: hasVinylSleeve ? 680 : 470,
             height: 470,
-            perspective: 1200,
           }}
         >
-          {coverUrl ? (
-            <div
-              style={{
-                width: '100%',
-                height: '100%',
-                borderRadius: 22,
-                overflow: 'hidden',
-                transform: `translate3d(0, ${gentleFloatY.toFixed(2)}px, 0) rotateY(${gentleRotY.toFixed(2)}deg) rotateX(2deg) scale(${params.cover_scale / 100})`,
-                boxShadow:
-                  '-18px 28px 75px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.22)',
-                willChange: 'transform',
-              }}
-            >
-              <Img
-                src={coverUrl}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-            </div>
-          ) : null}
+          {cover && hasBeatPulse && hasAudio ? (
+            <AudioDrivenEffect mode="beat_pulse" audioSrc={audioSrc} startSec={startSec} params={params} coverPulse>
+              {cover}
+            </AudioDrivenEffect>
+          ) : cover}
         </AbsoluteFill>
 
-        {/* Right: Mygo-Music Style Word-Alpha Scrolling Bilingual Lyrics */}
         <div
           style={{
             position: 'absolute',
-            left: 720,
-            right: 140,
-            top: 185,
+            left: (hasVinylSleeve ? 780 : 700) + width * params.lyrics_x / 100,
+            right: (hasVinylSleeve ? 80 : 110) - width * params.lyrics_x / 100,
+            top: 185 + height * params.lyrics_y / 100,
             height: viewportH,
-            overflow: 'hidden',
-            maskImage:
-              'linear-gradient(to bottom, transparent 0%, black 16%, black 82%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(to bottom, transparent 0%, black 16%, black 82%, transparent 100%)',
+            perspective: 1200,
           }}
         >
+          <div
+            data-testid="lyric-stage-lyrics"
+            style={{
+              width: '100%',
+              height: '100%',
+              padding: '0 24px',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+              transform: lyricsTransform,
+              transformOrigin: 'center center',
+            }}
+          >
           {lines.length > 0 ? (
             <div
               style={{
-                transform: `translate3d(0, ${targetOffset.toFixed(2)}px, 0)`,
-                willChange: 'transform',
+                position: 'relative',
+                top: targetOffset,
               }}
             >
               {lines.map((ln, lIdx) => {
                 const dist = Math.abs(lIdx - activeIdx);
                 const isActive = lIdx === activeIdx;
-                const rowScale = isActive
-                  ? 0.94 + 0.06 * springStep(elapsedSinceLine)
-                  : 0.94;
-                const rowOpacity = isActive
-                  ? 0.36 + 0.64 * clamp01(elapsedSinceLine / 0.38)
-                  : dist === 1
-                    ? 0.34
-                    : dist === 2
-                      ? 0.22
-                      : 0.14;
-                const blurPx = isActive ? 0 : dist === 1 ? 0.35 : 1.05;
+                const centerY = targetOffset + (lIdx + 0.5) * rowHeight;
+                const edgeFade = clamp01(centerY / (viewportH * 0.16)) * clamp01((viewportH - centerY) / (viewportH * 0.18));
+                const contextOpacity = clamp01((dist === 1 ? 0.5 : dist === 2 ? 0.36 : 0.24) * params.stage_context_opacity / 100);
                 const nextLineTime = lines[lIdx + 1]?.time ?? ln.time + 4.5;
                 const activeWords = isActive
                   ? buildWordsFromLine(ln, nextLineTime)
@@ -974,10 +1080,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
                       justifyContent: 'center',
                       alignItems: 'flex-start',
                       textAlign: 'left',
-                      opacity: rowOpacity,
-                      filter: blurPx > 0 ? `blur(${blurPx}px)` : undefined,
-                      transform: `scale(${rowScale.toFixed(4)})`,
-                      transformOrigin: 'left center',
+                      opacity: edgeFade * (isActive ? 1 : contextOpacity),
                     }}
                   >
                     {isActive && activeWords ? (
@@ -991,7 +1094,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
                           fontSize: 38,
                           fontWeight: 700,
                           lineHeight: 1.28,
-                          textShadow: '0 2px 14px rgba(0, 0, 0, 0.78)',
+                          textShadow: lyricShadow,
                         }}
                       >
                         {activeWords.map((w, wIdx) => {
@@ -999,7 +1102,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
                             (currentMediaSec - w.startSec) /
                               Math.max(0.06, w.endSec - w.startSec)
                           );
-                          const alpha = (0.36 + 0.64 * lit).toFixed(3);
+                          const alpha = (0.58 + 0.42 * lit).toFixed(3);
                           return (
                             <span
                               key={wIdx}
@@ -1024,7 +1127,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
                           fontWeight: 600,
                           lineHeight: 1.28,
                           color: 'rgba(255, 255, 255, 0.92)',
-                          textShadow: '0 2px 12px rgba(0, 0, 0, 0.72)',
+                          textShadow: lyricShadow,
                           display: '-webkit-box',
                           WebkitLineClamp: 2,
                           WebkitBoxOrient: 'vertical',
@@ -1047,7 +1150,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
                             ? 'rgba(241, 245, 249, 0.92)'
                             : 'rgba(226, 232, 240, 0.82)',
                           marginTop: 5,
-                          textShadow: '0 2px 10px rgba(0, 0, 0, 0.7)',
+                          textShadow: lyricShadow,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -1075,12 +1178,10 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
               纯音乐 / 暂无歌词
             </div>
           )}
+          </div>
         </div>
       </AbsoluteFill>
     );
-    return wrapScreenModifiers(hasBeatPulse && hasAudio
-      ? <AudioDrivenEffect mode="beat_pulse" audioSrc={audioSrc} startSec={startSec} params={params}>{standingStage}</AudioDrivenEffect>
-      : standingStage);
   }
 
   if (resolvedEffect === 'flow_lyrics') {

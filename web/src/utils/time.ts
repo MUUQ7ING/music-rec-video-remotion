@@ -1,5 +1,6 @@
 import { isPublicDemo } from '../api/publicDemo';
 import type { PlaylistConfig, SongClip, SongItem } from '../types/studio';
+import { getPlaylistDurationFrames } from '../../../remotion/src/utils/segments';
 
 export function parseSec(t: string | number | undefined): number {
   if (typeof t === 'number') {
@@ -153,6 +154,17 @@ export function computeTotalPlaylistDurationStr(playlist: PlaylistConfig): strin
     sum += songTotalSeconds(s);
   }
   return fmtSec(sum);
+}
+
+export function formatEstimatedExportSize(playlist: PlaylistConfig): string {
+  const fps = playlist.fps || 60;
+  const width = playlist.resolution?.width || 1920;
+  const height = playlist.resolution?.height || 1080;
+  const duration = getPlaylistDurationFrames(playlist, fps) / fps;
+  const videoMbps = 4.5 * (width * height * fps) / (1920 * 1080 * 60);
+  const megabytes = duration * (videoMbps + 0.32) / 8;
+  if (megabytes >= 1000) return `${(megabytes / 1000).toFixed(1)} GB`;
+  return `${megabytes.toFixed(megabytes < 10 ? 1 : 0)} MB`;
 }
 
 export function coverSrc(song: SongItem | null | undefined): string {

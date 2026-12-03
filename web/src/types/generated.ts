@@ -31,6 +31,13 @@ export interface VisualParams {
   lyrics_x?: number | null;
   lyrics_y?: number | null;
   lyrics_scale?: number | null;
+  stage_cover_tilt?: number | null;
+  stage_motion?: number | null;
+  stage_bg_brightness?: number | null;
+  stage_lyrics_tilt?: number | null;
+  stage_row_height?: number | null;
+  stage_context_opacity?: number | null;
+  stage_scroll_speed?: number | null;
   amplitude?: number | null;
   beat_strength?: number | null;
   float_intensity?: number | null;
@@ -96,6 +103,7 @@ export interface SourceMedia {
 }
 
 export interface SongItem {
+  song_id?: string | null;
   title: string;
   artist: string;
   album: string;

@@ -420,6 +420,32 @@ def test_lyrics_fetch_selects_translation_for_the_available_timing(client, seede
     assert client.get("/api/lyrics/0").json() == data
 
 
+def test_lyrics_fetch_retries_with_lrc_only_when_combined_response_lacks_timed_lyrics(client, seeded_playlist, monkeypatch):
+    playlist_path = seeded_playlist / "playlist.json"
+    playlist = schema_mod.load_playlist(playlist_path)
+    playlist.songs[0].netease_id = "12345"
+    schema_mod.save_playlist(playlist, playlist_path)
+    requests = []
+
+    def mock_lyrics_request(url, *, params, headers, timeout):
+        requests.append(params)
+        lyric = "[00:00.00-1] 作词 : Credits only" if "yv" in params else "\ufeff[0:1:25] Timed line"
+        response = netease_mod.requests.Response()
+        response.status_code = 200
+        response._content = json.dumps({"code": 200, "lrc": {"lyric": lyric}}).encode()
+        return response
+
+    monkeypatch.setattr(netease_mod.requests, "get", mock_lyrics_request)
+    response = client.post("/api/lyrics/0")
+    assert response.status_code == 200
+    assert response.json()["has_word_timing"] is False
+    assert response.json()["lines"] == [{"time": 1.25, "orig": "Timed line", "trans": ""}]
+    assert requests == [
+        {"id": "12345", "lv": -1, "tv": -1, "yv": -1, "ytv": -1},
+        {"id": "12345", "lv": -1, "tv": -1},
+    ]
+
+
 def test_download_progress_hook_reports_fragments_and_throttles(monkeypatch):
     times = iter((0, 1, 2, 3))
     monkeypatch.setattr(download_mod.time, "monotonic", lambda: next(times))
@@ -897,15 +923,20 @@ def test_post_playlist_validation_failure_and_write_error_preserve_disk_file(cli
     assert pl_path.read_bytes() == orig_bytes
 
 
-def test_multiple_imported_playlists_keep_independent_projects(client, seeded_playlist, monkeypatch):
+@pytest.mark.parametrize("limit", [None, 0, 125])
+def test_multiple_imported_playlists_keep_independent_projects(client, seeded_playlist, monkeypatch, limit):
     from backend.schema import save_playlist
 
     def import_fixture(url, *, limit, output_path):
+        assert limit == payload.get("limit", 0)
         save_playlist({"output_sequence_name": url, "songs": [{"title": f"Track {url}", "artist": "Artist"}]}, output_path)
         return 1, url
 
     monkeypatch.setattr(netease_mod, "import_netease_playlist", import_fixture)
-    result = client.post("/api/projects/import", json={"urls": ["101", "102"], "limit": 3})
+    payload = {"urls": ["101", "102"]}
+    if limit is not None:
+        payload["limit"] = limit
+    result = client.post("/api/projects/import", json=payload)
     assert result.status_code == 200, result.text
     catalog = client.get("/api/projects").json()
     projects = {project["name"]: project["id"] for project in catalog["projects"]}
@@ -947,7 +978,7 @@ def test_netease_import_uses_atomic_schema_save_and_strips_runtime_fields(isolat
     monkeypatch.setattr(
         netease_mod,
         "fetch_playlist_data",
-        lambda _pid: {
+        lambda _pid, *, limit: {
             "name": "NetEase Imported",
             "description": "",
             "tracks": [
@@ -1650,3 +1681,16 @@ def test_delete_song_cleans_unreferenced_media_and_keeps_shared_files(client, is
     assert not audio_f.exists()
     assert not lyrics_f.exists()
     assert shared_cover.exists()
+
+
+def test_playlist_changes_merge_stale_trim_after_video_binding(client):
+    original = client.get("/api/playlist").json()["songs"][0]
+    song_id = original["song_id"]
+    new_url = "https://youtu.be/NewVideo001"
+    for fields in ({"youtube_url": new_url}, {"start": "0:01.1"}):
+        response = client.post("/api/playlist", json={"changes": {"songs": {song_id: fields}}})
+        assert response.status_code == 200, response.text
+    song = client.get("/api/playlist").json()["songs"][0]
+    assert song["start"] == "0:01.1"
+    assert song["youtube_url"] == new_url
+    assert song["media_by_source"]["video_url"]["source_url"] == original["youtube_url"]

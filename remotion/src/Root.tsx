@@ -2,7 +2,7 @@ import React from 'react';
 import { Composition, type CalculateMetadataFunction } from 'remotion';
 import { PlaylistVideo } from './components/PlaylistVideo';
 import type { PlaylistConfig, PlaylistVideoProps } from './types';
-import { expandPlaylistSegments } from './utils/segments';
+import { getPlaylistDurationFrames } from './utils/segments';
 
 const calculateMetadata: CalculateMetadataFunction<PlaylistVideoProps> = ({
   props,
@@ -12,13 +12,8 @@ const calculateMetadata: CalculateMetadataFunction<PlaylistVideoProps> = ({
   const width = pl.resolution?.width || 1920;
   const height = pl.resolution?.height || 1080;
 
-  const segments = expandPlaylistSegments(pl, fps);
-  const segFrames = segments.reduce((sum, s) => sum + s.durationFrames, 0);
-  const segOverlap = segments.reduce((sum, s) => sum + s.transitionAfterFrames, 0);
-  const totalFrames = Math.max(fps, segFrames - segOverlap);
-
   return {
-    durationInFrames: totalFrames,
+    durationInFrames: getPlaylistDurationFrames(pl, fps),
     fps,
     width,
     height,

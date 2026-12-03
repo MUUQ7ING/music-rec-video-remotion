@@ -1,5 +1,5 @@
 import type { PlaylistConfig, SongClip, SongItem } from '../types';
-import { getSongDurationSecs } from './time';
+import { getSongDurationSecs } from './clipTime';
 
 export interface ExpandedSegment {
   song: SongItem;
@@ -13,6 +13,14 @@ export interface ExpandedSegment {
   overlayAfterFrames: number;
   audioInFrames: number;
   audioOutFrames: number;
+}
+
+export function getPlaylistDurationFrames(playlist: PlaylistConfig, fps: number): number {
+  const frames = expandPlaylistSegments(playlist, fps).reduce(
+    (total, segment) => total + segment.durationFrames - segment.transitionAfterFrames,
+    0,
+  );
+  return Math.max(fps, frames);
 }
 
 export function expandPlaylistSegments(

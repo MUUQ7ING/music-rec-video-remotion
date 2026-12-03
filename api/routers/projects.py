@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend import netease as netease_mod
 from backend import playlist_service, schema
@@ -100,14 +100,14 @@ def create_project(req: ProjectCreateRequest):
 
 class ProjectImportRequest(BaseModel):
     urls: list[str]
-    limit: int = 10
+    limit: int = Field(default=0, ge=0, le=netease_mod.MAX_PLAYLIST_TRACKS)
 
 
 @router.post("/api/projects/import")
 def import_projects(req: ProjectImportRequest):
     urls = list(dict.fromkeys(url.strip() for url in req.urls if url.strip()))
-    if not 1 <= len(urls) <= 10 or not 1 <= req.limit <= 100:
-        raise HTTPException(status_code=422, detail="请输入 1–10 个歌单，每个歌单最多 100 首")
+    if not 1 <= len(urls) <= 10:
+        raise HTTPException(status_code=422, detail="请输入 1–10 个歌单")
     imported = []
     try:
         with tempfile.TemporaryDirectory() as directory:

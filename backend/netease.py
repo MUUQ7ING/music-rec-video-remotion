@@ -21,6 +21,7 @@ from backend import netease_auth as netease_auth_mod
 from backend.schema import DEFAULT_PLAYLIST_PATH, save_playlist as save_playlist_model
 
 PLAYLIST_FILE = str(DEFAULT_PLAYLIST_PATH)
+MAX_PLAYLIST_TRACKS = 500
 
 HEADERS = {
     "User-Agent": (
@@ -93,7 +94,7 @@ def _hydrate_playlist_tracks(
             all_ids.append(item)
     if not all_ids:
         return tracks
-    target_ids = all_ids[:limit] if limit > 0 else all_ids[:500]
+    target_ids = all_ids[:limit if limit > 0 else MAX_PLAYLIST_TRACKS]
     existing_by_id: dict[int, dict] = {}
     for t in tracks:
         if isinstance(t, dict) and t.get("id") is not None:
@@ -434,11 +435,14 @@ class NeteaseLyricTracks(NamedTuple):
     word_translation: str = ""
 
 
-def fetch_netease_lyric_tracks(song_id: int | str) -> NeteaseLyricTracks:
+def fetch_netease_lyric_tracks(song_id: int | str, *, include_word_timing: bool = True) -> NeteaseLyricTracks:
+    params = {"id": str(song_id), "lv": -1, "tv": -1}
+    if include_word_timing:
+        params.update(yv=-1, ytv=-1)
     try:
         resp = requests.get(
             "https://music.163.com/api/song/lyric",
-            params={"id": str(song_id), "lv": -1, "tv": -1, "yv": -1, "ytv": -1},
+            params=params,
             headers=HEADERS,
             timeout=10,
         )
@@ -468,7 +472,7 @@ def fetch_netease_lyrics(song_id: int | str) -> tuple[str, str]:
 
 def import_netease_playlist(
     input_str: str,
-    limit: int = 10,
+    limit: int = 0,
     default_start: str = "0:45",
     clip_duration: float = 45.0,
     append: bool = False,
@@ -483,7 +487,7 @@ def import_netease_playlist(
         raise ValueError(f"无法识别网易云歌单链接或 ID: '{input_str}'")
 
     print(f"[解析] 正在读取网易云歌单 ID: {pid} ...")
-    pl_data = fetch_playlist_data(pid)
+    pl_data = fetch_playlist_data(pid, limit=limit)
     pl_name = pl_data["name"]
     tracks = pl_data["tracks"]
 
@@ -491,7 +495,7 @@ def import_netease_playlist(
 
     new_songs = convert_tracks_to_songs(
         tracks,
-        limit=limit,
+        limit=limit if limit > 0 else MAX_PLAYLIST_TRACKS,
         default_start=default_start,
         clip_duration=clip_duration,
     )
@@ -541,7 +545,7 @@ def import_netease_playlist(
 def main():
     parser = argparse.ArgumentParser(description="网易云音乐歌单自动解析与配置生成工具")
     parser.add_argument("url", help="网易云歌单链接、分享文本或歌单ID (例如 https://music.163.com/playlist?id=3778678 或 3778678)")
-    parser.add_argument("--limit", type=int, default=10, help="最多导入歌曲数 (默认 10 首；设为 0 则导入全部)")
+    parser.add_argument("--limit", type=int, default=0, help=f"最多导入歌曲数 (默认 0，导入至多 {MAX_PLAYLIST_TRACKS} 首)")
     parser.add_argument("--start", default="0:45", help="默认片段截取起始时间 (例如 0:45)")
     parser.add_argument("--duration", type=float, default=45.0, help="每个片段默认截取时长 (秒，默认 45)")
     parser.add_argument("--append", action="store_true", help="追加到已有 playlist.json，不覆盖原有歌曲")
