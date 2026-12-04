@@ -19,6 +19,7 @@ interface AudioCoverStageProps {
   float3d?: boolean;
   vinylSpin?: boolean;
   vinylSleeve?: boolean;
+  hasVideo?: boolean;
   showParticles?: boolean;
   backdropOverlay?: React.ReactNode;
   params?: ResolvedVisualParams;
@@ -38,6 +39,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   float3d = false,
   vinylSpin = false,
   vinylSleeve = false,
+  hasVideo = false,
   showParticles = true,
   backdropOverlay,
   params = defaultVisualParams,
@@ -50,10 +52,10 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   const { fps, width, height } = useVideoConfig();
   const t = frame / fps;
 
-  // Keep backdrop & cover static by default; pulse only when animateBeat is active
   const beat = animateBeat ? bassEnergy * params.beat_strength / 100 : 0;
   const bgScale = 1.1 + beat * 0.055;
-  const bgBrightness = 0.38 + beat * 0.12;
+  const bgBrightness = params.bg_brightness / 100 + beat * 0.12;
+  const useMvBackdrop = Boolean(children) && hasVideo && Math.round(params.bg_source) === 2;
 
   const coverScale = params.cover_scale / 100 * (1 + beat * 0.1);
   const auraScale = animateBeat ? 1 + beat * 0.18 + midEnergy * 0.06 * params.beat_strength / 100 : 1;
@@ -76,16 +78,27 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#07070a', overflow: 'hidden' }}>
-      {/* Keep children mounted at opacity 0 so video audio keeps playing */}
-      {children ? (
+      {children && !useMvBackdrop ? (
         <AbsoluteFill style={{ opacity: 0, pointerEvents: 'none' }}>
           {children}
         </AbsoluteFill>
       ) : null}
 
-      {/* Layer 1: Full-Screen Blurred Album Cover Backdrop */}
-      {coverUrl ? (
+      {useMvBackdrop ? (
         <AbsoluteFill
+          data-testid="audio-stage-mv-backdrop"
+          style={{
+            transform: `scale(${bgScale.toFixed(4)})`,
+            filter: `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`,
+            transformOrigin: 'center center',
+            willChange: 'transform, filter',
+          }}
+        >
+          {children}
+        </AbsoluteFill>
+      ) : coverUrl ? (
+        <AbsoluteFill
+          data-testid="audio-stage-cover-backdrop"
           style={{
             transform: `scale(${bgScale.toFixed(4)})`,
             filter: `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`,

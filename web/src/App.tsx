@@ -6,8 +6,10 @@ import { WorkstationResize } from './components/WorkstationResize';
 import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
 import { FxCompanion } from './components/FxCompanion';
 import { HudCompanion } from './components/HudCompanion';
-import type { FxPreset } from './state/fxPreset';
+import type { FxEdit, FxPreset } from './state/fxPreset';
+import { EditorSaveContext } from './state/editorSave';
 import type { HudDraft, HudScope } from './state/hudPreset';
+import { useStagePresetDraft } from './state/useStagePresetDraft';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
 import { Topbar } from './components/Topbar';
@@ -61,27 +63,34 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   onCloseCompanion: () => void;
   onCloseHud: () => void;
 }) {
-  const [fullEdit, setFullEdit] = useState(false);
-  const [fxDrafts, setFxDrafts] = useState(() => new Map<symbol, FxPreset>());
+  const [sequencePreview, setSequencePreview] = useState<{ frame: number }>();
+  const previewSequence = (frame: number) => {
+    setSequencePreview({ frame });
+    setFullEdit(true);
+  };
+  const [fxDrafts, setFxDrafts] = useState(() => new Map<symbol, FxEdit>());
   const [hudScope, setHudScope] = useState<HudScope>('global');
-  const [hudDraft, setHudDraft] = useState<HudDraft | null>(null);
+  const [hudDrafts, setHudDrafts] = useState(() => new Map<symbol | null, HudDraft>());
   const {
     hydrated,
     playlist,
     activeView,
     activeIdx,
+    fullEdit,
+    setFullEdit,
     activeTab,
     setActiveTab,
     activeSong,
+    activeSongToken,
     activeClips,
+    activeClip,
     fxSelection,
-    applyFxPreset,
-    applyHudStyle,
+    commitEditorDrafts,
     toast,
     dismissToast,
     retrySave,
     savePlaylist,
-    applyTrimAndSave,
+
     stepTrack,
     showNeteaseModal,
     showBiliModal,
@@ -90,35 +99,58 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
 
   const songs = playlist.songs || [];
   const sequenceEdit = fullEdit && songs.length > 0;
+  const stagePreset = useStagePresetDraft(fxSelection);
   const editingTrack = activeView === 'song' && activeSong;
+  const overlayCount = activeClip?.overlays?.length ?? 0;
+  const hasStageCue = Boolean(
+    activeSong && (
+      (activeSong.transition_style && activeSong.transition_style !== 'inherit') ||
+      activeSong.incoming_black ||
+      activeSong.incoming_warning ||
+      activeSong.audio_fade_in != null ||
+      activeSong.audio_fade_out != null ||
+      (activeSong.visual_effect && activeSong.visual_effect !== 'mv') ||
+      (activeSong.visual_modifiers?.length ?? 0) > 0
+    ),
+  );
   const fxTarget = fxSelection?.clip ?? fxSelection?.song;
-  const fxDraft = fxTarget ? fxDrafts.get(fxTarget) ?? null : null;
+  const fxDraft = fxTarget ? fxDrafts.get(fxTarget)?.preset ?? null : null;
   const setFxDraft = useCallback((preset: FxPreset | null, target = fxTarget) => {
     if (!target) return;
     setFxDrafts(current => {
-      if ((!preset && !current.has(target)) || current.get(target) === preset) return current;
+      const selection = current.get(target)?.selection ?? (target === fxTarget ? fxSelection : null);
+      if ((!preset && !current.has(target)) || (preset && !selection)) return current;
       const next = new Map(current);
-      if (preset) next.set(target, preset);
+      if (preset && selection) next.set(target, { selection, preset });
       else next.delete(target);
       return next;
     });
-  }, [fxTarget]);
+  }, [fxSelection, fxTarget]);
+  const globalHudDraft = hudDrafts.get(null) ?? null;
+  const songHudDraft = activeSongToken ? hudDrafts.get(activeSongToken) ?? null : null;
+  const hudDraftKey = hudScope === 'song' && activeSongToken ? activeSongToken : null;
+  const hudDraft = hudDrafts.get(hudDraftKey) ?? null;
+  const setHudDraft = (draft: HudDraft | null) => setHudDrafts(current => {
+    const next = new Map(current);
+    if (draft) next.set(draft.songToken, draft);
+    else if (current.get(hudDraftKey) === hudDraft) next.delete(hudDraftKey);
+    return next;
+  });
+  const flushEditorDrafts = () => {
+    if (!fxDrafts.size && !hudDrafts.size && !stagePreset.edits.length) return;
+    commitEditorDrafts({ fx: [...fxDrafts.values()], hud: [...hudDrafts.values()], stage: stagePreset.edits });
+    setFxDrafts(current => new Map([...current].filter(([key, value]) => fxDrafts.get(key) !== value)));
+    setHudDrafts(current => new Map([...current].filter(([key, value]) => hudDrafts.get(key) !== value)));
+    stagePreset.clearSaved(stagePreset.edits);
+  };
+  const saveEditor = (options?: { silent?: boolean; successMessage?: string }) => {
+    flushEditorDrafts();
+    return savePlaylist(options);
+  };
 
   useShortcutActions(!hydrated ? {} : {
-    save: () => {
-      void (async () => {
-        if (hudDraft) {
-          const ok = await applyHudStyle(hudDraft.scope, hudDraft.params, hudDraft.songToken);
-          if (ok) setHudDraft(null);
-        }
-        if (fxDraft && fxSelection && fxTarget) {
-          const ok = await applyFxPreset({ song: fxSelection.song, clip: fxSelection.clip }, fxDraft);
-          if (ok) setFxDraft(null, fxTarget);
-        }
-        if (editingTrack && activeTab === 'trim') await applyTrimAndSave();
-        else await savePlaylist({ silent: false });
-      })();
-    },
+    save: () => void saveEditor(editingTrack && activeTab === 'trim'
+      ? { successMessage: '定剪分段、文案与歌词偏移已保存' } : undefined),
     mode: songs.length ? () => setFullEdit(next => !next) : undefined,
     trackBack: () => stepTrack(-1),
     trackNext: () => stepTrack(1),
@@ -130,11 +162,19 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   const modals = <><NeteaseImportModal /><BiliAuthModal /><NeteaseAudioModal /></>;
   const modalOpen = showNeteaseModal || showBiliModal || showNeteaseAudioModal;
 
+  const editorSaveValue = {
+    hasDrafts: Boolean(fxDrafts.size || hudDrafts.size || stagePreset.edits.length),
+    flush: flushEditorDrafts,
+    save: saveEditor,
+  };
+
   if (!hydrated) {
     return (
-      <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
-        <div key="workstation-shell" ref={shellRef} className="shell" />
-      </div>
+      <EditorSaveContext.Provider value={editorSaveValue}>
+        <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
+          <div key="workstation-shell" ref={shellRef} className="shell" />
+        </div>
+      </EditorSaveContext.Provider>
     );
   }
 
@@ -143,7 +183,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
       <Topbar fullEdit={fullEdit} onFullEditChange={setFullEdit} />
 
       <div className="workspace">
-        <TrackRack followSelection={fullEdit} />
+        <TrackRack followSelection={sequenceEdit} />
         <ColumnDivider side="rack" />
 
         <main className="deck">
@@ -176,9 +216,30 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
                         value={activeTab}
                         onChange={setActiveTab}
                         options={[
-                          { value: 'trim', label: <span data-testid="tab-trim">Lyrics &amp; Copy</span> },
-                          { value: 'source', label: <span data-testid="tab-source">Source</span> },
-                          { value: 'stage', label: <span data-testid="tab-stage">Stage &amp; FX</span> },
+                          { value: 'trim', label: <span className="tab-label-wrap" data-testid="tab-trim">Lyrics &amp; Copy</span> },
+                          {
+                            value: 'overlays',
+                            label: (
+                              <span className="tab-label-wrap" data-testid="tab-overlays">
+                                Overlays
+                                {overlayCount > 0 && (
+                                  <span className="tab-corner-badge mono" data-testid="tab-overlays-count">
+                                    {overlayCount > 99 ? '99+' : overlayCount}
+                                  </span>
+                                )}
+                              </span>
+                            ),
+                          },
+                          {
+                            value: 'stage',
+                            label: (
+                              <span className="tab-label-wrap" data-testid="tab-stage">
+                                Stage &amp; FX
+                                {hasStageCue && <span className="tab-corner-dot" aria-hidden="true" />}
+                              </span>
+                            ),
+                          },
+                          { value: 'source', label: <span className="tab-label-wrap" data-testid="tab-source">Source</span> },
                         ]}
                       />
                     </div>
@@ -208,12 +269,12 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
             </div>
           )}
           {sequenceEdit ? (
-            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full fxDraft={fxDraft} hudDraft={hudDraft} onFxDraftChange={setFxDraft} /></Suspense>
+            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full stagePreset={stagePreset} previewRequest={sequencePreview} onPreviewApplied={() => setSequencePreview(undefined)} fxDraft={fxDraft} hudDraft={globalHudDraft} songHudDraft={songHudDraft} onFxDraftChange={setFxDraft} /></Suspense>
           ) : songs.length === 0 && activeView !== 'intro' ? (
             <EmptyStateView />
           ) : activeView === 'intro' ? (
-            <IntroGlobalView />
-          ) : activeSong ? <MonitorTrimView fxDraft={fxDraft} hudDraft={hudDraft} onFxDraftChange={setFxDraft} /> : null}
+            <IntroGlobalView onPreview={previewSequence} />
+          ) : activeSong ? <MonitorTrimView stagePreset={stagePreset} onSequencePreview={previewSequence} fxDraft={fxDraft} hudDraft={globalHudDraft} songHudDraft={songHudDraft} onFxDraftChange={setFxDraft} /> : null}
         </main>
       </div>
 
@@ -223,7 +284,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
           tone={toast?.kind === 'error' ? 'error' : 'info'}
           actionLabel={toast?.showRetry ? '重试保存' : undefined}
           actionTestId={toast?.showRetry ? 'save-retry-btn' : undefined}
-          onAction={toast?.showRetry ? () => retrySave() : undefined}
+          onAction={toast?.showRetry ? () => { flushEditorDrafts(); void retrySave(); } : undefined}
           onDismiss={dismissToast}
         />
       </div>
@@ -237,6 +298,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   );
 
   return (
+    <EditorSaveContext.Provider value={editorSaveValue}>
     <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
       {workstation}
       <HudCompanion
@@ -247,8 +309,9 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
         onDraft={setHudDraft}
         onClose={onCloseHud}
       />
-      <FxCompanion hidden={companionHidden} draft={fxDraft} onDraft={setFxDraft} onClose={onCloseCompanion} />
+      <FxCompanion onSequencePreview={previewSequence} hidden={companionHidden} draft={fxDraft} onDraft={setFxDraft} onClose={onCloseCompanion} />
     </div>
+    </EditorSaveContext.Provider>
   );
 }
 

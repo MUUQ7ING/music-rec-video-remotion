@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import {
   TransitionSeries,
   type TransitionPresentation,
@@ -20,7 +20,25 @@ import {
 } from '../utils/customTransitions';
 import { expandPlaylistSegments } from '../utils/segments';
 import { LightLeakOverlay } from './LightLeakOverlay';
+import { PagedCopy } from './IntroCard';
 import { SongSegment } from './SongSegment';
+
+const BlackInterlude: React.FC<{ text?: string; fadeFrames: number; holdFrames: number }> = ({
+  text,
+  fadeFrames,
+  holdFrames,
+}) => {
+  const frame = useCurrentFrame();
+  const hasText = Boolean(text && text.trim());
+  const localFrame = frame - fadeFrames;
+  return (
+    <AbsoluteFill data-testid="black-interlude" style={{ backgroundColor: '#000000' }}>
+      {hasText && localFrame >= 0 && localFrame < holdFrames ? (
+        <PagedCopy text={text!} frame={localFrame} frames={holdFrames} />
+      ) : null}
+    </AbsoluteFill>
+  );
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function resolvePresentation(style: string): TransitionPresentation<any> {
@@ -91,6 +109,11 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                 index={seg.songIndex}
                 clipOverride={seg.clip}
                 intro={flatIdx === 0 && hasIntro ? intro : undefined}
+                overlays={seg.overlays}
+                outro={seg.outro}
+                warning={seg.warning}
+                wakeStyle={seg.wakeStyle}
+                lyricGlowFrames={seg.lyricGlowFrames}
                 playlistHud={playlist.hud_style}
                 audioInFrames={seg.audioInFrames}
                 audioOutFrames={seg.audioOutFrames}
@@ -98,7 +121,29 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                 meterMix={meterMix}
               />
             </TransitionSeries.Sequence>
-            {seg.transitionAfterFrames > 0 ? (
+            {seg.blackAfterFrames > 0 ? (
+              <>
+                {seg.blackAfterFadeFrames > 0 ? (
+                  <TransitionSeries.Transition
+                    presentation={fade()}
+                    timing={linearTiming({ durationInFrames: seg.blackAfterFadeFrames })}
+                  />
+                ) : null}
+                <TransitionSeries.Sequence durationInFrames={seg.blackAfterFrames + seg.blackAfterFadeFrames * 2}>
+                  <BlackInterlude
+                    text={seg.blackAfterText}
+                    fadeFrames={seg.blackAfterFadeFrames}
+                    holdFrames={seg.blackAfterFrames}
+                  />
+                </TransitionSeries.Sequence>
+                {seg.blackAfterFadeFrames > 0 ? (
+                  <TransitionSeries.Transition
+                    presentation={fade()}
+                    timing={linearTiming({ durationInFrames: seg.blackAfterFadeFrames })}
+                  />
+                ) : null}
+              </>
+            ) : seg.transitionAfterFrames > 0 ? (
               <TransitionSeries.Transition
                 presentation={resolvePresentation(seg.transitionAfterStyle)}
                 timing={resolveTiming(

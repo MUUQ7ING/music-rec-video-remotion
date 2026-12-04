@@ -38,6 +38,7 @@ def create_app() -> FastAPI:
     settings.ensure_dirs()
 
     application = FastAPI(title="Music Rec Video Remotion Studio")
+    application.state.shutting_down = False
     access.configure_access(application)
     application.add_exception_handler(ApiError, api_error_handler)
 
@@ -63,7 +64,20 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
+class StudioServer(uvicorn.Server):
+    async def shutdown(self, sockets=None) -> None:
+        self.config.app.state.shutting_down = True
+        await super().shutdown(sockets)
+
+
 if __name__ == "__main__":
     host = settings.lan_host or "127.0.0.1"
     print(f"MRV-02 Web Studio: {app.state.lan_url or f'http://{host}:{settings.web_port}'}")
-    uvicorn.run(app, host=host, port=settings.web_port, log_level="warning", access_log=False)
+    config = uvicorn.Config(
+        app, host=host, port=settings.web_port, log_level="warning",
+        access_log=False, timeout_graceful_shutdown=3,
+    )
+    try:
+        StudioServer(config).run()
+    except KeyboardInterrupt:
+        pass

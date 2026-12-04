@@ -20,15 +20,99 @@ function waveformGain({ samples, sampleRate, time }: WaveformSource, window: num
   return 1 / Math.max(0.085, rms * 1.65);
 }
 
-export const AuraWaveform: React.FC<{ source: WaveformSource; width: number; amplitude: number; glow?: number }> = ({
+export const AuraWaveform: React.FC<{
+  source: WaveformSource;
+  spectrum?: number[];
+  sampleRate?: number;
+  width: number;
+  amplitude: number;
+  glow?: number;
+  waveStyle?: number;
+}> = ({
   source,
+  spectrum,
+  sampleRate,
   width,
   amplitude,
   glow = 1,
+  waveStyle = 0,
 }) => {
   const height = 310;
   const center = height / 2;
   const gain = waveformGain(source, 0.32);
+
+  if (waveStyle === 1) {
+    const spikeCount = 136;
+    const half = spikeCount / 2;
+    const sr = sampleRate || source.sampleRate;
+    const rawHalf = spectrum && spectrum.length > 0
+      ? logarithmicBands(spectrum, sr, half, 55, 9000)
+      : Array.from({ length: half }, (_, i) => {
+          const progress = i / (half - 1);
+          const idx = Math.floor((source.time + (progress - 0.5) * 0.16) * source.sampleRate);
+          return Math.min(1, Math.abs(source.samples[idx] ?? 0) * gain);
+        });
+    const tilted = rawHalf.map((v, i) => v * (1 + (i / Math.max(1, half - 1)) * 1.4));
+    const sorted = [...tilted].sort((a, b) => a - b);
+    const floor = sorted[Math.floor(sorted.length * 0.42)] ?? 0;
+    const peakMax = Math.max(0.18, sorted[sorted.length - 1] ?? 0.18);
+    const span = Math.max(0.12, peakMax - floor);
+    const halfBursts = tilted.map((_, i) => {
+      const a = tilted[Math.max(0, i - 1)] ?? 0;
+      const b = tilted[i] ?? 0;
+      const c = tilted[Math.min(half - 1, i + 1)] ?? 0;
+      const val = a * 0.18 + b * 0.64 + c * 0.18;
+      const contrast = Math.max(0, (val - floor) / span);
+      return Math.pow(Math.min(1, contrast), 2.1);
+    });
+    const coords = Array.from({ length: spikeCount }, (_, index) => {
+      const progress = index / (spikeCount - 1);
+      const isRight = index >= half;
+      const localIdx = isRight ? index - half : half - 1 - index;
+      const shiftedIdx = isRight
+        ? Math.min(half - 1, Math.max(0, half - 1 - ((localIdx * 3 + 5) % half)))
+        : localIdx;
+      const burst = halfBursts[shiftedIdx] ?? 0;
+      const edgeFade = Math.min(1, progress * 16, (1 - progress) * 16);
+      const sign = index % 2 === 0 ? -1 : 1;
+      const subtleRipple = 5 + Math.sin(index * 0.55 + source.time * 9) * 3.5;
+      const extent = (subtleRipple + burst * 136 * amplitude) * edgeFade;
+      return `${(progress * width).toFixed(1)},${(center + sign * extent).toFixed(1)}`;
+    });
+    const d = `M${coords.join(' L')}`;
+    return (
+      <svg aria-hidden="true" data-testid="aura-waveform" data-wave-style="sharp_pulse" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
+        <path d={d} fill="none" stroke="#cfe8ff" strokeWidth={7} opacity={Math.min(0.85, 0.38 * glow)} strokeLinejoin="miter" strokeMiterlimit={4} style={{ filter: 'blur(5px)' }} />
+        <path d={d} fill="none" stroke="#ffffff" strokeWidth={2.6} opacity={0.96} strokeLinejoin="miter" strokeMiterlimit={4} />
+      </svg>
+    );
+  }
+
+  if (waveStyle === 2) {
+    const sampleCount = 160;
+    const upperPts = Array.from({ length: sampleCount }, (_, index) => {
+      const progress = index / (sampleCount - 1);
+      const sampleIndex = (source.time + (progress - 0.5) * 0.08) * source.sampleRate;
+      const base = Math.floor(sampleIndex);
+      const fraction = sampleIndex - base;
+      const sample = (source.samples[base] ?? 0) * (1 - fraction) + (source.samples[base + 1] ?? 0) * fraction;
+      const taper = 0.4 + 0.6 * Math.sin(progress * Math.PI);
+      const mag = Math.abs(Math.tanh(sample * gain * 1.3)) * 124 * taper * amplitude;
+      return { x: progress * width, y: center - mag - 3 };
+    });
+    const lowerPts = upperPts.map(pt => ({ x: pt.x, y: center + (center - pt.y) }));
+    const upperPath = createSmoothSvgPath({ points: upperPts });
+    const lowerPath = createSmoothSvgPath({ points: lowerPts });
+    return (
+      <svg aria-hidden="true" data-testid="aura-waveform" data-wave-style="dual_mirror" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
+        <path d={upperPath} fill="none" stroke="#a5d8ff" strokeWidth={9} opacity={Math.min(0.85, 0.36 * glow)} style={{ filter: 'blur(6px)' }} />
+        <path d={lowerPath} fill="none" stroke="#a5d8ff" strokeWidth={9} opacity={Math.min(0.85, 0.36 * glow)} style={{ filter: 'blur(6px)' }} />
+        <path d={upperPath} fill="none" stroke="#ffffff" strokeWidth={2.4} opacity={0.94} strokeLinejoin="round" />
+        <path d={lowerPath} fill="none" stroke="#d8f0ff" strokeWidth={2.2} opacity={0.78} strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
   const sampleCount = 192;
   const points = Array.from({ length: sampleCount }, (_, index) => {
     const progress = index / (sampleCount - 1);
@@ -46,7 +130,7 @@ export const AuraWaveform: React.FC<{ source: WaveformSource; width: number; amp
   const path = createSmoothSvgPath({ points });
 
   return (
-    <svg aria-hidden="true" data-testid="aura-waveform" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
+    <svg aria-hidden="true" data-testid="aura-waveform" data-wave-style="smooth_aura" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
       <path d={path} fill="none" stroke="#87c6ff" strokeWidth={16} opacity={Math.min(1, 0.48 * glow)} style={{ filter: 'blur(10px)' }} />
       <path d={path} fill="none" stroke="#a5dbe9" strokeWidth={5} opacity={0.64} strokeLinejoin="round" />
       <path d={path} fill="none" stroke="#f0ffff" strokeWidth={2.4} strokeLinejoin="round" />

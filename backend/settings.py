@@ -56,6 +56,10 @@ class Settings:
         return self.base_dir / "lyrics"
 
     @property
+    def overlays_dir(self) -> Path:
+        return self.base_dir / "overlays"
+
+    @property
     def output_dir(self) -> Path:
         return self.base_dir / "output"
 
@@ -80,6 +84,7 @@ class Settings:
             self.processed_dir,
             self.audio_dir,
             self.lyrics_dir,
+            self.overlays_dir,
             self.output_dir,
         ):
             Path(path).mkdir(parents=True, exist_ok=True)

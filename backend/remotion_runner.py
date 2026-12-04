@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from backend import download as download_mod
-from backend import playlist_service
+from backend import overlay_assets, playlist_service
 from backend.errors import ApiError
 from backend.settings import settings
 from backend.tasks import tasks
@@ -52,7 +52,7 @@ def ensure_public_links() -> None:
     public_dir.mkdir(parents=True, exist_ok=True)
     is_junction = getattr(os.path, "isjunction", lambda _path: False)
 
-    for name in ("processed", "covers", "lyrics", "raw", "audio"):
+    for name in ("processed", "covers", "lyrics", "raw", "audio", "overlays"):
         target = (settings.base_dir / name).resolve()
         target.mkdir(parents=True, exist_ok=True)
         link = public_dir / name
@@ -139,6 +139,7 @@ def worker_render(output_name: Optional[str]) -> None:
     try:
         ensure_public_links()
         playlist = playlist_service.load_playlist()
+        overlay_assets.check_assets(playlist)
         remotion_dir = settings.remotion_dir
         out_dir = settings.output_dir
         project_id = str(playlist.get("project_id") or "default")
@@ -201,6 +202,7 @@ def worker_render(output_name: Optional[str]) -> None:
 
 
 def start_render(output_name: Optional[str]) -> bool:
+    overlay_assets.check_assets(playlist_service.load_playlist())
     return tasks.start_exclusive(
         worker_render,
         args=(output_name,),

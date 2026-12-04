@@ -487,3 +487,146 @@ def test_remotion_differential_props_rendering(tmp_path):
 
     after_snap = _snapshot_real_dirs()
     assert after_snap == before_snap
+
+
+@pytest.mark.slow
+def test_remotion_overlay_export_preserves_duration_and_draws_layers(tmp_path):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    node, ffmpeg, ffprobe = (shutil.which(name, path=env["PATH"]) for name in ("node", "ffmpeg", "ffprobe"))
+    if not all((node, ffmpeg, ffprobe)):
+        pytest.skip("node, ffmpeg, or ffprobe not found")
+
+    props, public, payload = _prepare_isolated_remotion_workspace(tmp_path)
+    assets = public / "overlays"
+    assets.mkdir()
+    green = Image.new("RGB", (40, 40), (0, 255, 0))
+    green.save(assets / ("a" * 64 + ".png"))
+    Image.new("RGB", (40, 40), (240, 20, 230)).save(
+        assets / ("b" * 64 + ".gif"), save_all=True, append_images=[Image.new("RGB", (40, 40), (210, 10, 230))],
+        duration=250, loop=0,
+    )
+    shutil.copyfile(FIXTURE_MEDIA_DIR / "project-review.mp4", assets / ("c" * 64 + ".mp4"))
+    payload.update(fps=12, resolution={"width": 480, "height": 270}, hud_style={
+        "show_index": False, "show_reason": False, "show_bottom_bar": False, "show_lyrics": False,
+    })
+    payload["transition"].update(video_style="cross_dissolve", video_duration=0.5)
+    first = payload["songs"][0]
+    first.update(end="0:03", visual_effect="mv", visual_modifiers=[], lyrics_enabled=False)
+    second = {**first, "title": "Finale", "song_id": None, "end": "0:04",
+              "incoming_warning": {"text": "NEXT", "duration": 1, "style": "corner"}}
+    payload["songs"].append(second)
+    payload["outro"] = {"enabled": True, "text": "THE END", "duration": 1.5, "clear_tail": 1}
+    first["clips"] = [{"start": "0:00", "end": "0:03", "overlays": [
+        {"kind": "blur", "start": 0, "end": 1.5, "blur": 24},
+        {"kind": "video", "start": 0, "end": 1.5, "path": "overlays/" + "c" * 64 + ".mp4",
+         "media_duration": 1.5, "x": 85, "y": 25, "width": 15},
+        {"kind": "image", "start": 0, "end": 1.5, "path": "overlays/" + "a" * 64 + ".png", "x": 30},
+        {"kind": "gif", "start": 0, "end": 1.5, "path": "overlays/" + "b" * 64 + ".gif", "x": 45, "width": 20},
+    ]}]
+    saved = save_playlist(payload, tmp_path / "playlist.json")
+    props.write_text(json.dumps({"playlist": json.loads(saved.read_text())}))
+    output = tmp_path / "overlay-export.mp4"
+    result = subprocess.run(
+        [node, "render.mjs", str(output), str(props), str(public), str(tmp_path / "bundles")],
+        cwd=REMOTION_DIR, env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    baseline = tmp_path / "baseline.mp4"
+    payload.pop("outro")
+    first["clips"][0].pop("overlays")
+    second.pop("incoming_warning")
+    props.write_text(json.dumps({"playlist": payload}))
+    result = subprocess.run(
+        [node, "render.mjs", str(baseline), str(props), str(public), str(tmp_path / "bundles")],
+        cwd=REMOTION_DIR, env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    def extracted_audio(video):
+        return subprocess.check_output(
+            [ffmpeg, "-v", "error", "-i", str(video), "-map", "0:a:0", "-f", "s16le", "-"],
+            env=env,
+        )
+
+    assert extracted_audio(output) == extracted_audio(baseline)
+    metadata = json.loads(subprocess.check_output(
+        [ffprobe, "-v", "error", "-show_entries", "stream=codec_type,nb_frames",
+         "-of", "json", str(output)], env=env, text=True,
+    ))
+    video, *audio = metadata["streams"]
+    assert int(video["nb_frames"]) == 78
+    assert [stream["codec_type"] for stream in audio] == ["audio"]
+
+    def frame(second):
+        raw = subprocess.check_output(
+            [ffmpeg, "-v", "error", "-ss", str(second), "-i", str(output),
+             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], env=env,
+        )
+        return Image.frombytes("RGB", (480, 270), raw)
+
+    layered = frame(0.5)
+    red, green, blue = layered.getpixel((68, 135))
+    assert green > 180 and red < 75 and blue < 75
+    red, green, blue = layered.getpixel((216, 135))
+    assert red > 140 and green < 80 and blue > 140
+    warning = frame(2.0)
+    assert any(r > 200 and 130 < g < 220 and b < 150 for r, g, b in list(warning.crop((10, 20, 110, 100)).convert("RGB").getdata()))
+    outro = frame(4.75)
+    tail = frame(6.0)
+    assert ImageChops.difference(outro.crop((100, 70, 380, 195)), tail.crop((100, 70, 380, 195))).getbbox()
+
+
+@pytest.mark.slow
+def test_lyric_glow_starts_black_and_returns_to_mv_at_configured_frame(tmp_path):
+    env = _node_env()
+    node, ffmpeg = (shutil.which(name, path=env["PATH"]) for name in ("node", "ffmpeg"))
+    if not node or not ffmpeg or not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("Remotion or ffmpeg unavailable")
+
+    props, public, payload = _prepare_isolated_remotion_workspace(tmp_path)
+    payload.update(fps=12, resolution={"width": 640, "height": 360}, hud_style={
+        "show_index": False, "show_reason": False, "show_bottom_bar": False, "show_lyrics": False,
+    })
+    first = payload["songs"][0]
+    first.update(visual_effect="mv", visual_modifiers=[], lyrics_enabled=False)
+    second = {**first, "title": "Lyric glow", "transition_style": "lyric_glow",
+              "start": "0:00", "end": "0:04", "lyrics_enabled": True}
+    payload["songs"].append(second)
+    (public / second["lyrics_path"]).write_text(json.dumps({"lines": [
+        {"time": 0.2, "end": 3.3, "orig": "可是雪啊 飘进双眼", "words": [
+            {"start": 0.2, "end": 0.46, "text": "可是雪啊 "},
+            {"start": 0.6, "end": 1.15, "text": "飘进双眼"},
+        ]},
+    ]}))
+
+    def export(duration):
+        second["lyric_glow_return"] = duration
+        props.write_text(json.dumps({"playlist": payload}))
+        output = tmp_path / f"lyric-glow-{duration}.mp4"
+        result = subprocess.run(
+            [node, "render.mjs", str(output), str(props), str(public), str(tmp_path / "bundle")],
+            cwd=REMOTION_DIR, env=env, capture_output=True, text=True, timeout=120,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        progress = [json.loads(line.removeprefix("MRV_PROGRESS ")) for line in result.stdout.splitlines()
+                    if line.startswith("MRV_PROGRESS ")]
+        assert progress[-1]["totalFrames"] == 84
+        return output
+
+    def frame(video, frame_index):
+        data = subprocess.check_output(
+            [ffmpeg, "-v", "error", "-i", str(video), "-vf", f"select=eq(n\\,{frame_index})",
+             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], env=env,
+        )
+        return Image.frombytes("RGB", (640, 360), data)
+
+    short, long = export(1.5), export(2.5)
+    black = frame(long, 36)
+    assert max(channel_max for _, channel_max in black.getextrema()) <= 4
+    restored = frame(short, 54)
+    lit = frame(long, 54)
+    assert max(ImageChops.difference(restored, frame(long, 66)).crop((50, 35, 200, 105)).getextrema()[0]) < 20
+    assert max(lit.crop((100, 125, 540, 225)).convert("L").getextrema()) > 210
+    assert max(lit.getpixel((40, 50))) < max(restored.getpixel((40, 50))) * 0.5

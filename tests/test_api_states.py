@@ -386,6 +386,24 @@ def test_lyrics_read_and_missing_fallback(client):
     assert client.get("/api/lyrics/99").status_code == 404
 
 
+@pytest.mark.parametrize(("project_id", "content", "status"), [
+    ("default", b"untimed lyrics", 400),
+    ("default", b"\xffbroken", 400),
+    ("default", b"[00:01]<00:01.00>Enhanced", 400),
+    ("elsewhere", b"[00:01]Valid line", 409),
+])
+def test_rejected_local_lrc_keeps_existing_lyrics(client, project_id, content, status):
+    before = client.get("/api/lyrics/0").json()
+    song_id = client.get("/api/playlist").json()["songs"][0]["song_id"]
+    response = client.post(
+        "/api/lyrics/import/local",
+        data={"project_id": project_id, "song_id": song_id},
+        files={"file": ("local.lrc", content)},
+    )
+    assert response.status_code == status
+    assert client.get("/api/lyrics/0").json() == before
+
+
 @pytest.mark.parametrize("has_word_timing", [True, False])
 def test_lyrics_fetch_selects_translation_for_the_available_timing(client, seeded_playlist, monkeypatch, has_word_timing):
     playlist_path = seeded_playlist / "playlist.json"

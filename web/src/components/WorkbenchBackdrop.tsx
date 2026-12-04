@@ -34,20 +34,25 @@ export function WorkbenchBackdrop({ shellRef }: { shellRef: RefObject<HTMLDivEle
     const positionObserver = new MutationObserver(readPosition);
     sizeObserver.observe(shell);
     positionObserver.observe(shell, { attributes: true, attributeFilter: ['style'] });
-    if (shell.parentElement) {
-      sizeObserver.observe(shell.parentElement);
-      positionObserver.observe(shell.parentElement, {
+    const parent = shell.parentElement;
+    if (parent) {
+      sizeObserver.observe(parent);
+      positionObserver.observe(parent, {
         attributes: true,
         attributeFilter: ['data-companion-visible', 'data-hud-visible', 'style'],
       });
+      parent.addEventListener('scroll', readPosition, { passive: true });
     }
     window.addEventListener('resize', readPosition);
+    window.addEventListener('scroll', readPosition, { passive: true });
     readPosition();
 
     return () => {
       sizeObserver.disconnect();
       positionObserver.disconnect();
+      parent?.removeEventListener('scroll', readPosition);
       window.removeEventListener('resize', readPosition);
+      window.removeEventListener('scroll', readPosition);
     };
   }, [shellRef]);
 

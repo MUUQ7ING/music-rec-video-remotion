@@ -1,3 +1,5 @@
+import { useEditorSave } from '../state/editorSave';
+import { OutroControls } from '../components/OverlayControls';
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { RotaryKnob } from '../components/ui/RotaryKnob';
 import { Bay } from '../components/ui/Bay';
@@ -7,7 +9,8 @@ import { Switch } from '../components/ui/Switch';
 import { useStudioStore } from '../state/useStudioStore';
 import { TRANSITION_OPTIONS, type IntroBgMode } from '../types/studio';
 
-export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {}) {
+export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: boolean; onPreview?: (frame: number) => void } = {}) {
+  const { save } = useEditorSave();
   const {
     playlist,
     introPageCount,
@@ -16,7 +19,6 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
     updateIntroField,
     setIntroBgMode,
     updateGlobalTransition,
-    saveIntroConfig,
   } = useStudioStore();
 
   const intro = playlist.intro;
@@ -47,7 +49,7 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
             size="icon"
             disabled={isSaving}
             data-testid="intro-save-btn"
-            onClick={() => saveIntroConfig()}
+            onClick={() => void save({ successMessage: '开场白与全局转场配置已保存' })}
           />
         </div>
       </div>
@@ -164,6 +166,7 @@ export function IntroGlobalView({ embedded = false }: { embedded?: boolean } = {
           </Bay>
 
           <div className="meta-col panel-stack">
+            <OutroControls onPreview={onPreview} />
             <Bay title={<PanelLegend label="全局转场" legend="Transition" />}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="field">

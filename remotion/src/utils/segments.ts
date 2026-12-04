@@ -1,5 +1,41 @@
 import type { PlaylistConfig, SongClip, SongItem } from '../types';
 import { getSongDurationSecs } from './clipTime';
+import { computeIntroTiming } from './time';
+import type { ClipOverlay, IncomingWarning, IntroConfig, OutroConfig } from '../types/generated';
+
+export const LYRIC_GLOW_DEFAULT = 3;
+export const LYRIC_GLOW_MIN = 0.3;
+export const LYRIC_GLOW_MAX = 30;
+
+export function resolveIncomingStyle(song: SongItem, playlist: PlaylistConfig): string {
+  return song.transition_style && song.transition_style !== 'inherit'
+    ? song.transition_style
+    : playlist.transition?.video_style || 'cross_dissolve';
+}
+
+export interface FrameSpan {
+  from: number;
+  to: number;
+}
+
+export type TimedOverlay = FrameSpan & { layer: ClipOverlay };
+export type TimedWarning = FrameSpan & { warning: IncomingWarning };
+export type TimedOutro = FrameSpan & { outro: OutroConfig };
+
+export function getIntroFrames(intro: IntroConfig | undefined, frames: number, fps: number): number {
+  if (!intro?.enabled || !intro.text.trim()) return 0;
+  const { totalSecs } = computeIntroTiming(intro.text, intro.auto_duration, intro.duration);
+  return Math.max(0, Math.min(frames - fps, Math.max(fps, Math.round(totalSecs * fps))));
+}
+
+export function getClipOverlaySpan(layer: ClipOverlay, frames: number, fps: number): FrameSpan | null {
+  const from = Math.max(0, Math.round(layer.start * fps));
+  const mediaEnd = layer.kind === 'video' && layer.media_duration
+    ? from + Math.max(1, Math.floor(layer.media_duration * fps))
+    : frames;
+  const to = Math.min(frames, mediaEnd, Math.round(layer.end * fps));
+  return from < to ? { from, to } : null;
+}
 
 export interface ExpandedSegment {
   song: SongItem;
@@ -11,13 +47,21 @@ export interface ExpandedSegment {
   transitionAfterFrames: number;
   overlayAfterStyle: string;
   overlayAfterFrames: number;
+  blackAfterFrames: number;
+  blackAfterFadeFrames: number;
+  blackAfterText?: string;
+  wakeStyle?: 'none' | 'eye_open' | 'flash_wake' | 'light_rise';
   audioInFrames: number;
   audioOutFrames: number;
+  outro?: TimedOutro;
+  warning?: TimedWarning;
+  overlays: TimedOverlay[];
+  lyricGlowFrames?: number;
 }
 
 export function getPlaylistDurationFrames(playlist: PlaylistConfig, fps: number): number {
   const frames = expandPlaylistSegments(playlist, fps).reduce(
-    (total, segment) => total + segment.durationFrames - segment.transitionAfterFrames,
+    (total, segment) => total + segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames,
     0,
   );
   return Math.max(fps, frames);
@@ -28,7 +72,6 @@ export function expandPlaylistSegments(
   fps: number,
 ): ExpandedSegment[] {
   const songs = playlist.songs || [];
-  const defaultStyle = playlist.transition?.video_style || 'cross_dissolve';
   const defaultSecs = Math.max(0, playlist.transition?.video_duration ?? 0.6);
   const audioSecs = Math.max(0, playlist.transition?.audio_duration ?? 0.8);
   const innerClipSecs = 0.35;
@@ -67,77 +110,152 @@ export function expandPlaylistSegments(
     });
   });
 
-  return flat.map((item, idx) => {
+  const segments: ExpandedSegment[] = flat.map((item, idx) => {
     const prev = idx > 0 ? flat[idx - 1] : null;
     const next = idx < flat.length - 1 ? flat[idx + 1] : null;
 
-    const audioInFrames = !prev
+    const overlays = (item.clip.overlays ?? []).flatMap(layer => {
+      const span = getClipOverlaySpan(layer, item.durationFrames, fps);
+      return span ? [{ ...span, layer }] : [];
+    });
+    const isSongStart = !prev || prev.songIndex !== item.songIndex;
+    const isSongEnd = !next || next.songIndex !== item.songIndex;
+    const wakeStyle = isSongStart && prev && item.song.incoming_black && item.song.incoming_black.duration > 0
+      ? (item.song.incoming_black.wake_style ?? 'none')
+      : undefined;
+    const defaultAudioIn = !prev
       ? Math.round(0.35 * fps)
       : prev.songIndex === item.songIndex
         ? Math.round(innerClipSecs * fps)
         : Math.round(audioSecs * fps);
-
-    const audioOutFrames = !next
+    const defaultAudioOut = !next
       ? Math.round(Math.max(audioSecs, 1.0) * fps)
       : next.songIndex === item.songIndex
         ? Math.round(innerClipSecs * fps)
         : Math.round(audioSecs * fps);
+    const audioInFrames = isSongStart && typeof item.song.audio_fade_in === 'number'
+      ? Math.min(item.durationFrames, Math.max(0, Math.round(item.song.audio_fade_in * fps)))
+      : defaultAudioIn;
+    const audioOutFrames = isSongEnd && typeof item.song.audio_fade_out === 'number'
+      ? Math.min(item.durationFrames, Math.max(0, Math.round(item.song.audio_fade_out * fps)))
+      : defaultAudioOut;
 
     if (!next) {
       return {
         ...item,
+        overlays,
         transitionAfterStyle: 'none',
         transitionAfterFrames: 0,
         overlayAfterStyle: 'none',
         overlayAfterFrames: 0,
+        blackAfterFrames: 0,
+        blackAfterFadeFrames: 0,
+        wakeStyle,
         audioInFrames,
         audioOutFrames,
       };
     }
 
-    // Same song multi-clip boundary -> 0.35s short cross-dissolve
     if (next.songIndex === item.songIndex) {
       return {
         ...item,
+        overlays,
         transitionAfterStyle: 'cross_dissolve',
         transitionAfterFrames: Math.round(innerClipSecs * fps),
         overlayAfterStyle: 'none',
         overlayAfterFrames: 0,
+        blackAfterFrames: 0,
+        blackAfterFadeFrames: 0,
+        wakeStyle,
         audioInFrames,
         audioOutFrames,
       };
     }
 
-    // Song-to-song boundary -> per-song override or global default
-    const style =
-      next.song.transition_style && next.song.transition_style !== 'inherit'
-        ? next.song.transition_style
-        : defaultStyle;
+    const incomingBlack = next.song.incoming_black;
+    if (incomingBlack && incomingBlack.duration > 0) {
+      const blackFrames = Math.max(1, Math.round(incomingBlack.duration * fps));
+      const fadeFrames = Math.min(
+        Math.floor(item.durationFrames / 2),
+        Math.floor(next.durationFrames / 2),
+        Math.max(0, Math.round((incomingBlack.fade ?? 0.5) * fps)),
+      );
+      return {
+        ...item,
+        overlays,
+        transitionAfterStyle: 'none',
+        transitionAfterFrames: 0,
+        overlayAfterStyle: 'none',
+        overlayAfterFrames: 0,
+        blackAfterFrames: blackFrames,
+        blackAfterFadeFrames: fadeFrames,
+        blackAfterText: incomingBlack.text || '',
+        wakeStyle,
+        audioInFrames,
+        audioOutFrames,
+      };
+    }
 
-    // Light leak uses TransitionSeries.Overlay (does not shorten timeline)
+    const style = resolveIncomingStyle(next.song, playlist);
+
     if (style === 'light_leak' || style === 'light_leak_neon') {
       return {
         ...item,
+        overlays,
         transitionAfterStyle: 'none',
         transitionAfterFrames: 0,
         overlayAfterStyle: style,
         overlayAfterFrames: Math.round(Math.max(defaultSecs, 0.7) * fps),
+        blackAfterFrames: 0,
+        blackAfterFadeFrames: 0,
+        wakeStyle,
         audioInFrames,
         audioOutFrames,
       };
     }
 
-    const frames = style === 'none' ? 0 : Math.round(defaultSecs * fps);
+    const frames = style === 'none' || style === 'lyric_glow' ? 0 : Math.round(defaultSecs * fps);
     return {
       ...item,
+      overlays,
       transitionAfterStyle: style,
       transitionAfterFrames: frames,
       overlayAfterStyle: 'none',
       overlayAfterFrames: 0,
+      blackAfterFrames: 0,
+      blackAfterFadeFrames: 0,
       audioInFrames,
       audioOutFrames,
     };
   });
+
+  segments.forEach((segment, index) => {
+    const introEnd = index === 0 ? getIntroFrames(playlist.intro, segment.durationFrames, fps) : 0;
+    const next = segments[index + 1];
+    const outgoingEffectFrames = Math.max(segment.transitionAfterFrames, Math.ceil(segment.overlayAfterFrames / 2));
+    const outro = !next ? playlist.outro : null;
+    if (outro?.enabled && outro.text.trim()) {
+      const to = segment.durationFrames - Math.round(outro.clear_tail * fps);
+      const from = Math.max(introEnd, to - Math.max(1, Math.round(outro.duration * fps)));
+      if (from < to) segment.outro = { from, to, outro };
+    }
+    const warning = next && next.songIndex !== segment.songIndex ? next.song.incoming_warning : null;
+    if (warning?.text.trim()) {
+      const to = segment.durationFrames - outgoingEffectFrames;
+      const from = Math.max(introEnd, to - Math.max(1, Math.round(warning.duration * fps)));
+      if (from < to) segment.warning = { from, to, warning };
+    }
+    if (segment.clipIndex === 0 && introEnd === 0 && resolveIncomingStyle(segment.song, playlist) === 'lyric_glow') {
+      const seconds = segment.song.lyric_glow_return ?? LYRIC_GLOW_DEFAULT;
+      const availableFrames = Math.min(
+        segment.durationFrames - outgoingEffectFrames - 1,
+        segment.outro?.from ?? Infinity,
+        segment.warning?.from ?? Infinity,
+      );
+      if (availableFrames > 0) segment.lyricGlowFrames = Math.min(availableFrames, Math.max(1, Math.round(seconds * fps)));
+    }
+  });
+  return segments;
 }
 
 export function getIntroTransitionFrames(
@@ -146,14 +264,10 @@ export function getIntroTransitionFrames(
 ): { style: string; frames: number } {
   const songs = playlist.songs || [];
   if (songs.length === 0) return { style: 'none', frames: 0 };
-  const defaultStyle = playlist.transition?.video_style || 'cross_dissolve';
   const defaultSecs = Math.max(0, playlist.transition?.video_duration ?? 0.6);
-  const firstStyle =
-    songs[0].transition_style && songs[0].transition_style !== 'inherit'
-      ? songs[0].transition_style
-      : defaultStyle;
+  const firstStyle = resolveIncomingStyle(songs[0], playlist);
   return {
     style: firstStyle,
-    frames: firstStyle === 'none' ? 0 : Math.round(defaultSecs * fps),
+    frames: firstStyle === 'none' || firstStyle === 'lyric_glow' ? 0 : Math.round(defaultSecs * fps),
   };
 }

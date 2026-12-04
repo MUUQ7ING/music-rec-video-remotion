@@ -5,6 +5,8 @@ export const visualParamControls = {
   cover_y: { min: -25, max: 25, initial: 0 },
   cover_scale: { min: 50, max: 160, initial: 100 },
   bg_blur: { min: 0, max: 200, initial: 100 },
+  bg_brightness: { min: 10, max: 100, initial: 38 },
+  bg_source: { min: 0, max: 2, initial: 0 },
   lyrics_x: { min: -25, max: 25, initial: 0 },
   lyrics_y: { min: -25, max: 25, initial: 0 },
   lyrics_scale: { min: 60, max: 160, initial: 100 },
@@ -20,6 +22,8 @@ export const visualParamControls = {
   float_intensity: { min: 0, max: 200, initial: 100 },
   glitch_intensity: { min: 0, max: 200, initial: 100 },
   glitch_sensitivity: { min: 25, max: 200, initial: 100 },
+  glitch_style: { min: 0, max: 2, initial: 0 },
+  glitch_band_y: { min: 15, max: 90, initial: 74 },
   crt_intensity: { min: 0, max: 200, initial: 100 },
   particle_density: { min: 25, max: 200, initial: 100 },
   particle_speed: { min: 0, max: 250, initial: 100 },
@@ -30,6 +34,7 @@ export const visualParamControls = {
   vu_columns: { min: 12, max: 48, initial: 28 },
   ribbon_speed: { min: 0, max: 250, initial: 100 },
   terrain_speed: { min: 25, max: 200, initial: 100 },
+  wave_style: { min: 0, max: 2, initial: 0 },
 } satisfies Record<keyof VisualParams, { min: number; max: number; initial: number }>;
 
 export type VisualParamKey = keyof typeof visualParamControls;

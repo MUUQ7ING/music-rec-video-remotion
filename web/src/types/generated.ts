@@ -16,6 +16,43 @@ export interface IntroConfig {
   [key: string]: unknown;
 }
 
+export interface OutroConfig {
+  enabled: boolean;
+  text: string;
+  duration: number;
+  clear_tail: number;
+}
+
+export interface IncomingWarning {
+  text: string;
+  duration: number;
+  style: 'corner' | 'center';
+}
+
+export interface IncomingBlack {
+  duration: number;
+  fade: number;
+  text: string;
+  wake_style: 'none' | 'eye_open' | 'flash_wake' | 'light_rise';
+}
+
+export interface ClipOverlay {
+  kind: 'blur' | 'image' | 'gif' | 'video';
+  start: number;
+  end: number;
+  path?: string | null;
+  label?: string | null;
+  media_duration?: number | null;
+  x?: number | null;
+  y?: number | null;
+  width?: number | null;
+  full?: boolean | null;
+  blur?: number | null;
+  text?: string | null;
+  text_mode?: 'auto' | 'manual' | null;
+  text_timings?: number[] | null;
+}
+
 export interface TransitionConfig {
   video_style: string;
   video_duration: number;
@@ -28,6 +65,8 @@ export interface VisualParams {
   cover_y?: number | null;
   cover_scale?: number | null;
   bg_blur?: number | null;
+  bg_brightness?: number | null;
+  bg_source?: number | null;
   lyrics_x?: number | null;
   lyrics_y?: number | null;
   lyrics_scale?: number | null;
@@ -43,6 +82,8 @@ export interface VisualParams {
   float_intensity?: number | null;
   glitch_intensity?: number | null;
   glitch_sensitivity?: number | null;
+  glitch_style?: number | null;
+  glitch_band_y?: number | null;
   crt_intensity?: number | null;
   particle_density?: number | null;
   particle_speed?: number | null;
@@ -53,6 +94,7 @@ export interface VisualParams {
   vu_columns?: number | null;
   ribbon_speed?: number | null;
   terrain_speed?: number | null;
+  wave_style?: number | null;
 }
 
 export interface HudStyleParams {
@@ -71,6 +113,9 @@ export interface HudStyleParams {
   index_size?: number | null;
   index_color?: string | null;
   reason_size?: number | null;
+  reason_align?: 'left' | 'right' | null;
+  reason_width?: number | null;
+  reason_height?: number | null;
   reason_color?: string | null;
   title_size?: number | null;
   title_color?: string | null;
@@ -93,6 +138,7 @@ export interface SongClip {
   visual_effect?: string | null;
   visual_modifiers?: string[] | null;
   visual_params?: VisualParams | null;
+  overlays?: ClipOverlay[] | null;
   [key: string]: unknown;
 }
 
@@ -123,11 +169,16 @@ export interface SongItem {
   reason: string;
   reason_mode: 'auto' | 'manual';
   reason_timings: number[];
+  incoming_warning?: IncomingWarning | null;
   transition_style: string;
+  lyric_glow_return?: number | null;
   visual_effect: string;
   visual_modifiers: string[];
   visual_params?: VisualParams | null;
   hud_style?: HudStyleParams | null;
+  incoming_black?: IncomingBlack | null;
+  audio_fade_in?: number | null;
+  audio_fade_out?: number | null;
   display_index?: number | null;
   lyrics_path: string;
   lyrics_offset: number;
@@ -142,6 +193,7 @@ export interface PlaylistConfig {
   resolution: ResolutionConfig;
   fps: number;
   intro: IntroConfig;
+  outro?: OutroConfig | null;
   transition: TransitionConfig;
   hud_style?: HudStyleParams | null;
   songs: SongItem[];

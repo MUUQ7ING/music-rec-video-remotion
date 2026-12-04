@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from backend import lyrics as lyrics_mod
 from backend import playlist_service, schema
@@ -36,6 +36,7 @@ def fetch_single_lyrics(index: int):
         raise HTTPException(status_code=404, detail="Song index out of range")
     song = playlist.songs[index]
     song_key = playlist_service.make_song_key(song)
+    previous_lyrics = song.lyrics_path
     output = lyrics_mod.fetch_and_save_lyrics(
         song, settings.base_dir, force=True, log=tasks.log
     )
@@ -48,6 +49,8 @@ def fetch_single_lyrics(index: int):
             if save_idx is None:
                 raise HTTPException(status_code=409, detail="曲目已变更")
             latest_song = latest.songs[save_idx]
+            if latest_song.lyrics_path != previous_lyrics:
+                raise HTTPException(status_code=409, detail="曲目的歌词已更新")
             if song.netease_id and not latest_song.netease_id:
                 latest_song.netease_id = song.netease_id
             if song.lyrics_path:
@@ -55,3 +58,9 @@ def fetch_single_lyrics(index: int):
             schema.save_playlist(latest, settings.playlist_file)
         return {**json.loads(output.read_text(encoding="utf-8")), "lyrics_path": song.lyrics_path}
     return {"lines": [], "has_translation": False}
+
+
+@router.post("/api/lyrics/import/local")
+def import_local_lyrics(project_id: str = Form(...), song_id: str = Form(...), file: UploadFile = File(...)):
+    content = file.file.read(lyrics_mod.LOCAL_LRC_MAX_BYTES + 1)
+    return lyrics_mod.save_local_lrc(project_id, song_id, file.filename or "", content)

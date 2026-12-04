@@ -7,11 +7,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
   type RefObject,
 } from 'react';
 import {
@@ -27,6 +30,7 @@ import {
   fetchNeteaseAudioConfigApi,
   fetchPlaylistApi,
   generateBiliQrApi,
+  importLocalLyricsApi,
   importNeteaseApi,
   logoutBiliApi,
   openRemotionStudioApi,
@@ -76,10 +80,19 @@ import {
   syncTimingsArray,
   transferClipToken,
 } from '../utils/time';
-import { type HudScope } from './hudPreset';
+import type { HudDraft, HudScope } from './hudPreset';
+import { applyStagePreset, type StageEdit } from './useStagePresetDraft';
 import { cleanHudParams } from '../../../remotion/src/utils/hudStyle';
-import { fxFields, stageSelection, type FxPreset, type FxSelection } from './fxPreset';
+import { applyFxToSong, stageSelection, type FxEdit, type FxPreset, type FxSelection } from './fxPreset';
 import { getDirectVideoUrl, songSearchQuery, UNKNOWN_ARTIST, UNTITLED_SONG } from '../utils/songSearch';
+
+function rackSongStorageKey(projectId: unknown) {
+  return `mrv_rack_song:${projectId ?? 'default'}`;
+}
+
+function workspaceStorageKey(projectId: unknown) {
+  return `mrv_workspace_view:${projectId ?? 'default'}`;
+}
 
 const EMPTY_PLAYLIST: PlaylistConfig = {
   output_sequence_name: '',
@@ -243,6 +256,23 @@ function findSongIndexByToken(songs: SongItem[], token: symbol): number {
   return songs.findIndex((s) => getSongToken(s) === token);
 }
 
+function editSongByToken(current: PlaylistConfig, selection: FxSelection,
+  update: (song: SongItem, clipIndex: number | null) => SongItem): PlaylistConfig | null {
+  const index = findSongIndexByToken(current.songs, selection.song);
+  const song = current.songs[index];
+  if (!song) return null;
+  const clipIndex = selection.clip === null ? null : song.clips.findIndex(clip => getClipToken(clip) === selection.clip);
+  if (clipIndex === -1) return null;
+  const songs = [...current.songs];
+  songs[index] = transferSongToken(song, update(song, clipIndex));
+  return { ...current, songs };
+}
+
+function patchHud(current: PlaylistConfig, scope: HudScope, style: HudStyleParams | undefined, token: symbol | null) {
+  if (scope === 'global') return { ...current, hud_style: style };
+  return token === null ? null : editSongByToken(current, { song: token, clip: null }, song => ({ ...song, hud_style: style }));
+}
+
 function transferMatchedTokens(
   prevSongs: SongItem[],
   nextSongs: SongItem[],
@@ -257,6 +287,11 @@ function transferMatchedTokens(
     const matched = matches[idx];
     if (matched) {
       transferSongToken(prevSong, matched);
+      const prevClips = prevSong.clips || [];
+      const nextClips = matched.clips || [];
+      for (let c = 0; c < Math.min(prevClips.length, nextClips.length); c++) {
+        transferClipToken(prevClips[c], nextClips[c]);
+      }
       const nextIdx = nextIndexBySong.get(matched);
       if (nextIdx !== undefined) {
         indexMap.set(idx, nextIdx);
@@ -328,6 +363,8 @@ export interface StudioStoreContextValue {
   setRackFilter: (f: RackFilter) => void;
   activeView: ActiveView;
   activeIdx: number;
+  fullEdit: boolean;
+  setFullEdit: Dispatch<SetStateAction<boolean>>;
   activeTab: WorkspaceTab;
   setActiveTab: (t: WorkspaceTab) => void;
   activeClipIdx: number;
@@ -380,7 +417,6 @@ export interface StudioStoreContextValue {
   setClipReasonMode: (mode: ReasonMode) => void;
   setClipReasonTiming: (pIdx: number, val: number) => void;
   stampClipReasonTiming: (pIdx: number) => void;
-  applyTrimAndSave: () => Promise<boolean>;
   onVideoLoaded: () => void;
   onVideoTimeUpdate: () => void;
   onFxTimeUpdate: (seconds: number) => void;
@@ -392,20 +428,22 @@ export interface StudioStoreContextValue {
   resetLyricsOffset: () => void;
   alignLyricToCurrent: (ln: LyricLine) => void;
   refetchLyrics: () => Promise<void>;
+  importLocalLyrics: (file: File) => Promise<void>;
   updateActiveSongField: <K extends keyof SongItem>(key: K, value: SongItem[K]) => void;
   bindMusicSong: (provider: MusicSearchProvider, match: MusicSongMatch, expectedSong: SongItem) => Promise<boolean>;
   setClipVisualEffect: (value: string) => void;
+  commitEditorDrafts: (drafts: { fx: FxEdit[]; hud: HudDraft[]; stage: StageEdit[] }) => void;
   applyFxPreset: (selection: FxSelection, preset: FxPreset | null) => Promise<boolean>;
   applyHudStyle: (scope: HudScope, style: HudStyleParams | null, songToken?: symbol | null) => Promise<boolean>;
   toggleVisualModifier: (modId: string) => Promise<void>;
-  saveMeta: () => Promise<boolean>;
   updateIntroField: (
     patch: Partial<PlaylistConfig['intro']>,
     opts?: { recalc?: boolean },
   ) => void;
   setIntroBgMode: (mode: IntroBgMode) => void;
   updateGlobalTransition: (patch: Partial<PlaylistConfig['transition']>) => void;
-  saveIntroConfig: () => Promise<boolean>;
+  updateOutro: (patch: Partial<NonNullable<PlaylistConfig['outro']>>) => void;
+  updateClipOverlays: (update: (layers: NonNullable<SongClip['overlays']>) => NonNullable<SongClip['overlays']>) => void;
   candidateStore: ReturnType<typeof createCandidateStore>;
   setCustomQuery: (q: string) => void;
   sourceGalleryOpen: boolean;
@@ -486,6 +524,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [rackFilter, setRackFilter] = useState<RackFilter>('all');
   const [activeView, setActiveView] = useState<ActiveView>('song');
   const [activeIdx, setActiveIdx] = useState(0);
+  const [fullEdit, setFullEdit] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('trim');
   const [activeClipIdx, setActiveClipIdx] = useState(0);
   const [mediaVersion, setMediaVersion] = useState(() => Date.now());
@@ -669,7 +708,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [candidateStore]);
 
   const fetchPlaylist = useCallback(
-    async (preserveIndex = true) => {
+    async (mode: 'preserve' | 'reset' | 'restore' = 'preserve') => {
+      const preserveIndex = mode === 'preserve';
       try {
         const data = await fetchPlaylistApi();
         savedPlaylistRef.current = sanitizePlaylistForSave(data);
@@ -697,11 +737,28 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           autoSearchedTokensRef.current.clear();
           searchEpochByTokenRef.current.clear();
         }
+        if (mode === 'restore') {
+          try {
+            const workspace = JSON.parse(sessionStorage.getItem(workspaceStorageKey(data.project_id)) ?? 'null');
+            setFullEdit(workspace?.mode === 'sequence');
+            const tab: unknown = workspace?.tab;
+            if (tab === 'trim' || tab === 'overlays' || tab === 'source' || tab === 'stage') setActiveTab(tab);
+          } catch {
+          }
+        }
         const len = (data.songs || []).length;
         let nextIdx = -1;
         if (len > 0) {
           if (!preserveIndex) {
             nextIdx = 0;
+            if (mode === 'restore') {
+              try {
+                const previousSong = sessionStorage.getItem(rackSongStorageKey(data.project_id));
+                const remembered = data.songs.findIndex(song => song.song_id === previousSong);
+                if (remembered >= 0) nextIdx = remembered;
+              } catch {
+              }
+            }
           } else {
             const mapped = indexMap?.get(prevIdx);
             if (mapped !== undefined && mapped >= 0 && mapped < len) {
@@ -853,6 +910,27 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (activeIdx < 0 || activeIdx >= list.length) return null;
     return list[activeIdx];
   }, [activeView, activeIdx, playlist.songs]);
+
+  const activeSongId = activeSong?.song_id;
+  const projectId = playlist.project_id;
+  useLayoutEffect(() => {
+    if (!hydrated || !activeSongId) return;
+    try {
+      sessionStorage.setItem(rackSongStorageKey(projectId), activeSongId);
+    } catch {
+    }
+  }, [activeSongId, hydrated, projectId]);
+
+  useLayoutEffect(() => {
+    if (!hydrated) return;
+    try {
+      sessionStorage.setItem(workspaceStorageKey(projectId), JSON.stringify({
+        mode: fullEdit ? 'sequence' : 'track',
+        tab: activeTab,
+      }));
+    } catch {
+    }
+  }, [activeTab, fullEdit, hydrated, projectId]);
 
   const activeClips = useMemo(() => getEffectiveClips(activeSong), [activeSong]);
 
@@ -1202,10 +1280,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [getPlaybackTime, updateActiveClip],
   );
 
-  const applyTrimAndSave = useCallback(async () => {
-    return savePlaylist({ silent: false, successMessage: '定剪分段、文案与歌词偏移已保存' });
-  }, [savePlaylist]);
-
   const onVideoLoaded = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -1269,10 +1343,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [getPlaybackTime, notify, updateSongAt],
   );
 
-  const refetchLyrics = useCallback(async () => {
+  const syncLyrics = useCallback(async (file?: File) => {
     const idx = activeIdxRef.current;
     const targetSong = (playlistRef.current.songs || [])[idx];
     if (idx < 0 || !targetSong) return;
+    const projectId = String(playlistRef.current.project_id ?? 'default');
+    if (file && !targetSong.song_id) {
+      notifyError('请先保存曲目，再导入歌词');
+      return;
+    }
     const songToken = getSongToken(targetSong);
     const epoch = (lyricsEpochRef.current += 1);
     setLoadingLyrics(true);
@@ -1282,19 +1361,30 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             !await executeSave({ silent: true })) return;
         const syncedIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
         const boundSong = playlistRef.current.songs[syncedIdx];
-        if (!boundSong || boundSong.netease_id !== targetSong.netease_id ||
-            boundSong.qq_music_id !== targetSong.qq_music_id) return;
-        const data = await refetchLyricsApi(syncedIdx);
+        if (!boundSong || String(playlistRef.current.project_id ?? 'default') !== projectId ||
+            (!file && (boundSong.netease_id !== targetSong.netease_id ||
+              boundSong.qq_music_id !== targetSong.qq_music_id))) return;
+        const data = file
+          ? await importLocalLyricsApi(projectId, targetSong.song_id!, file)
+          : await refetchLyricsApi(syncedIdx);
         const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
         const currentSong = playlistRef.current.songs[currentIdx];
-        if (!currentSong || currentSong.netease_id !== boundSong.netease_id ||
-            currentSong.qq_music_id !== boundSong.qq_music_id) return;
+        if (!currentSong || String(playlistRef.current.project_id ?? 'default') !== projectId ||
+            (!file && (currentSong.netease_id !== boundSong.netease_id ||
+              currentSong.qq_music_id !== boundSong.qq_music_id))) return;
         if (!data.lines?.length) {
           notify('未获取到逐词歌词或带时间戳的普通 LRC');
           return;
         }
         const { lyrics_path } = data;
         if (lyrics_path) {
+          const saved = savedPlaylistRef.current;
+          if (file && saved && String(saved.project_id ?? 'default') === projectId) {
+            savedPlaylistRef.current = {
+              ...saved,
+              songs: saved.songs.map(song => song.song_id === targetSong.song_id ? { ...song, lyrics_path } : song),
+            };
+          }
           updateSongAt(currentIdx, song => ({
             ...song,
             lyrics_path,
@@ -1308,9 +1398,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           setLoadingLyrics(false);
         }
         const timing = data.has_word_timing ? '逐词歌词' : '普通 LRC 歌词';
-        notify(`已下载 ${data.lines.length} 句${timing}`, 'success');
-      } catch {
-        notifyError('歌词拉取失败');
+        notify(`已${file ? '导入' : '下载'} ${data.lines.length} 句${timing}`, 'success');
+      } catch (err) {
+        notifyError(file ? (err instanceof Error ? err.message : '本地歌词导入失败') : '歌词拉取失败');
       } finally {
         if (lyricsEpochRef.current === epoch) {
           setLoadingLyrics(false);
@@ -1321,6 +1411,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     saveChainRef.current = queued;
     await queued;
   }, [executeSave, notify, notifyError, updateSongAt]);
+
+  const refetchLyrics = useCallback(() => syncLyrics(), [syncLyrics]);
 
   const updateActiveSongField = useCallback(
     <K extends keyof SongItem>(key: K, value: SongItem[K]) => {
@@ -1371,45 +1463,31 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [savePlaylist, updateSongAt]);
 
   const setClipVisualEffect = useCallback((value: string) => {
-    if (activeClips.length < 2) {
-      updateSongAt(activeIdxRef.current, song => ({
-        ...song, ...stageSelection(song.visual_effect, song.visual_modifiers), visual_effect: value,
-      }));
-      return;
-    }
-    updateActiveClip(clip => value === 'inherit' ? { ...clip, visual_effect: undefined } : {
-      ...clip,
-      ...(clip.visual_effect && stageSelection(clip.visual_effect).visual_modifiers.length ? {
-        visual_modifiers: stageSelection(clip.visual_effect, clip.visual_modifiers ?? activeSong?.visual_modifiers).visual_modifiers,
-      } : {}),
-      visual_effect: value,
-    });
-  }, [activeClips.length, activeSong?.visual_modifiers, updateActiveClip, updateSongAt]);
+    updateSongAt(activeIdxRef.current, song => applyStagePreset(song, clampedClipIdx, { visual: value }));
+  }, [clampedClipIdx, updateSongAt]);
+
+  const commitEditorDrafts = useCallback((drafts: { fx: FxEdit[]; hud: HudDraft[]; stage: StageEdit[] }) => {
+    const apply = () => {
+      const current = playlistRef.current;
+      let next = current;
+      for (const edit of drafts.hud) {
+        next = patchHud(next, edit.scope, cleanHudParams(edit.params), edit.songToken) ?? next;
+      }
+      for (const edit of drafts.fx) {
+        next = editSongByToken(next, edit.selection, (song, clipIndex) => applyFxToSong(song, clipIndex, edit.preset)) ?? next;
+      }
+      for (const edit of drafts.stage) {
+        next = editSongByToken(next, edit.selection,
+          (song, clipIndex) => applyStagePreset(song, clipIndex ?? 0, { [edit.kind]: edit.value })) ?? next;
+      }
+      if (next !== current) commitPlaylist(next, true);
+    };
+    saveChainRef.current = saveChainRef.current.then(apply, apply);
+  }, [commitPlaylist]);
 
   const applyFxPreset = useCallback((selection: FxSelection, preset: FxPreset | null) => {
-    const patchTarget = (current: PlaylistConfig) => {
-      const idx = findSongIndexByToken(current.songs, selection.song);
-      const song = current.songs[idx];
-      if (!song) return null;
-      let updated: SongItem;
-      if (selection.clip === null) {
-        if (!preset) return null;
-        updated = { ...song, ...fxFields(preset) };
-      } else {
-        const clips = song.clips ?? [];
-        const clipIdx = clips.findIndex(clip => getClipToken(clip) === selection.clip);
-        if (clipIdx < 0) return null;
-        const fields = preset ? fxFields(preset) : {
-          visual_effect: undefined, visual_modifiers: undefined, visual_params: undefined,
-        };
-        updated = { ...song, clips: clips.map((clip, index) => index === clipIdx
-          ? transferClipToken(clip, { ...clip, ...fields })
-          : clip) };
-      }
-      const songs = [...current.songs];
-      songs[idx] = transferSongToken(song, updated);
-      return { ...current, songs };
-    };
+    const patchTarget = (current: PlaylistConfig) =>
+      editSongByToken(current, selection, (song, clipIndex) => applyFxToSong(song, clipIndex, preset));
     const save = async () => {
       const current = playlistRef.current;
       const next = patchTarget(current);
@@ -1426,18 +1504,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const applyHudStyle = useCallback((scope: HudScope, style: HudStyleParams | null, songToken?: symbol | null) => {
     const cleaned = style ? cleanHudParams(style) : null;
     const normalized = cleaned && Object.keys(cleaned).length > 0 ? cleaned : undefined;
-    const patchTarget = (current: PlaylistConfig): PlaylistConfig | null => {
-      if (scope === 'global') {
-        return { ...current, hud_style: normalized };
-      }
-      if (!songToken) return null;
-      const idx = findSongIndexByToken(current.songs, songToken);
-      const song = current.songs[idx];
-      if (!song) return null;
-      const songs = [...current.songs];
-      songs[idx] = transferSongToken(song, { ...song, hud_style: normalized });
-      return { ...current, songs };
-    };
+    const patchTarget = (current: PlaylistConfig) => patchHud(current, scope, normalized, songToken ?? null);
     const successMessage =
       scope === 'global'
         ? normalized
@@ -1482,10 +1549,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (next) await savePlaylist({ silent: true });
   }, [activeClips.length, activeSong?.visual_effect, activeSong?.visual_modifiers, savePlaylist, updateActiveClip, updateSongAt]);
 
-  const saveMeta = useCallback(async () => {
-    return savePlaylist({ silent: false });
-  }, [savePlaylist]);
-
   const updateIntroField = useCallback(
     (patch: Partial<PlaylistConfig['intro']>, opts?: { recalc?: boolean }) => {
       const prevIntro = playlistRef.current.intro;
@@ -1518,9 +1581,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [commitPlaylist],
   );
 
-  const saveIntroConfig = useCallback(async () => {
-    return savePlaylist({ silent: false, successMessage: '开场白与全局转场配置已保存' });
-  }, [savePlaylist]);
+  const updateClipOverlays = useCallback((update: (layers: NonNullable<SongClip['overlays']>) => NonNullable<SongClip['overlays']>) => {
+    updateActiveClip(clip => ({ ...clip, overlays: update(clip.overlays ?? []) }));
+  }, [updateActiveClip]);
+
+  const updateOutro = useCallback((patch: Partial<NonNullable<PlaylistConfig['outro']>>) => {
+    const current = playlistRef.current;
+    const outro = current.outro ?? { enabled: false, text: '', duration: 5, clear_tail: 2 };
+    commitPlaylist({ ...current, outro: { ...outro, ...patch } }, true);
+  }, [commitPlaylist]);
 
   const addEmptySong = useCallback(async () => {
     mediaSyncEpochRef.current += 1;
@@ -1814,7 +1883,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           const res = await uploadMediaApi(currentIdx, file);
           setMediaVersion(Date.now());
           if (!dirtyRef.current) {
-            await fetchPlaylist(true);
+            await fetchPlaylist();
             notify(`已导入本地视频: ${file.name}`);
           } else {
             const postUploadIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
@@ -2008,7 +2077,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       try {
         const data = await importNeteaseApi(trimmed, limit, append);
         setShowNeteaseModal(false);
-        await fetchPlaylist(false);
+        await fetchPlaylist('reset');
         if ((playlistRef.current.songs || []).length > 0) {
           setActiveView('song');
           activeViewRef.current = 'song';
@@ -2203,6 +2272,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (
+      !fullEdit &&
       activeView === 'song' &&
       activeTab === 'source' &&
       activeIdx >= 0 &&
@@ -2221,10 +2291,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         searchCandidates(activeIdx);
       }
     }
-  }, [activeIdx, activeSong, activeSourceMode, activeTab, activeView, candidateStore, searchCandidates]);
+  }, [activeIdx, activeSong, activeSourceMode, activeTab, activeView, candidateStore, fullEdit, searchCandidates]);
 
   useEffect(() => {
-    fetchPlaylist(false).catch(() => {});
+    fetchPlaylist('restore').catch(() => {});
     fetchBiliStatus();
     fetchNeteaseAudioCfg();
     const events = isPublicDemo ? null : new EventSource('/api/events');
@@ -2283,6 +2353,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setRackFilter,
     activeView,
     activeIdx,
+    fullEdit,
+    setFullEdit,
     activeTab,
     setActiveTab,
     activeClipIdx: clampedClipIdx,
@@ -2335,7 +2407,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setClipReasonMode,
     setClipReasonTiming,
     stampClipReasonTiming,
-    applyTrimAndSave,
     onVideoLoaded,
     onVideoTimeUpdate,
     onFxTimeUpdate: setTrimCurrentSec,
@@ -2347,17 +2418,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     resetLyricsOffset,
     alignLyricToCurrent,
     refetchLyrics,
+    importLocalLyrics: syncLyrics,
     updateActiveSongField,
     bindMusicSong,
     setClipVisualEffect,
+    commitEditorDrafts,
     applyFxPreset,
     applyHudStyle,
     toggleVisualModifier,
-    saveMeta,
     updateIntroField,
     setIntroBgMode,
     updateGlobalTransition,
-    saveIntroConfig,
+    updateOutro,
+    updateClipOverlays,
     candidateStore,
     setCustomQuery,
     sourceGalleryOpen,

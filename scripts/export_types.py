@@ -20,6 +20,10 @@ TARGETS = (
 MODELS = (
     schema.ResolutionConfig,
     schema.IntroConfig,
+    schema.OutroConfig,
+    schema.IncomingWarning,
+    schema.IncomingBlack,
+    schema.ClipOverlay,
     schema.TransitionConfig,
     schema.VisualParams,
     schema.HudStyleParams,

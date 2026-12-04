@@ -1,3 +1,4 @@
+import { useEditorSave } from '../state/editorSave';
 import { CandidatePicker } from '../components/CandidatePicker';
 import { Icon } from '../components/ui/Icon';
 import { IconKey } from '../components/ui/IconKey';
@@ -33,6 +34,7 @@ function readStoredMvQuality() {
 }
 
 export function SourceMatrixView() {
+  const { save } = useEditorSave();
   const {
     playlist,
     activeIdx,
@@ -56,7 +58,6 @@ export function SourceMatrixView() {
     loadingLyrics,
     dirty,
     isSaving,
-    saveMeta,
     neteaseAudioCfg,
     notify,
     notifyError,
@@ -191,7 +192,7 @@ export function SourceMatrixView() {
         right={
           <>
             {musicBound && dirty && (
-              <IconKey icon="save" label="保存修改" variant="accent" size="xs" disabled={isSaving} onClick={() => saveMeta()} />
+              <IconKey icon="save" label="保存修改" variant="accent" size="xs" disabled={isSaving} onClick={() => void save()} />
             )}
             {musicBound && (
               <>
@@ -590,6 +591,17 @@ export function SourceMatrixView() {
             </Bay>
           )}
 
+          {(!musicBound || rebinding) && (
+            <details className="panel-box track-details-drawer">
+              <summary className="panel-head">
+                <PanelLegend label="曲目资料" legend="Track Details" />
+              </summary>
+              <div className="panel-content">
+                <TrackDetailsFields testId="source-track-details-fallback" />
+              </div>
+            </details>
+          )}
+
           <Bay title={<PanelLegend label="素材状态" legend="Media Status" />} testId="source-media-status">
             <div className="telemetry-list">
               <div className="telemetry-row">
@@ -603,6 +615,11 @@ export function SourceMatrixView() {
                 <span className={activeSong.has_lyrics ? 'te-led green' : 'te-led off'} />
                 <span>LYRICS</span>
                 <span className="telemetry-path">{activeSong.has_lyrics ? 'READY' : 'NOT DOWNLOADED'}</span>
+              </div>
+              <div className="telemetry-row">
+                <span className={activeSong.has_cover ? 'te-led green' : 'te-led off'} />
+                <span>1:1 COVER</span>
+                <span className="telemetry-path">{activeSong.cover_path || 'MISSING'}</span>
               </div>
               <div className="telemetry-row">
                 <span className={activeSong.has_file ? 'te-led green' : 'te-led off'} />

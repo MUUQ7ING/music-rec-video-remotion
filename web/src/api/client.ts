@@ -172,6 +172,14 @@ export async function refetchLyricsApi(idx: number): Promise<LyricsResponse> {
   return requestJson<LyricsResponse>(`/api/lyrics/${idx}`, { method: 'POST' });
 }
 
+export function importLocalLyricsApi(projectId: string, songId: string, file: File) {
+  const form = new FormData();
+  form.append('project_id', projectId);
+  form.append('song_id', songId);
+  form.append('file', file);
+  return requestJson<LyricsResponse>('/api/lyrics/import/local', { method: 'POST', body: form });
+}
+
 export async function searchCandidatesApi(
   query: string,
   platform: CandidatePlatform,
@@ -398,4 +406,14 @@ export async function downloadNeteaseAudioBatchApi(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode, quality, force, missing_only: missingOnly }),
   });
+}
+
+export async function uploadOverlayAsset(file: File): Promise<{
+  kind: 'image' | 'gif' | 'video';
+  path: string;
+  media_duration: number | null;
+}> {
+  const body = new FormData();
+  body.append('file', file);
+  return requestJson('/api/overlay-assets', { method: 'POST', body });
 }

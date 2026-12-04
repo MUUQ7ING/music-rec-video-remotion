@@ -1,3 +1,4 @@
+import { isPublicDemo } from '../api/publicDemo';
 import { useShortcutActions } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
@@ -20,9 +21,11 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
     resetLyricsOffset,
     alignLyricToCurrent,
     refetchLyrics,
+    importLocalLyrics,
   } = useStudioStore();
   const trimCurrentSec = usePlaybackTime();
 
+  const importInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [manualFocusIdx, setManualFocusIdx] = useState<number | null>(null);
 
@@ -99,6 +102,30 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
           >
             0
           </TactileButton>
+          {!isPublicDemo && (
+            <>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".lrc"
+                hidden
+                data-testid="lyrics-import-input"
+                onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void importLocalLyrics(file);
+                }}
+              />
+              <IconKey
+                icon="upload"
+                label="导入本地 LRC 歌词"
+                size="xs"
+                disabled={loadingLyrics}
+                data-testid="lyrics-import-btn"
+                onClick={() => importInputRef.current?.click()}
+              />
+            </>
+          )}
           <IconKey
             icon="reload"
             label="Fetch lyrics"

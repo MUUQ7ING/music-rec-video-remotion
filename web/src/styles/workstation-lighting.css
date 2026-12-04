@@ -57,42 +57,8 @@
     inset calc(var(--lx) * -1px) calc(var(--ly) * -1px) 0 var(--light-well-hi);
 }
 
-[data-theme="light"] .workbench-surface[style]::before {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: var(--workbench-case-width);
-  height: var(--workbench-case-height);
-  border-radius: var(--radius-shell);
-  box-shadow: var(--light-floor);
-  transform: translate(
-    var(--workbench-case-left),
-    calc(var(--workbench-case-bottom) - var(--workbench-case-height) + var(--ly) * 6px)
-  );
-  will-change: transform;
-  content: "";
-}
-
-[data-theme="light"] .workbench-surface[style]::after {
-  position: absolute;
-  top: 0;
-  left: 0;
-  --base-left: min(0px, calc(var(--lx) * 3px));
-  --base-right: max(0px, calc(var(--lx) * 3px));
-  width: calc(var(--workbench-case-width) + var(--base-right) - var(--base-left));
-  height: var(--workbench-case-height);
-  border-radius: var(--radius-shell);
-  background: var(--matte-base-face);
-  mask-image: linear-gradient(to bottom, transparent 56%, var(--light-black) 82%);
-  transform: translate(
-    calc(var(--workbench-case-left) + var(--base-left)),
-    calc(var(--workbench-case-bottom) - var(--workbench-case-height) + var(--ly) * 8px)
-  );
-  will-change: transform;
-  content: "";
-}
-
-[data-theme="light"] .shell {
+[data-theme="light"] .shell,
+[data-theme="light"] .fx-companion {
   --light-keycap-wash: linear-gradient(var(--light-angle),
     oklab(from var(--keycap-bg) calc(l + 0.03) a b),
     oklab(from var(--keycap-bg) calc(l - 0.03) a b));
@@ -106,7 +72,7 @@
   --light-wash: linear-gradient(var(--light-angle), var(--light-case-wash-hi), transparent 45%, var(--light-case-wash-lo));
   background-image: var(--light-wash), var(--grain);
   background-size: auto, var(--grain-size) var(--grain-size);
-  box-shadow: var(--light-case-rim);
+  box-shadow: var(--light-case-rim), var(--light-floor);
 }
 
 [data-theme="light"] .shell :is(.deck-bar, .side-stack, .full-inspector),

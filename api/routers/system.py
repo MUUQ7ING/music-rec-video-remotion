@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from backend import playlist_service, tasks as tasks_mod
@@ -23,7 +23,7 @@ def clear_logs_api():
 
 
 @router.get("/api/events")
-def events_api():
+def events_api(request: Request):
     async def stream():
         subscriber, snapshot = tasks_mod.tasks.subscribe()
         revision = playlist_service.playlist_revision()
@@ -31,7 +31,7 @@ def events_api():
         last_sent = loop.time()
         try:
             yield f"data: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
-            while True:
+            while not request.app.state.shutting_down:
                 try:
                     snapshot = await asyncio.wait_for(subscriber.get(), timeout=1)
                 except asyncio.TimeoutError:

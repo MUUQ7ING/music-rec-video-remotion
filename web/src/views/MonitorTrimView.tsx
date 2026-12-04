@@ -1,6 +1,6 @@
 import { editingRatio, revealInScroller } from '../components/workstation3d/coordinates';
 import { useShortcutActions } from '../state/shortcuts';
-import { useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
+import type { StagePresetController, StagePresetKind } from '../state/useStagePresetDraft';
 import type { FxPreset } from '../state/fxPreset';
 import type { HudDraft } from '../state/hudPreset';
 import { IconKey } from '../components/ui/IconKey';
@@ -9,6 +9,7 @@ import { SourceMatrixView } from './SourceMatrixView';
 import { StageFxView } from './StageFxView';
 import { ColumnDivider } from '../components/ColumnDivider';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { ClipOverlayControls } from '../components/OverlayControls';
 import { LyricsPanel } from '../components/LyricsPanel';
 import { MonitorScreen } from '../components/MonitorScreen';
 import type { MixReading } from '../components/SequenceMix';
@@ -24,10 +25,13 @@ import { coverSrc, fmtSec, parseSec } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
 
-export function MonitorTrimView({ fxDraft, hudDraft = null, onFxDraftChange }: {
+export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null, onFxDraftChange, onSequencePreview, stagePreset }: {
   fxDraft: FxPreset | null;
   hudDraft?: HudDraft | null;
+  songHudDraft?: HudDraft | null;
   onFxDraftChange: (preset: FxPreset) => void;
+  onSequencePreview: (frame: number) => void;
+  stagePreset: StagePresetController;
 }) {
   const {
     activeIdx,
@@ -54,10 +58,16 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, onFxDraftChange }: {
     onVideoTimeUpdate,
     onVideoPlayState,
   } = useStudioStore();
-  const stagePreset = useStagePresetDraft(`${activeTab}:${activeIdx}:${activeClipIdx}`);
   const trimCurrentSec = usePlaybackTime();
 
   const [showEffect, setShowEffect] = useState(isPublicDemo);
+  const [overlayPreview, setOverlayPreview] = useState<{ frame: number }>();
+  const previewOverlay = (frame: number) => {
+    videoRef.current?.pause();
+    fxInitialPlayingRef.current = false;
+    setShowEffect(true);
+    setOverlayPreview({ frame });
+  };
   const [effectPlaying, setEffectPlaying] = useState(false);
   const [effectMix, setEffectMix] = useState<MixReading | null>(null);
   const monitorStageRef = useRef<HTMLDivElement>(null);
@@ -238,9 +248,9 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, onFxDraftChange }: {
     addClip: addTrimClip,
   });
 
-  const browseStagePreset = (draft: StagePresetDraft | null) => {
-    stagePreset.onDraftChange(draft);
-    if (draft?.kind === 'visual' && !showEffect) openEffectPreview();
+  const browseStagePreset = (kind: StagePresetKind, value?: string) => {
+    stagePreset.onDraftChange(kind, value);
+    if (kind === 'visual' && value !== undefined && !showEffect) openEffectPreview();
   };
   const focusMonitor = () => monitorStageRef.current?.focus({ preventScroll: true });
 
@@ -337,9 +347,12 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, onFxDraftChange }: {
                 <Suspense fallback={<p>Loading FX preview…</p>}>
                   <TrackCompositionPreview
                     transportRef={effectPlayer}
+                    previewRequest={overlayPreview}
+                    onPreviewApplied={() => setOverlayPreview(undefined)}
                     trackDraft={stagePreset.draft}
                     fxDraft={fxDraft}
                     hudDraft={hudDraft}
+                    songHudDraft={songHudDraft}
                     initialSourceSec={fxInitialSecRef.current}
                     initiallyPlaying={fxInitialPlayingRef.current}
                     onPlaybackChange={onEffectPlaybackChange}
@@ -355,12 +368,25 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, onFxDraftChange }: {
 
         <div ref={sideStackRef} className="side-stack" style={activeTab === 'trim' ? sideStackStyle : { gridTemplateRows: 'minmax(0, 1fr)' }}>
           <ColumnDivider side="editor" />
-          {activeTab !== 'trim' ? (
+          {activeTab === 'overlays' ? (
+            <div className="song-inspector">
+              <ClipOverlayControls
+                key={`${playlist.project_id}:${activeSong?.song_id}:${activeClipIdx}`}
+                clipCurrentSec={Math.max(0, trimCurrentSec - parseSec(activeClip?.start))}
+                onSeekClipSec={(clipSec) => {
+                  const targetSourceSec = parseSec(activeClip?.start) + clipSec;
+                  if (showEffect) seekEffect(targetSourceSec);
+                  else seekTo(targetSourceSec);
+                }}
+                onPreview={previewOverlay}
+              />
+            </div>
+          ) : activeTab !== 'trim' ? (
             <div className="song-inspector">
               {activeTab === 'source' ? <SourceMatrixView /> : (
                 <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} onPointerApply={focusMonitor}
                   onModifierApply={() => { if (!showEffect) openEffectPreview(); }}
-                  fxDraft={fxDraft} onFxDraftChange={onFxDraftChange} />
+                  fxDraft={fxDraft} onFxDraftChange={onFxDraftChange} onSequencePreview={onSequencePreview} />
               )}
             </div>
           ) : <>

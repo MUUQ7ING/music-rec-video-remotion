@@ -1252,13 +1252,10 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         assert shell.evaluate("el => getComputedStyle(el).backgroundImage.includes('data:image/png;base64,')")
         expect(surface).to_have_css("background-color", "rgb(209, 210, 212)")
         assert surface.evaluate("""el => {
-          const shell = document.querySelector('.shell').getBoundingClientRect();
-          const plate = getComputedStyle(el, '::after');
-          const transform = new DOMMatrixReadOnly(plate.transform);
+          const shell = document.querySelector('.shell');
           return getComputedStyle(el).backgroundImage.includes('radial-gradient') &&
-            getComputedStyle(el, '::before').boxShadow.includes('10px 14px 22px -6px') &&
-            plate.maskImage.includes('56%') && plate.maskImage.includes('82%') &&
-            parseFloat(plate.width) === shell.width + 3 && transform.e === shell.left;
+            getComputedStyle(shell).boxShadow.includes('10px 14px 22px -6px') &&
+            getComputedStyle(el, '::after').content === 'none';
         }""")
         for section in [".rack-header", ".rack-list", ".rack-footer"]:
             expect(page.locator(section)).to_have_css("box-shadow", "none")
@@ -1321,7 +1318,7 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         html.evaluate("el => el.style.setProperty('--lx', '-1')")
         expect(play).to_have_css("box-shadow", re.compile(r" -3px 5px 6px"))
         expect(editor).to_have_css("box-shadow", re.compile(r" -2px 2px 3px .*inset"))
-        assert surface.evaluate("el => getComputedStyle(el, '::before').boxShadow.includes('-10px 14px 22px')")
+        assert shell.evaluate("el => getComputedStyle(el).boxShadow.includes('-10px 14px 22px')")
         assert "70% 30%" in dial.evaluate("el => getComputedStyle(el).backgroundImage")
         assert shell.evaluate("el => getComputedStyle(el).backgroundImage") != surface_image
         _maybe_shot(page, "lighting-mirrored")
@@ -1353,10 +1350,10 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
     page.mouse.move(34, 56)
     _maybe_shot(page, f"workbench-{theme}-moved")
 
-    for tab, container in [("source", ".source-panels"), ("stage", ".stage-layout")]:
+    for tab, container, minimum in [("source", ".source-panels", 3), ("stage", ".stage-layout", 2), ("overlays", ".song-inspector", 1)]:
         page.get_by_test_id(f"tab-{tab}").click()
         panels = page.locator(f"{container} .panel-box")
-        assert panels.count() >= 3
+        assert panels.count() >= minimum
         assert panels.evaluate_all("""(panels, light) => panels.every(panel => {
           const { backgroundColor, backgroundImage } = getComputedStyle(panel);
           return light ? backgroundColor === 'rgb(230, 230, 228)' &&
@@ -1364,7 +1361,8 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
             !backgroundImage.includes('data:image/png;base64,');
         })""", theme == "light")
         fields = page.locator(f"{container} :is(.te-input, .te-select, .te-textarea)")
-        assert fields.count() > 0
+        if tab == "source":
+            assert fields.count() > 0
         assert fields.evaluate_all("""(fields, light) => fields.every(field => {
           const style = getComputedStyle(field);
           const textured = style.backgroundImage.includes('data:image/png;base64,');
@@ -1997,14 +1995,14 @@ def test_stage_fx_readouts_select_presets_and_modifier_rail_scrolls(browser_page
     fader = page.get_by_test_id("fx-modifiers-fader")
     display = page.get_by_test_id("fx-modifiers-display")
     expect(rail.get_by_role("button")).to_have_count(4)
-    expect(display).to_contain_text("01–04 / 13")
+    expect(display).to_contain_text("01–04 / 14")
     display.press("Enter")
     modifiers = page.get_by_role("menu", name="MODIFIERS", exact=True)
-    expect(modifiers.get_by_role("menuitemcheckbox")).to_have_count(13)
+    expect(modifiers.get_by_role("menuitemcheckbox")).to_have_count(14)
     grid = modifiers.get_by_role("menuitemcheckbox", name="网格化背景")
     grid.click()
     expect(modifiers).to_be_hidden()
-    expect(display).to_contain_text("07–10 / 13")
+    expect(display).to_contain_text("08–11 / 14")
     expect(page.get_by_test_id("fx-mod-grid_background")).to_have_attribute("aria-pressed", "true")
     display.click()
     expect(grid).to_have_attribute("aria-checked", "true")
@@ -2016,23 +2014,25 @@ def test_stage_fx_readouts_select_presets_and_modifier_rail_scrolls(browser_page
     assert rail.evaluate("el => el.scrollWidth === el.clientWidth && el.scrollHeight === el.clientHeight")
     rail.hover()
     page.mouse.wheel(0, 120)
+    expect(fader).to_have_value("1")
+    expect(display).to_contain_text("02–05 / 14")
+    page.mouse.wheel(0, 120)
     terrain = page.get_by_test_id("fx-mod-spectrum_terrain")
     expect(terrain).to_be_visible()
-    expect(fader).to_have_value("1")
-    expect(display).to_contain_text("02–05 / 13")
     expect(rail.get_by_role("button")).to_have_count(4)
     terrain.click()
     expect(terrain).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_test_id("spectrum-terrain")).to_be_visible()
     rail.hover()
     page.mouse.wheel(0, -120)
+    page.mouse.wheel(0, -120)
     expect(page.get_by_test_id("fx-mod-beat_pulse")).to_be_visible()
     fader.press("End")
-    expect(display).to_contain_text("10–13 / 13")
+    expect(display).to_contain_text("11–14 / 14")
     expect(page.get_by_test_id("fx-mod-neon_ribbons")).to_be_visible()
     expect(rail.get_by_role("button")).to_have_count(4)
     fader.press("Home")
-    expect(display).to_contain_text("01–04 / 13")
+    expect(display).to_contain_text("01–04 / 14")
     for modifier, layer in (
         ("background_particles", "background-particles"),
         ("waveform_aura", "aura-waveform"),
@@ -2443,6 +2443,37 @@ def test_fx_preview_syncs_lyrics_to_selected_clip(browser_page, seeded_playlist)
     expect(first).to_have_attribute("data-active", "true")
     page.get_by_test_id("clip-pill-1").click()
     expect(second).to_have_attribute("data-active", "true")
+    runtime.assert_clean()
+
+
+def test_import_local_lrc_on_selected_track(browser_page):
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("tab-trim").click()
+    _expect_contains(page.get_by_test_id("deck-title"), "Song B")
+
+    with page.expect_file_chooser() as chooser:
+        page.get_by_test_id("lyrics-import-btn").click()
+    chooser.value.set_files({
+        "name": "local.LRC",
+        "mimeType": "text/plain",
+        "buffer": "\ufeff[ti:Local lyrics]\n[00:01.25]From disk\n[00:04.50]下句\n".encode(),
+    })
+    _expect_contains(page.get_by_test_id("lyric-row-0"), "From disk")
+    _expect_contains(page.get_by_test_id("lyric-row-1"), "下句")
+
+    playlist = page.request.get(f"{url}/api/playlist").json()
+    assert playlist["songs"][0]["lyrics_path"] == "lyrics/song_a.json"
+    path = playlist["songs"][1]["lyrics_path"]
+    assert path.startswith("lyrics/local/")
+    data = page.request.get(f"{url}/api/composition-media/{path}").json()
+    assert [line["time"] for line in data["lines"]] == [1.25, 4.5]
+
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("tab-trim").click()
+    _expect_contains(page.get_by_test_id("lyric-row-0"), "From disk")
     runtime.assert_clean()
 
 
@@ -5152,6 +5183,21 @@ def test_hud_companion_tri_deck_and_live_preview(browser_page, seeded_playlist):
     card = page.locator('[data-hud-part="card"]')
     expect(card).to_have_attribute("data-hud-layout", "wide_bar")
 
+    reason = page.locator('[data-hud-part="reason"]')
+    expect(reason).to_have_css("text-align", "right")
+    hud.get_by_test_id("hud-reason-align-left").click()
+    expect(reason).to_have_css("text-align", "left")
+    expect(reason).to_have_attribute("style", re.compile(r"width: 62\.5%"))
+    width = hud.get_by_role("spinbutton", name="理由框宽度 exact value")
+    height = hud.get_by_role("spinbutton", name="理由框高度 exact value")
+    width.fill("45")
+    width.press("Enter")
+    height.fill("20")
+    height.press("Enter")
+    expect(reason).to_have_attribute("style", re.compile(r"width: 45%"))
+    expect(reason).to_have_css("height", "216px")
+    expect(reason.locator(":scope > div")).to_have_css("-webkit-line-clamp", "3")
+
     hud.get_by_test_id("hud-layout-compact_float").click()
     hud.get_by_test_id("hud-preset-dark_matte").click()
     expect(card).to_have_attribute("data-hud-layout", "compact_float")
@@ -5162,7 +5208,8 @@ def test_hud_companion_tri_deck_and_live_preview(browser_page, seeded_playlist):
         """async () => {
           const res = await fetch('/api/playlist');
           const data = await res.json();
-          return data.hud_style?.layout === 'compact_float' && data.hud_style?.card_preset === 'dark_matte';
+          return data.hud_style?.layout === 'compact_float' && data.hud_style?.card_preset === 'dark_matte' && data.hud_style?.reason_align === 'left'
+            && data.hud_style?.reason_width === 45 && data.hud_style?.reason_height === 20;
         }""",
         timeout=5000,
     )
@@ -5172,15 +5219,375 @@ def test_hud_companion_tri_deck_and_live_preview(browser_page, seeded_playlist):
 
     hud.get_by_test_id("hud-scope-song").click()
     hud.get_by_test_id("hud-layout-minimal_center").click()
+    hud.get_by_test_id("hud-reason-align-right").click()
+    expect(reason).to_have_css("text-align", "right")
     expect(card).to_have_attribute("data-hud-layout", "minimal_center")
     hud.get_by_test_id("hud-apply-song").click()
     expect(hud.get_by_test_id("hud-clear-song")).to_be_visible()
     saved = json.loads(path.read_text())
     assert saved["songs"][0]["hud_style"]["layout"] == "minimal_center"
+    assert saved["songs"][0]["hud_style"]["reason_align"] == "right"
 
     hud.get_by_test_id("hud-clear-song").click()
     expect(hud.get_by_test_id("hud-clear-song")).to_be_hidden()
     expect(card).to_have_attribute("data-hud-layout", "compact_float")
     saved = json.loads(path.read_text())
     assert "hud_style" not in saved["songs"][0]
+    expect(reason).to_have_css("text-align", "left")
+    runtime.assert_clean()
+
+
+def test_clip_overlays_warning_and_outro_can_be_edited_and_previewed(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-0").click()
+    overlays_tab = page.get_by_test_id("tab-overlays")
+    tab_btn = overlays_tab.locator("xpath=ancestor::*[@role='tab'][1]")
+    overlays_tab.click()
+    before_box = tab_btn.bounding_box()
+    page.get_by_role("button", name="添加模糊").click()
+    page.get_by_label("上传叠加素材").set_input_files(FIXTURE_MEDIA_DIR / "cover.png")
+    expect(page.get_by_test_id("tab-overlays-count")).to_have_text("2")
+    after_box = tab_btn.bounding_box()
+    assert before_box and after_box
+    assert abs(after_box["width"] - before_box["width"]) < 0.5
+    assert abs(after_box["height"] - before_box["height"]) < 0.5
+    image_layer = page.get_by_role("group", name="2 · cover.png")
+    expect(image_layer).to_be_visible()
+    image_layer.get_by_role("button", name="预览此处").click()
+    expect(page.locator('.song-effect-preview img[src*="/overlays/"]')).to_be_visible()
+    page.get_by_role("button", name="保存叠加").click()
+    saved = seeded_playlist / "playlist.json"
+    page.wait_for_timeout(350)
+    assert len(json.loads(saved.read_text())["songs"][0]["clips"][0]["overlays"]) == 2
+
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("tab-stage").click()
+    page.get_by_role("switch", name="启用入场预警").click()
+    page.get_by_label("预警文案").fill("Next track")
+    page.get_by_label("预警样式").select_option("center")
+    page.get_by_role("button", name="预览此处").click()
+    expect(page.locator(".sequence-monitor").get_by_text("Next track", exact=True)).to_be_visible()
+
+    page.get_by_test_id("rack-intro").click()
+    page.get_by_role("switch", name="启用结尾文案").click()
+    page.get_by_label("结尾文案（用空行分页）").fill("The finale")
+    page.get_by_role("button", name="预览此处").click()
+    expect(page.locator(".sequence-monitor").get_by_text("The finale", exact=True)).to_be_visible()
+    page.get_by_test_id("intro-save-btn").click()
+    page.wait_for_timeout(350)
+    saved_playlist = json.loads(saved.read_text())
+    assert saved_playlist["outro"]["text"] == "The finale"
+    assert saved_playlist["songs"][1]["incoming_warning"]["style"] == "center"
+    runtime.assert_clean()
+
+
+def test_lyric_glow_transition_can_be_selected_and_timed_in_fx_companion(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-0").click()
+    page.get_by_test_id("tab-stage").click()
+    _select_fx_preset(page, "fx-transition-select", "lyric_glow")
+
+    card = page.get_by_test_id("fx-card-lyric_glow")
+    expect(card).to_be_visible()
+    seconds = card.get_by_role("spinbutton", name="恢复 MV 画面 exact value")
+    expect(seconds).to_have_value("3")
+    seconds.fill("2.4")
+    seconds.press("Enter")
+    expect(card.get_by_test_id("fx-lyric-glow-return")).to_have_attribute("aria-valuenow", "2.4")
+    with page.expect_response(lambda response: response.url.endswith("/api/playlist") and response.request.method == "POST"):
+        card.get_by_role("button", name="保存入场设置").click()
+    saved = json.loads((seeded_playlist / "playlist.json").read_text())["songs"][0]
+    assert saved["transition_style"] == "lyric_glow"
+    assert saved["lyric_glow_return"] == 2.4
+
+    card.get_by_role("button", name="定位到入场").click()
+    entry = page.locator(".sequence-monitor [data-lyric-glow]")
+    expect(entry).to_be_visible()
+    expect(entry.locator(":scope > div").first).to_have_css("opacity", "1")
+    runtime.assert_clean()
+
+
+@pytest.mark.parametrize("use_shortcut", [False, True])
+def test_saving_commits_browsed_transition(browser_page, seeded_playlist, use_shortcut):
+    import sys
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("tab-stage").click()
+    if use_shortcut:
+        page.get_by_role("tab", name="Sequence Edit").click()
+    _select_fx_preset(page, "fx-transition-select", "dip_to_black", confirm=False)
+    readout = page.get_by_test_id("fx-transition-select-readout")
+    expect(readout).to_have_attribute("data-pending", "true")
+    with page.expect_response(lambda response: response.url.endswith("/api/playlist") and response.request.method == "POST"):
+        if use_shortcut:
+            page.keyboard.press("Meta+s" if sys.platform == "darwin" else "Control+s")
+        else:
+            page.get_by_test_id("meta-save-btn").click()
+    expect(readout).to_have_attribute("data-pending", "false")
+    saved = json.loads((seeded_playlist / "playlist.json").read_text())["songs"]
+    assert saved[1]["transition_style"] == "dip_to_black"
+    assert saved[0]["transition_style"] == "inherit"
+    page.get_by_role("button", name="定位到入场转场").click()
+    expect(page.locator(".sequence-monitor")).to_be_visible()
+    runtime.assert_clean()
+
+
+def test_track_rack_restores_song_and_scroll_after_reload(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["songs"].extend(
+        {"title": f"Track {index}", "artist": "Fixture"} for index in range(3, 43)
+    )
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    rack = page.get_by_test_id("track-rack")
+    track = rack.get_by_role("button", name="Track 24", exact=True)
+    track.click()
+    expect(track).to_have_attribute("aria-pressed", "true")
+    rack_list = rack.locator(".rack-list")
+    scroll = rack_list.evaluate("list => list.scrollTop")
+    assert scroll > 100
+
+    with runtime.allow_request_failure("/api/lyrics/"):
+        page.reload(wait_until="domcontentloaded")
+        expect(track).to_have_attribute("aria-pressed", "true")
+    assert rack_list.evaluate("list => list.scrollTop") == pytest.approx(scroll, abs=1)
+
+    sequence_mode = page.get_by_role("tab", name="Sequence Edit")
+    sequence_mode.click()
+    expect(page.locator(".sequence-monitor")).to_be_visible()
+    sequence_scroll = rack_list.evaluate("list => { list.scrollTop = 450; return list.scrollTop; }")
+    with runtime.allow_request_failure("/api/lyrics/"):
+        page.reload(wait_until="domcontentloaded")
+        expect(sequence_mode).to_have_attribute("aria-selected", "true")
+        expect(page.locator(".sequence-monitor")).to_be_visible()
+    assert rack_list.evaluate("list => list.scrollTop") == pytest.approx(sequence_scroll, abs=1)
+    page.get_by_role("tab", name="Track Edit").click()
+
+    saved = json.loads(path.read_text())
+    saved["songs"].insert(2, saved["songs"].pop(23))
+    save_playlist(saved, path)
+    with runtime.allow_request_failure("/api/lyrics/"):
+        page.reload(wait_until="domcontentloaded")
+        expect(track).to_have_attribute("data-testid", "rack-song-2")
+        expect(track).to_have_attribute("aria-pressed", "true")
+    runtime.assert_clean()
+
+
+def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    track_mode = page.get_by_role("tab", name="Track Edit")
+    sequence_mode = page.get_by_role("tab", name="Sequence Edit")
+
+    for label in ("Source", "Stage & FX", "Lyrics & Copy", "Stage & FX"):
+        tab = page.get_by_role("tab", name=label, exact=True)
+        tab.click()
+        page.reload(wait_until="domcontentloaded")
+        expect(track_mode).to_have_attribute("aria-selected", "true")
+        expect(tab).to_have_attribute("aria-selected", "true")
+
+    sequence_mode.click()
+    expect(page.locator(".sequence-monitor")).to_be_visible()
+    page.reload(wait_until="domcontentloaded")
+    expect(sequence_mode).to_have_attribute("aria-selected", "true")
+    expect(page.locator(".sequence-monitor")).to_be_visible()
+
+    track_mode.click()
+    expect(page.get_by_role("tab", name="Stage & FX", exact=True)).to_have_attribute("aria-selected", "true")
+    page.reload(wait_until="domcontentloaded")
+    expect(track_mode).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tab", name="Stage & FX", exact=True)).to_have_attribute("aria-selected", "true")
+    runtime.assert_clean()
+
+
+def test_cover_mv_backdrop_and_visual_stage_save(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    _seed_sync_lyrics_media(seeded_playlist)
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["songs"][0]["visual_effect"] = "mv"
+    playlist["songs"][0]["clips"] = [{"start": "0:01.0", "end": "0:03.0", "visual_effect": "lyric_stage"}]
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1700, "height": 1000})
+    _goto_studio(page, url)
+
+    page.get_by_role("tab", name="Stage & FX", exact=True).click()
+    readout = page.get_by_test_id("fx-visual-select-readout")
+    expect(readout).to_have_attribute("data-value", "lyric_stage")
+    readout.click()
+    page.get_by_role("menuitemradio", name="封面", exact=True).click()
+    page.get_by_test_id("meta-save-btn").click()
+    page.wait_for_function(
+        """async () => {
+          const res = await fetch('/api/playlist');
+          const data = await res.json();
+          return data.songs[0].visual_effect === 'cover' && !data.songs[0].clips?.[0]?.visual_effect;
+        }""",
+        timeout=5000,
+    )
+
+    lab = page.get_by_test_id("fx-companion")
+    lab.get_by_test_id("fx-bg-source-2").click()
+    expect(page.get_by_test_id("audio-stage-mv-backdrop")).to_be_visible()
+    expect(page.get_by_test_id("audio-stage-cover")).to_be_visible()
+    page.get_by_test_id("save-chip").click()
+    page.wait_for_function(
+        """async () => {
+          const res = await fetch('/api/playlist');
+          const data = await res.json();
+          return data.songs[0].visual_params?.bg_source === 2;
+        }""",
+        timeout=5000,
+    )
+
+    lab.get_by_test_id("fx-companion-effect-readout").click()
+    lab.get_by_role("menuitemradio", name="侧立封面 + 歌词", exact=True).click()
+    lab.get_by_test_id("fx-apply-song").click()
+    page.wait_for_function(
+        """async () => {
+          const res = await fetch('/api/playlist');
+          const data = await res.json();
+          return data.songs[0].visual_effect === 'lyric_stage';
+        }""",
+        timeout=5000,
+    )
+    runtime.assert_clean()
+
+
+def test_overlay_timeline_keyframe_handles_and_stamp_in_out(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-0").click()
+    page.get_by_test_id("tab-overlays").click()
+    page.get_by_role("button", name="添加模糊").click()
+
+    expect(page.get_by_test_id("overlay-timeline")).to_be_visible()
+    ruler = page.get_by_test_id("overlay-timeline-ruler")
+    rbox = ruler.bounding_box()
+    page.mouse.click(rbox["x"] + rbox["width"] * 0.25, rbox["y"] + rbox["height"] / 2)
+    page.wait_for_timeout(150)
+    page.get_by_test_id("overlay-stamp-in").click()
+
+    end_handle = page.get_by_test_id("overlay-handle-end-0")
+    hbox = end_handle.bounding_box()
+    page.mouse.move(hbox["x"] + hbox["width"] / 2, hbox["y"] + hbox["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(rbox["x"] + rbox["width"] * 0.75, hbox["y"] + hbox["height"] / 2, steps=5)
+    page.mouse.up()
+
+    page.get_by_role("button", name="保存叠加").click()
+    page.wait_for_function(
+        """async () => {
+          const res = await fetch('/api/playlist');
+          const data = await res.json();
+          const ov = data.songs[0].clips?.[0]?.overlays?.[0];
+          return Boolean(ov && ov.start > 0.5 && ov.end > ov.start + 1);
+        }""",
+        timeout=5000,
+    )
+    runtime.assert_clean()
+
+
+def test_incoming_black_interlude_renders_and_persists(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("tab-stage").click()
+    page.get_by_role("switch", name="启用切入前黑屏").click()
+    page.get_by_label("黑屏文案（可选，用空行分页）").fill("最后一首")
+    page.locator("section", has_text="切入前黑屏").get_by_role("button", name="预览此处").click()
+    expect(page.locator(".sequence-monitor").get_by_test_id("black-interlude")).to_be_visible()
+    expect(page.locator(".sequence-monitor").get_by_text("最后一首", exact=True)).to_be_visible()
+    page.get_by_test_id("meta-save-btn").click()
+    page.wait_for_function(
+        """async () => {
+          const res = await fetch('/api/playlist');
+          const data = await res.json();
+          return data.songs[1].incoming_black?.duration === 2 && data.songs[1].incoming_black?.text === '最后一首';
+        }""",
+        timeout=5000,
+    )
+    runtime.assert_clean()
+
+
+def test_metadata_save_commits_visual_transition_fx_and_hud_drafts(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-stage").click()
+    hud = page.get_by_test_id("hud-companion")
+    fx = page.get_by_test_id("fx-companion")
+    hud.get_by_test_id("hud-reason-align-left").click()
+    fx.get_by_role("button", name="背景粒子").click()
+    _select_fx_preset(page, "fx-transition-select", "dip_to_black", confirm=False)
+    _select_fx_preset(page, "fx-visual-select", "cover", confirm=False)
+    expect(page.get_by_test_id("fx-transition-select-readout")).to_have_attribute("data-pending", "true")
+    expect(page.get_by_test_id("fx-visual-select-readout")).to_have_attribute("data-pending", "true")
+    expect(page.get_by_test_id("save-chip")).to_contain_text("UNSAVED")
+
+    with page.expect_response(lambda response: response.url.endswith("/api/playlist") and response.request.method == "POST"):
+        page.get_by_test_id("meta-save-btn").click()
+    expect(page.get_by_test_id("save-chip")).to_contain_text("SAVED")
+    saved = json.loads((seeded_playlist / "playlist.json").read_text())
+    song = saved["songs"][0]
+    assert song["transition_style"] == "dip_to_black"
+    assert song["visual_effect"] == "cover"
+    assert "background_particles" in song["visual_modifiers"]
+    assert saved["hud_style"]["reason_align"] == "left"
+
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_test_id("fx-visual-select-readout")).to_have_attribute("data-value", "cover")
+    expect(page.get_by_test_id("fx-transition-select-readout")).to_have_attribute("data-value", "dip_to_black")
+    runtime.assert_clean()
+
+
+def test_failed_visual_stage_save_can_be_retried(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-stage").click()
+    _select_fx_preset(page, "fx-visual-select", "cover", confirm=False)
+
+    def fail_write(route):
+        if route.request.method == "POST":
+            route.fulfill(status=500, json={"detail": "test write failure"})
+        else:
+            route.continue_()
+
+    endpoint = f"{url}/api/playlist"
+    page.route(endpoint, fail_write)
+    with runtime.allow_http_error("/api/playlist", 500):
+        page.get_by_test_id("meta-save-btn").click()
+        expect(page.get_by_test_id("save-chip")).to_contain_text("SAVE ERR")
+    page.unroute(endpoint, fail_write)
+    expect(page.get_by_test_id("fx-visual-select-readout")).to_have_attribute("data-value", "cover")
+    page.get_by_test_id("save-retry-btn").click()
+    expect(page.get_by_test_id("save-chip")).to_contain_text("SAVED")
+    saved = json.loads((seeded_playlist / "playlist.json").read_text())
+    assert saved["songs"][0]["visual_effect"] == "cover"
     runtime.assert_clean()

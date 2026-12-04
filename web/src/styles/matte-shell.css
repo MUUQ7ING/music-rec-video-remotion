@@ -17,16 +17,22 @@
 }
 
 [data-theme="light"] .shell :is(.rack, .monitor-col, .sequence-monitor, .lyrics-col, .reason-col, .side-stack, .song-inspector, .deck-body, .deck-bar),
-[data-theme="light"] .shell :is(.source-panels, .stage-layout, .intro-grid) .panel-box,
+[data-theme="light"] .shell :is(.source-panels, .stage-layout, .intro-grid, .song-inspector) .panel-box,
+[data-theme="light"] .shell :is(.cue-row, .cue-row-body, .overlay-layer, .overlay-playhead-bar, .overlay-timeline, .track-details-drawer),
 [data-theme="light"] .shell :is(.source-panels, .stage-layout) :is(.cand-toolbar, .candidate-detail, .candidate-list),
 [data-theme="light"] .shell :is(.side-stack, .full-inspector, .intro-grid) .panel-head,
 [data-theme="light"] .shell .deck-body:has(> .intro-grid),
 [data-theme="light"] .shell .intro-grid .switch-row,
-[data-theme="light"] .fx-companion :is(.fx-companion-preset, .fx-companion-matrix-group, .fx-companion-card) {
+[data-theme="light"] .fx-companion :is(.fx-companion-preset, .fx-companion-matrix-group, .fx-companion-card, .fx-companion-card-body) {
   background-image: var(--grain);
   background-size: var(--grain-size) var(--grain-size);
   background-color: var(--matte-panel-face);
   border-color: var(--matte-panel-line);
+}
+
+[data-theme="light"] :is(.shell, .fx-companion) :is(.te-input, .te-select, .te-textarea) {
+  background-image: var(--grain);
+  background-size: var(--grain-size) var(--grain-size);
 }
 
 [data-theme="light"] .shell :is(.lyric-row, .candidate-row) {

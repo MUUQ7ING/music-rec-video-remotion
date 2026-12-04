@@ -4,6 +4,7 @@ import {
   visualParamKeys,
   type ResolvedVisualParams,
 } from '../../../remotion/src/utils/visualParams';
+import { transferClipToken } from '../utils/time';
 import { VISUAL_EFFECT_OPTIONS, VISUAL_MODIFIER_OPTIONS, type SongClip, type SongItem } from '../types/studio';
 
 export interface FxPreset {
@@ -73,6 +74,30 @@ export interface FxSelection {
   clip: symbol | null;
 }
 
-export function previewFx<T extends SongItem | SongClip>(target: T, preset: FxPreset | null): T {
-  return preset ? { ...target, ...fxFields(preset) } : target;
+export interface FxEdit {
+  selection: FxSelection;
+  preset: FxPreset;
+}
+
+export function applyFxToSong(song: SongItem, clipIndex: number | null, preset: FxPreset | null): SongItem {
+  if (clipIndex === null) {
+    if (!preset) return song;
+    const next = { ...song, ...fxFields(preset) };
+    if (song.clips?.length === 1) {
+      const clip = song.clips[0];
+      next.clips = [transferClipToken(clip, {
+        ...clip, visual_effect: undefined, visual_modifiers: undefined, visual_params: undefined,
+      })];
+    }
+    return next;
+  }
+  const fields = preset ? fxFields(preset) : {
+    visual_effect: undefined, visual_modifiers: undefined, visual_params: undefined,
+  };
+  return {
+    ...song,
+    clips: song.clips.map((clip, index) => index === clipIndex
+      ? transferClipToken(clip, { ...clip, ...fields })
+      : clip),
+  };
 }

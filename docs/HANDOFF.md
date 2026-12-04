@@ -1,9 +1,9 @@
 # 交接文档：架构分析与 P0 重构
 
-> **最后更新**：2026-12-02
+> **最后更新**：2026-12-04
 > **面向对象**：接手本项目的其他 Agent / 开发者
 > **阅读顺序**：第 1 节（现状）→ 第 3 节（已完成）→ 第 5 节（约定与雷区）→ 第 6 节（进度与待办）
-> **当前分支状态**：`main` 工作区含未提交改动（含 P0–P2 后的 3D 工作台、FX 副机与 Remotion 音频动效迭代，详见第 6 节）。
+> **当前分支状态**：`main`，包含 2026-12-04 完成的卡片副机、多轨叠加时间轴、切入黑屏/苏醒/独立淡入淡出、4-Tab 布局重构、材质与外壳修复，以及「群推歌」（65 首）歌单配置。
 
 ---
 
@@ -24,12 +24,12 @@
 
 | 模块 | 规模 | 说明 |
 |---|---|---|
-| `server.py` | **74 行**（原 1672） | 仅 app 组装、中间件、静态挂载、启动入口 |
-| `api/` | 11 个文件 / 36 个 API 操作（31 条路径） | 按域拆分的 8 个 router + 静态服务 |
-| `backend/` | 22 个 `.py` 模块 | 含 `settings`/`tasks`/`playlist_service`/`pipeline`/`remotion_runner`/`errors`/`qq_music`/`netease_auth` 等 |
-| `web/src` | 75 个 TS(X) | 含 `workstation3d/` 3D 工作台与 `FxCompanion` FX 副机 |
-| `remotion/src` | 21 个文件 | 含 `StageWaveforms`/`SpectrumTerrain`/`BackgroundParticles`/`visualParams`，时间线 `segments.ts` 同时被前端复用 |
-| `scripts/` | `export_types.py` 115 行 | Pydantic → TS 类型生成器 |
+| `server.py` | **83 行**（原 1672） | 仅 app 组装、中间件、静态挂载、启动入口 |
+| `api/` | 11 个文件 / 8 个 router | 按域拆分的路由 + 静态服务（含叠加素材上传与 `/api/events` SSE） |
+| `backend/` | 23 个 `.py` 模块 | 含 `settings`/`tasks`/`playlist_service`/`pipeline`/`remotion_runner`/`overlay_assets`/`errors`/`qq_music`/`netease_auth` 等 |
+| `web/src` | 81 个 TS(X) | 含 4-Tab 检查器、`workstation3d/` 3D 工作台、`HudCompanion`（MRV-03）与 `FxCompanion`（MRV-02） |
+| `remotion/src` | 25 个 TS(X) | 含 `SegmentOverlays`/`LyricGlowTransition`/`StageWaveforms`/`SpectrumTerrain`/`visualParams`（34 项参数），时间线 `segments.ts` 同时被前端复用 |
+| `scripts/` | `export_types.py` | Pydantic → TS 类型生成器（同步输出至 `web` 与 `remotion`） |
 
 ### 1.3 路由分布（重构后）
 
@@ -98,7 +98,7 @@ FastAPI (server.py → api/routers/*)
 | 3 | 类型三处维护（schema.py / web types / remotion types） | ✅ P0 已解决 |
 | 4 | `tasks_state` 进程内可变全局，只能 2s 轮询 | ✅ SSE 已接 |
 | 5 | 渲染每次 `npx` 冷启动重新打包，进度靠正则匹配 | ✅ bundle 已复用，进度来自 Renderer 回调 |
-| 6 | `allow_origins=["*"]` + 无 token，仅靠 127.0.0.1 兜底 | ⬜ P2 |
+| 6 | `allow_origins=["*"]` + 无 token，仅靠 127.0.0.1 兜底 | ✅ P2-4 已解决 |
 
 ---
 
@@ -219,17 +219,9 @@ settings.ensure_dirs()
       docs/HANDOFF.md（本文档）
 ```
 
-> ⚠️ **`playlist.json` 的改动是用户自己的内容（"棍木"歌单），不是重构产生的。提交时请单独处理，不要混进重构 commit。**
-
 ---
 
-## 4. 尚未解决的既有缺陷（需要你知道）
-
-**`backend/analyze_visuals.py` 有 3 处 `F821`**：第 156 行 `extract_mono_pcm`、第 161/168 行 `SAMPLE_RATE` 均未定义，走到该分支会直接 `NameError`。P0 范围内未触碰，建议 P1 顺手修。
-
----
-
-## 5. 协作约定与雷区
+## 4. 协作约定与雷区
 
 ### 5.1 硬性约束（来自 `AGENTS.md`）
 
@@ -340,11 +332,26 @@ npm --prefix web run build
   - `matte-shell.css` 与 `nothing-dark.css` 同步主机明暗双主题材质与描边体系。
 - **本轮验证（2026-12-02）**：`scripts/export_types.py --check`、`tsc --noEmit -p remotion`、`npm --prefix web run build` 均通过；后端快速测试 `66 passed`；Stage FX / FX 副机 E2E `2 passed`；3D 工作台明暗双主题 E2E `2 passed`。
 
+### 2026-12-04 三联工作台、多轨叠加、切入衔接与 4-Tab 布局重构（已完成）
+
+- **MRV-03 卡片副机（`HudCompanion.tsx` + `hudStyle.ts`）**：新增合辑全局 / 单曲级 HUD 样式配置（`HudStyleParams`：3 种布局形态 `wide_bar`/`compact_float`/`minimal_center`、4 套材质预设、字体、阴影、入场动效与图层开关），`Cmd+S` 联动主台统一保存。
+- **网易云歌单完整导入修复**：`backend/netease.py` 改用 v6 `trackIds` + v3 `song/detail` 分批补全，解除 10 首截断；前端导入弹窗支持 `0 = 全部`。
+- **视觉动效与舞台扩展（14 项修饰器 / 34 项参数）**：
+  - 新增 `vinyl_sleeve`（封面叠黑胶）修饰器，兼容 `cover` 与 `lyric_stage`；
+  - 新增背景源/亮度控制（`bg_source` / `bg_brightness`）、VHS 磁带撕裂故障（`glitch_style` / `glitch_band_y`）、波形光环 3 种形态（`wave_style`：流光平滑 / 左右均衡 FFT 尖锐脉冲 / 双线对称）。
+- **片段叠加多轨关键帧时间轴与模糊文案**：
+  - `backend/overlay_assets.py` + `SegmentOverlays.tsx` + `OverlayControls.tsx` 实现图片（`0.4s` 淡入 + `0.35s` 淡出）、GIF、静音视频及背景模糊叠加；支持播放头拖动、入出点手柄拖拽、`±1F/±0.1s` 微调与多文件批量上传；
+  - 背景模糊支持分页文案及 `AUTO / MANUAL` 手动打点（`ClipOverlay.text_mode` / `text_timings`），贴边（开头/结尾）模糊自动保持满强度与 HUD 隐藏；片尾 `outro` 结束后 HUD 持续保持隐藏。
+- **切入衔接四件套**：
+  - 在 `backend/schema.py` 新增 `IncomingBlack`（含 `wake_style`：`none` / `eye_open` 睁眼苏醒 / `flash_wake` 闪白苏醒 / `light_rise` 晨光渐醒）与单曲独立 `audio_fade_in` / `audio_fade_out`。
+- **4-Tab 专业检查器与 2D 外壳/材质统一**：
+  - 顶栏重构为 `Lyrics & Copy` ｜ `Overlays`（绝对定位零尺寸抖动角标）｜ `Stage & FX` ｜ `Source`；
+  - `Stage & FX` 整合为「舞台画面」+「`Entry & Cue` 切入与衔接」4 合 1 LED 手风琴卡片；`Track Details` 与 `1:1 COVER` 归位至 `Source`；
+  - 移除 `.workbench-surface::before/::after` 固定假底座（消除 2D 双层与滚动露底 bug），补齐 `WorkbenchBackdrop` 滚动监听，并将主台、双副机及新增面板统一至亮色磨砂颗粒噪点材质。
+
 ---
 
 ## 7. 后续
 
-- 此前快速全量测试（`pytest -q -m "not slow"`，112 passed / 4 failed）存在 4 项与本轮改动无关的既有失败待排查：`test_workbench_backdrop_tracks_chassis_position[light/dark]`、`test_workstation_print_tracks_the_project`、`test_bili_cancel_race_and_netease_audio_modal_toast`。
-- YouTube 传 URL 获取文件的专用接口仍是独立需求，现有仓库仅做过比较。人机验证问题尚未解决。
+- YouTube 传 URL 获取文件的专用接口仍是独立需求，现有仓库仅做过比较，人机验证问题尚未解决。
 - SSE 已验证实时更新和重连快照，200 毫秒延迟目标还未单独测量。
-- 用户的 `playlist.json` 歌单修改、`.remotion/`、`.workbuddy-ai/` 与代码改动提交前需分别审查。

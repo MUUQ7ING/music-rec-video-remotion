@@ -1,3 +1,4 @@
+import { useEditorSave } from '../state/editorSave';
 import { shortcutLabel, useShortcutActions, useShortcuts } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
@@ -6,6 +7,7 @@ import { parseSec, splitReasonParagraphs, syncTimingsArray } from '../utils/time
 import { Segmented } from './ui/Segmented';
 
 export function ReasonPanel({ onStamp, bilingual = true, clipTime }: { onStamp?: (index: number) => void; bilingual?: boolean; clipTime?: number } = {}) {
+  const { save } = useEditorSave();
   const {
     playback,
     activeClipIdx,
@@ -15,7 +17,6 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime }: { onStamp?:
     setClipReasonMode,
     setClipReasonTiming,
     stampClipReasonTiming,
-    applyTrimAndSave,
   } = useStudioStore();
 
   const reason = activeClip?.reason || '';
@@ -100,7 +101,7 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime }: { onStamp?:
             label="Save trim and copy"
             disabled={isSaving}
             data-testid="apply-trim-save-btn"
-            onClick={() => applyTrimAndSave()}
+            onClick={() => void save({ successMessage: '定剪分段、文案与歌词偏移已保存' })}
           />
         </div>
       </div>

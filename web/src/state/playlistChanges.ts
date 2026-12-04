@@ -11,17 +11,22 @@ export interface PlaylistChanges {
 export function equalPlaylistValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, index) => equalPlaylistValue(item, b[index]));
+  }
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every(
-    key => Object.hasOwn(right, key) && equalPlaylistValue(left[key], right[key]),
+  const leftKeys = Object.keys(left).filter(key => left[key] !== undefined);
+  const rightKeys = Object.keys(right).filter(key => right[key] !== undefined);
+  return leftKeys.length === rightKeys.length && leftKeys.every(
+    key => right[key] !== undefined && equalPlaylistValue(left[key], right[key]),
   );
 }
 
 function changedFields(before: Record<string, unknown>, after: Record<string, unknown>) {
   return Object.fromEntries(Array.from(new Set([...Object.keys(before), ...Object.keys(after)]))
-    .filter(key => !equalPlaylistValue(before[key], after[key]))
+    .filter(key => (before[key] !== undefined || after[key] !== undefined) && !equalPlaylistValue(before[key], after[key]))
     .map(key => [key, after[key] ?? null]));
 }
 

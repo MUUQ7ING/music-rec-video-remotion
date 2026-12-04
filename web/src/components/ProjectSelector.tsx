@@ -1,3 +1,4 @@
+import { useEditorSave } from '../state/editorSave';
 import { useRef, useState } from 'react';
 import { activateProjectApi, createProjectApi, deleteProjectApi, fetchProjectsApi } from '../api/client';
 import { useStudioStore } from '../state/useStudioStore';
@@ -7,7 +8,8 @@ import { TactileButton } from './ui/TactileButton';
 type Project = { id: string; name: string };
 
 export function ProjectSelector() {
-  const { playlist, savePlaylist, status } = useStudioStore();
+  const { save } = useEditorSave();
+  const { playlist, status } = useStudioStore();
   const [projects, setProjects] = useState<Project[]>([]);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState('');
@@ -23,7 +25,7 @@ export function ProjectSelector() {
     setSwitching(true);
     setError('');
     try {
-      if (reload && !await savePlaylist({ silent: true })) {
+      if (reload && !await save({ silent: true })) {
         setError('Save the current project before continuing.');
         return;
       }

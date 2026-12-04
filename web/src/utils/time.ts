@@ -128,7 +128,7 @@ export function applyClipsToSong(song: SongItem, clips: SongClip[]): SongItem {
     ...(normalized.length === 1 && typeof first.visual_effect === 'string' ? { visual_effect: first.visual_effect } : {}),
     ...(normalized.length === 1 && Array.isArray(first.visual_modifiers) ? { visual_modifiers: first.visual_modifiers } : {}),
     ...(normalized.length === 1 && first.visual_params ? { visual_params: first.visual_params } : {}),
-    clips: normalized.length > 1 ? normalized : [],
+    clips: normalized.length > 1 || first.overlays?.length ? normalized : [],
   };
 }
 

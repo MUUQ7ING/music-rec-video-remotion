@@ -1,3 +1,4 @@
+import { useEditorSave } from '../state/editorSave';
 import { shortcutLabel, useShortcuts } from '../state/shortcuts';
 import { ShortcutSettings } from './ShortcutSettings';
 import { ConsoleDrawer } from './ConsoleDrawer';
@@ -13,6 +14,7 @@ import { TactileButton } from './ui/TactileButton';
 import { useWorkstationMove } from './useWorkstationMove';
 
 export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFullEditChange: (fullEdit: boolean) => void }) {
+  const { save, flush, hasDrafts } = useEditorSave();
   const modeShortcut = useShortcuts().binding('mode');
   const modeHint = modeShortcut ? ` · ${shortcutLabel(modeShortcut)}` : '';
   const {
@@ -23,7 +25,6 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
     saveState,
     dirty,
     isSaving,
-    savePlaylist,
     status,
     biliUser,
     neteaseAudioCfg,
@@ -44,7 +45,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
   }, [studioUrl]);
 
   const chipClasses = ['save-chip'];
-  if (dirty || saveState !== 'saved') chipClasses.push('dirty');
+  if (hasDrafts || dirty || saveState !== 'saved') chipClasses.push('dirty');
   if (saveState === 'error') chipClasses.push('error');
 
   const chipLabel =
@@ -52,7 +53,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
       ? 'SAVING'
       : saveState === 'error'
         ? 'SAVE ERR'
-        : saveState === 'dirty' || dirty
+        : saveState === 'dirty' || dirty || hasDrafts
           ? 'UNSAVED'
           : 'SAVED';
 
@@ -91,7 +92,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               (e.currentTarget as HTMLInputElement).blur();
-              savePlaylist({ silent: true });
+              void save({ silent: true });
             }
           }}
           placeholder="Sequence name"
@@ -102,6 +103,9 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
           data-testid="save-chip"
           data-state={saveState}
           role="status"
+          style={chipLabel === 'UNSAVED' || chipLabel === 'SAVE ERR' ? { cursor: 'pointer' } : undefined}
+          title={chipLabel === 'UNSAVED' || chipLabel === 'SAVE ERR' ? '点击立即保存全部修改' : undefined}
+          onClick={chipLabel === 'UNSAVED' || chipLabel === 'SAVE ERR' ? () => void save() : undefined}
         >
           <span className={`te-led ${ledTone}${ledPulse}`} aria-hidden="true" />
           <span>{chipLabel}</span>
@@ -156,6 +160,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
           aria-busy={openingStudio}
           disabled={isPublicDemo || openingStudio || isSaving}
           onClick={async () => {
+            flush();
             const url = await openRemotionStudio();
             if (url) setStudioUrl(url);
           }}
@@ -168,7 +173,7 @@ export function Topbar({ fullEdit, onFullEditChange }: { fullEdit: boolean; onFu
             aria-label="Export MP4"
             disabled={isPublicDemo || status.is_downloading || isSaving}
             title={isPublicDemo ? 'Requires the local MRV-02 server' : 'Export MP4'}
-            onClick={() => renderRemotionVideo()}
+            onClick={() => { flush(); void renderRemotionVideo(); }}
           >
             <Icon name="download" size={16} /> MP4
           </TactileButton>

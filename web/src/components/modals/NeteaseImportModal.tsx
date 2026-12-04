@@ -1,3 +1,4 @@
+import { useEditorSave } from '../../state/editorSave';
 import { importProjectsApi } from '../../api/client';
 import { useState } from 'react';
 import { Switch } from '../ui/Switch';
@@ -5,12 +6,12 @@ import { TactileButton } from '../ui/TactileButton';
 import { useStudioStore } from '../../state/useStudioStore';
 
 export function NeteaseImportModal() {
+  const { save } = useEditorSave();
   const {
     showNeteaseModal,
     setShowNeteaseModal,
     importingNetease,
     importNetease,
-    savePlaylist,
   } = useStudioStore();
 
   const [url, setUrl] = useState('');
@@ -30,7 +31,7 @@ export function NeteaseImportModal() {
       setSavingProjects(true);
       setProjectError('');
       try {
-        if (!await savePlaylist({ silent: true })) {
+        if (!await save({ silent: true })) {
           setProjectError('当前项目保存失败，请重试');
           return;
         }

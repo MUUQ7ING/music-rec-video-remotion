@@ -51,9 +51,12 @@ Thumbs.db
 *.log
 
 # Remotion & Web build dependencies
+.remotion/
+.workbuddy-ai/
 remotion/node_modules/
 remotion/public/
 remotion/.remotion/
 remotion/out/
 web/node_modules/
 /playlist_projects/
+/overlays/

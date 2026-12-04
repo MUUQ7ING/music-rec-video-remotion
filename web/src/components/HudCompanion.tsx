@@ -51,6 +51,8 @@ const numericMeta: Record<HudNumericKey, { label: string; unit: string; tone: 'i
   shadow_strength: { label: '阴影强度', unit: '%', tone: 'orange' },
   index_size: { label: '序号', unit: 'px', tone: 'ivory' },
   reason_size: { label: '理由', unit: 'px', tone: 'blue' },
+  reason_width: { label: '理由框宽度', unit: '%', tone: 'blue' },
+  reason_height: { label: '理由框高度', unit: '%', tone: 'ivory' },
   title_size: { label: '歌名', unit: 'px', tone: 'orange' },
   lyric_scale: { label: '歌词', unit: '%', tone: 'green' },
 };
@@ -226,6 +228,8 @@ export function HudCompanion({
       if (ok) {
         onDraft(null);
         setFeedback('已恢复继承合辑全局样式');
+      } else {
+        setFeedback('保存未成功，请重试');
       }
     } finally {
       setPending(false);
@@ -400,6 +404,7 @@ export function HudCompanion({
         step={control.step}
         defaultValue={control.defaultValue}
         unit={meta.unit}
+        valueText={(key === 'reason_width' || key === 'reason_height') && current[key] === 0 ? '自动' : undefined}
         tone={meta.tone}
         onChange={value => updateParams({ [key]: value })}
       />
@@ -553,6 +558,33 @@ export function HudCompanion({
                       onClick={() => updateParams({ font_preset: opt.value })}
                     >
                       {opt.label}
+                    </TactileButton>
+                  ))}
+                </div>
+              </div>
+
+              <div className="hud-option-group" role="group" aria-label="推荐理由文本框尺寸">
+                <span className="fx-companion-matrix-label">推荐理由文本框尺寸 · 0 为自动</span>
+                <div className="fx-companion-controls">
+                  {renderKnob('reason_width')}
+                  {renderKnob('reason_height')}
+                </div>
+              </div>
+
+              <div className="hud-option-group" role="group" aria-label="推荐理由对齐">
+                <span className="fx-companion-matrix-label">推荐理由对齐</span>
+                <div className="hud-chip-grid hud-chip-grid-2">
+                  {(['left', 'right'] as const).map(align => (
+                    <TactileButton
+                      key={align}
+                      size="sm"
+                      className="fx-mod-chip hud-chip"
+                      active={current.reason_align === align}
+                      aria-pressed={current.reason_align === align}
+                      data-testid={`hud-reason-align-${align}`}
+                      onClick={() => updateParams({ reason_align: align })}
+                    >
+                      {align === 'left' ? '左对齐' : '右对齐'}
                     </TactileButton>
                   ))}
                 </div>

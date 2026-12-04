@@ -24,6 +24,8 @@ export const hudNumericControls = {
   shadow_strength: { min: 0, max: 200, step: 5, defaultValue: 100 },
   index_size: { min: 36, max: 140, step: 2, defaultValue: 82 },
   reason_size: { min: 20, max: 80, step: 2, defaultValue: 40 },
+  reason_width: { min: 0, max: 95, step: 5, defaultValue: 0 },
+  reason_height: { min: 0, max: 95, step: 5, defaultValue: 0 },
   title_size: { min: 24, max: 72, step: 2, defaultValue: 44 },
   lyric_scale: { min: 60, max: 150, step: 5, defaultValue: 100 },
 } as const satisfies Record<string, HudNumericControl>;
@@ -148,6 +150,9 @@ export const DEFAULT_HUD_PARAMS: ResolvedHudParams = {
   index_size: 82,
   index_color: '#ffffff',
   reason_size: 40,
+  reason_align: 'right',
+  reason_width: 0,
+  reason_height: 0,
   reason_color: '#ffffff',
   title_size: 44,
   title_color: '#ffffff',
@@ -171,6 +176,9 @@ export interface HudStyleConfig {
   indexShadow: string;
   reasonColor: string;
   reasonFontSize: number;
+  reasonAlign: ResolvedHudParams['reason_align'];
+  reasonWidthPct: number;
+  reasonHeightPct: number;
   reasonShadow: string;
   barBackground: string;
   barBlurPx: number;
@@ -237,6 +245,9 @@ export function mergeHudParams(
     index_size: clampNum(merged.index_size, hudNumericControls.index_size),
     index_color: merged.index_color ?? DEFAULT_HUD_PARAMS.index_color,
     reason_size: clampNum(merged.reason_size, hudNumericControls.reason_size),
+    reason_align: merged.reason_align === 'left' ? 'left' : 'right',
+    reason_width: clampNum(merged.reason_width, hudNumericControls.reason_width),
+    reason_height: clampNum(merged.reason_height, hudNumericControls.reason_height),
     reason_color: merged.reason_color ?? DEFAULT_HUD_PARAMS.reason_color,
     title_size: clampNum(merged.title_size, hudNumericControls.title_size),
     title_color: merged.title_color ?? DEFAULT_HUD_PARAMS.title_color,
@@ -340,6 +351,9 @@ export function resolveHudStyle(
     indexShadow: buildTextShadow(params.shadow_style, params.shadow_strength, isIndexBright, boost, false, false),
     reasonColor: params.reason_color,
     reasonFontSize: params.reason_size,
+    reasonAlign: params.reason_align,
+    reasonWidthPct: params.reason_width,
+    reasonHeightPct: params.reason_height,
     reasonShadow: buildTextShadow(params.shadow_style, params.shadow_strength, isReasonBright, boost, false, false),
     barBackground: barAlpha <= 0 ? 'transparent' : `rgba(${r}, ${g}, ${b}, ${barAlpha})`,
     barBlurPx: params.bar_blur,

@@ -26,6 +26,9 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
   const rackRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const previousSelection = useRef({ activeIdx, activeView, filteredSongs, followSelection });
+  const scrollKey = `mrv_rack_scroll:${playlist.project_id ?? 'default'}:${rackFilter}`;
   const [compactRack, setCompactRack] = useState(false);
   const [rackOverride, setRackOverride] = useState<boolean>();
   const rackExpanded = rackOverride ?? !compactRack;
@@ -48,8 +51,42 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
   }, []);
 
   useLayoutEffect(() => {
-    if (!followSelection) return;
-    const list = rackRef.current?.querySelector<HTMLElement>('.rack-list');
+    const list = listRef.current;
+    if (!list) return;
+    let offset = NaN;
+    try {
+      const stored = sessionStorage.getItem(scrollKey);
+      if (stored !== null) offset = Number(stored);
+    } catch {
+    }
+    if (Number.isFinite(offset) && offset >= 0) {
+      list.scrollTop = offset;
+    } else {
+      list.scrollTop = 0;
+      const selected = list.querySelector<HTMLElement>('.rack-item.active');
+      if (selected) revealInScroller(list, selected, 'y');
+    }
+
+    const persist = () => {
+      try {
+        sessionStorage.setItem(scrollKey, String(list.scrollTop));
+      } catch {
+      }
+    };
+    list.addEventListener('scroll', persist);
+    window.addEventListener('pagehide', persist);
+    return () => {
+      list.removeEventListener('scroll', persist);
+      window.removeEventListener('pagehide', persist);
+    };
+  }, [scrollKey]);
+
+  useLayoutEffect(() => {
+    const previous = previousSelection.current;
+    previousSelection.current = { activeIdx, activeView, filteredSongs, followSelection };
+    if (!followSelection || (previous.activeIdx === activeIdx && previous.activeView === activeView
+      && previous.filteredSongs === filteredSongs && previous.followSelection === followSelection)) return;
+    const list = listRef.current;
     const selected = list?.querySelector<HTMLElement>('.rack-item.active');
     if (!list || !selected) return;
     revealInScroller(list, selected, 'y');
@@ -91,7 +128,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
         />
       </div>
 
-      <div className="rack-list">
+      <div className="rack-list" ref={listRef}>
         <TactileButton customLayout
           active={activeView === 'intro'}
           aria-pressed={activeView === 'intro'}

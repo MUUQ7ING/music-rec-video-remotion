@@ -1,9 +1,11 @@
+import { useEditorSave } from '../state/editorSave';
 import { useCallback, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import {
   defaultVisualParams,
   visualParamControls,
   type VisualParamKey,
 } from '../../../remotion/src/utils/visualParams';
+import { expandPlaylistSegments, LYRIC_GLOW_DEFAULT, LYRIC_GLOW_MAX, LYRIC_GLOW_MIN, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
 import { canDecodeAudioUrl } from '../../../remotion/src/utils/audioSources';
 import {
   VISUAL_EFFECT_OPTIONS,
@@ -12,6 +14,7 @@ import {
 } from '../types/studio';
 import { parseFxPreset, readFxPreset, type FxPreset } from '../state/fxPreset';
 import { useStudioStore } from '../state/useStudioStore';
+import { FxMenuReadout } from './ui/FxMenuReadout';
 import { RotaryKnob } from './ui/RotaryKnob';
 import { TactileButton } from './ui/TactileButton';
 import '../styles/fx-companion.css';
@@ -55,6 +58,8 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   cover_y: { label: '纵向', unit: '%', tone: 'ivory' },
   cover_scale: { label: '缩放', unit: '%', tone: 'ivory' },
   bg_blur: { label: '背景模糊', unit: '%', tone: 'ivory' },
+  bg_brightness: { label: '背景亮度', unit: '%', tone: 'ivory' },
+  bg_source: { label: '背景来源', unit: '', tone: 'ivory' },
   lyrics_x: { label: '横向', unit: '%', tone: 'blue' },
   lyrics_y: { label: '纵向', unit: '%', tone: 'blue' },
   lyrics_scale: { label: '字号', unit: '%', tone: 'blue' },
@@ -71,6 +76,8 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   float_intensity: { label: '悬浮幅度', unit: '%', tone: 'blue' },
   glitch_intensity: { label: '故障强度', unit: '%', tone: 'orange' },
   glitch_sensitivity: { label: '触发灵敏', unit: '%', tone: 'orange' },
+  glitch_style: { label: '故障风格', unit: '', tone: 'orange' },
+  glitch_band_y: { label: '撕裂位置', unit: '%', tone: 'orange' },
   crt_intensity: { label: '复古强度', unit: '%', tone: 'ivory' },
   particle_density: { label: '粒子密度', unit: '%', tone: 'green' },
   particle_speed: { label: '漂浮速度', unit: '%', tone: 'green' },
@@ -80,6 +87,7 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   vu_columns: { label: '电平柱数', unit: '列', tone: 'green' },
   ribbon_speed: { label: '丝带流速', unit: '%', tone: 'blue' },
   terrain_speed: { label: '地形速度', unit: '%', tone: 'green' },
+  wave_style: { label: '波形形态', unit: '', tone: 'blue' },
 };
 
 function clampWidth(value: number) {
@@ -111,13 +119,18 @@ function readStoredSize(): { width: number; height: number | null } {
   return { width: DEFAULT_WIDTH, height: null };
 }
 
-export function FxCompanion({ hidden, draft, onDraft, onClose }: {
+export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview }: {
   hidden: boolean;
   draft: FxPreset | null;
   onDraft: (preset: FxPreset | null, target?: symbol) => void;
   onClose?: () => void;
+  onSequencePreview: (frame: number) => void;
 }) {
-  const { activeSong, activeClip, activeClipIdx, fxSelection, applyFxPreset, isSaving, loadingLyrics, lyricsLines } = useStudioStore();
+  const {
+    activeSong, activeClip, activeClipIdx, activeIdx, playlist, fxSelection, applyFxPreset, isSaving,
+    loadingLyrics, lyricsLines, updateActiveSongField,
+  } = useStudioStore();
+  const { save: saveEditor } = useEditorSave();
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ target: symbol; text: string } | null>(null);
   const [panelSize, setPanelSize] = useState(readStoredSize);
@@ -185,6 +198,15 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
   const clipOverride = Boolean(fxSelection?.clip && (activeClip?.visual_effect != null ||
     activeClip?.visual_modifiers != null || activeClip?.visual_params != null));
   const groupBusy = pending || isSaving;
+  const showLyricGlow = Boolean(activeSong && resolveIncomingStyle(activeSong, playlist) === 'lyric_glow');
+  const fps = playlist.fps || 60;
+  const segments = showLyricGlow ? expandPlaylistSegments(playlist, fps) : [];
+  const entryIndex = segments.findIndex(segment => segment.songIndex === activeIdx && segment.clipIndex === 0);
+  const glowFrames = segments[entryIndex]?.lyricGlowFrames;
+  const returnSeconds = activeSong?.lyric_glow_return ?? LYRIC_GLOW_DEFAULT;
+  const previewLyricGlow = () => onSequencePreview(segments.slice(0, entryIndex).reduce(
+    (frame, segment) => frame + segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames, 0,
+  ));
 
   const edit = (next: FxPreset | null, key = target) => {
     if (!key) return;
@@ -522,7 +544,15 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
             />
             <div className="fx-companion-preset-meta">
               <span className="fx-companion-preset-label">VISUAL STAGE</span>
-              <strong>{options[index].label}</strong>
+              <FxMenuReadout
+                label="VISUAL STAGE"
+                readout={options[index].label}
+                index={`${String(index + 1).padStart(2, '0')} / ${String(options.length).padStart(2, '0')}`}
+                testId="fx-companion-effect-readout"
+                current={options[index].value}
+                options={options.map(option => ({ ...option, checked: option.value === effect }))}
+                onSelect={selected => edit({ ...preset, visual_effect: selected })}
+              />
             </div>
             <TactileButton
               size="xs"
@@ -576,13 +606,71 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
             </div>
 
             <div className="fx-companion-cards">
+              {showLyricGlow && renderCard({
+                id: 'lyric_glow',
+                title: '发光歌词转场',
+                code: 'IN',
+                extra: (
+                  <>
+                    <div className="fx-companion-controls">
+                      <RotaryKnob label="恢复 MV 画面" tone="blue" compact min={LYRIC_GLOW_MIN}
+                        max={Math.max(8, Math.ceil(returnSeconds))} exactMax={LYRIC_GLOW_MAX}
+                        step={0.1} unit="s" value={returnSeconds} defaultValue={LYRIC_GLOW_DEFAULT}
+                        disabled={groupBusy} testId="fx-lyric-glow-return"
+                        onChange={seconds => updateActiveSongField('lyric_glow_return', seconds)} />
+                    </div>
+                    {!glowFrames && <p className="fx-companion-missing">当前片段没有可用的入场时段。</p>}
+                    {glowFrames != null && glowFrames < Math.round(returnSeconds * fps) && (
+                      <p className="fx-companion-missing">当前片段可用时长为 {(glowFrames / fps).toFixed(2)} 秒。</p>
+                    )}
+                    {Boolean(glowFrames) && !hasLyrics && <p className="fx-companion-missing">此曲目暂无可用歌词，入场时显示暗化画面。</p>}
+                    <div className="fx-companion-actions">
+                      <TactileButton size="xs" disabled={!glowFrames} onClick={previewLyricGlow}>定位到入场</TactileButton>
+                      <TactileButton size="xs" onClick={() => void saveEditor()}>保存入场设置</TactileButton>
+                    </div>
+                  </>
+                ),
+              })}
               {showCoverCard && renderCard({
                 id: 'cover',
                 title: standingLyrics ? '侧立封面' : '封面舞台',
                 code: 'COVER',
                 knobs: coverControls,
-                faders: standingLyrics ? ['stage_cover_tilt', 'stage_motion', 'bg_blur', 'stage_bg_brightness'] : ['bg_blur'],
+                faders: standingLyrics ? ['stage_cover_tilt', 'stage_motion', 'bg_blur', 'stage_bg_brightness'] : ['bg_blur', 'bg_brightness'],
                 missing: hasCover || standingLyrics ? undefined : '此曲目缺少封面',
+                extra: (
+                  <div className="hud-option-group">
+                    <span className="fx-companion-matrix-label">背景来源</span>
+                    <div className="hud-chip-grid hud-chip-grid-3">
+                      {([
+                        { value: 0, label: '自动' },
+                        { value: 1, label: '静态封面' },
+                        { value: 2, label: '动态 MV' },
+                      ] as const).map(opt => {
+                        const hasVideoFile = Boolean(activeSong?.has_file || activeSong?.has_normalized) && activeSong?.media_source !== 'netease_cover';
+                        const active = Math.round(preset.visual_params.bg_source) === opt.value;
+                        const disabled = groupBusy || (opt.value === 2 && !hasVideoFile);
+                        return (
+                          <TactileButton
+                            key={opt.value}
+                            size="xs"
+                            className="fx-mod-chip hud-chip"
+                            aria-pressed={active}
+                            disabled={disabled}
+                            title={opt.value === 2 && !hasVideoFile ? '此曲目暂无可用 MV 视频' : undefined}
+                            data-testid={`fx-bg-source-${opt.value}`}
+                            onClick={() => edit({
+                              ...preset,
+                              visual_params: { ...preset.visual_params, bg_source: opt.value },
+                            })}
+                          >
+                            {opt.label}
+                          </TactileButton>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ),
               })}
               {standingLyrics && renderCard({
                 id: 'lyric_stage',
@@ -605,6 +693,38 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
                 faders: showGlow ? ['amplitude', 'glow_intensity'] : ['amplitude'],
                 missing: hasAudio ? undefined : '此曲目缺少可用音频',
               })}
+              {has('waveform_aura') && hasAudio && renderCard({
+                id: 'waveform_aura',
+                title: '波形形态',
+                code: 'WAVE',
+                extra: (
+                  <div className="hud-option-group">
+                    <span className="fx-companion-matrix-label">波形样式</span>
+                    <div className="hud-chip-grid hud-chip-grid-3">
+                      {([
+                        { value: 0, label: '流光平滑' },
+                        { value: 1, label: '尖锐脉冲' },
+                        { value: 2, label: '双线对称' },
+                      ] as const).map(opt => (
+                        <TactileButton
+                          key={opt.value}
+                          size="xs"
+                          className="fx-mod-chip hud-chip"
+                          aria-pressed={Math.round(preset.visual_params.wave_style) === opt.value}
+                          disabled={groupBusy}
+                          data-testid={`fx-wave-style-${opt.value}`}
+                          onClick={() => edit({
+                            ...preset,
+                            visual_params: { ...preset.visual_params, wave_style: opt.value },
+                          })}
+                        >
+                          {opt.label}
+                        </TactileButton>
+                      ))}
+                    </div>
+                  </div>
+                ),
+              })}
               {has('beat_pulse') && renderCard({
                 id: 'beat_pulse',
                 title: '鼓点脉冲',
@@ -618,13 +738,47 @@ export function FxCompanion({ hidden, draft, onDraft, onClose }: {
                 code: '3D',
                 faders: ['float_intensity'],
               })}
-              {has('glitch') && renderCard({
-                id: 'glitch',
-                title: '赛博故障',
-                code: 'GLITCH',
-                faders: ['glitch_intensity', 'glitch_sensitivity'],
-                missing: hasAudio ? undefined : '此曲目缺少可用音频',
-              })}
+              {has('glitch') && (() => {
+                const glitchStyle = Math.round(preset.visual_params.glitch_style);
+                return renderCard({
+                  id: 'glitch',
+                  title: '赛博故障',
+                  code: 'GLITCH',
+                  faders: glitchStyle === 0
+                    ? ['glitch_intensity', 'glitch_sensitivity']
+                    : glitchStyle === 1
+                      ? ['glitch_intensity', 'glitch_band_y']
+                      : ['glitch_intensity'],
+                  missing: glitchStyle === 0 && !hasAudio ? '此曲目缺少可用音频（可切换为 VHS 撕裂）' : undefined,
+                  extra: (
+                    <div className="hud-option-group">
+                      <span className="fx-companion-matrix-label">故障风格</span>
+                      <div className="hud-chip-grid hud-chip-grid-3">
+                        {([
+                          { value: 0, label: '数字脉冲' },
+                          { value: 1, label: 'VHS 撕裂' },
+                          { value: 2, label: '滚动磁带' },
+                        ] as const).map(opt => (
+                          <TactileButton
+                            key={opt.value}
+                            size="xs"
+                            className="fx-mod-chip hud-chip"
+                            aria-pressed={glitchStyle === opt.value}
+                            disabled={groupBusy}
+                            data-testid={`fx-glitch-style-${opt.value}`}
+                            onClick={() => edit({
+                              ...preset,
+                              visual_params: { ...preset.visual_params, glitch_style: opt.value },
+                            })}
+                          >
+                            {opt.label}
+                          </TactileButton>
+                        ))}
+                      </div>
+                    </div>
+                  ),
+                });
+              })()}
               {has('retro_crt') && renderCard({
                 id: 'retro_crt',
                 title: '复古胶片',

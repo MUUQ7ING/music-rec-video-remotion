@@ -1,8 +1,11 @@
+import { useEditorSave } from '../state/editorSave';
 import { PresetEncoder } from '../components/ui/PresetEncoder';
 import { FxMenuReadout } from '../components/ui/FxMenuReadout';
-import type { StagePresetDraft } from '../state/useStagePresetDraft';
+import type { StagePresetController, StagePresetDraft } from '../state/useStagePresetDraft';
+import { expandPlaylistSegments } from '../../../remotion/src/utils/segments';
 import { stageSelection, type FxPreset } from '../state/fxPreset';
 import { TrackDeleteKey, TrackDetailsFields } from '../components/TrackDetailsFields';
+import { EntryCueControls } from '../components/OverlayControls';
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { IconKey } from '../components/ui/IconKey';
 import { lazy, Suspense, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
@@ -25,16 +28,19 @@ const TrackCompositionPreview = lazy(() => import('../components/TrackCompositio
 const modifierWindowSize = 4;
 const lastModifierStart = VISUAL_MODIFIER_OPTIONS.length - modifierWindowSize;
 
-export function StageFxView({ embedded = false, compact = false, children, draft, onDraftChange, onPointerApply, onModifierApply, fxDraft, onFxDraftChange }: {
+export function StageFxView({ embedded = false, compact = false, children, draft, onDraftChange, onPointerApply, onModifierApply, fxDraft, onFxDraftChange, onSequencePreview }: {
   embedded?: boolean; compact?: boolean; children?: ReactNode;
-  draft: StagePresetDraft | null; onDraftChange: (draft: StagePresetDraft | null) => void;
+  draft: StagePresetDraft | null; onDraftChange?: StagePresetController['onDraftChange'];
   onPointerApply?: () => void;
   onModifierApply?: () => void;
+  onSequencePreview?: (frame: number) => void;
   fxDraft?: FxPreset | null;
   onFxDraftChange?: (preset: FxPreset) => void;
 }) {
   const {
     activeSong,
+    activeIdx,
+    playlist,
     activeClip,
     activeClipIdx,
     activeClips,
@@ -42,9 +48,9 @@ export function StageFxView({ embedded = false, compact = false, children, draft
     isSaving,
     updateActiveSongField,
     toggleVisualModifier,
-    saveMeta,
   } = useStudioStore();
 
+  const { save } = useEditorSave();
   const modifierRail = useRef<HTMLDivElement>(null);
   const faderTrack = useRef<HTMLDivElement>(null);
   const [modifierStart, setModifierStart] = useState(0);
@@ -61,9 +67,14 @@ export function StageFxView({ embedded = false, compact = false, children, draft
   if (!activeSong) return null;
 
   const clipScoped = activeClips.length > 1;
-  const storedEffect = clipScoped ? activeClip?.visual_effect ?? 'inherit' : activeSong.visual_effect;
-  const selection = fxDraft ?? stageSelection(storedEffect === 'inherit' ? activeSong.visual_effect : storedEffect,
-    (clipScoped ? activeClip?.visual_modifiers : undefined) ?? activeSong.visual_modifiers);
+  const storedEffect = clipScoped
+    ? activeClip?.visual_effect ?? 'inherit'
+    : activeClip?.visual_effect ?? activeSong.visual_effect;
+  const storedModifiers = activeClip?.visual_modifiers ?? activeSong.visual_modifiers;
+  const selection = fxDraft ?? stageSelection(
+    storedEffect === 'inherit' ? activeSong.visual_effect : storedEffect,
+    storedModifiers,
+  );
   const effect = !fxDraft && storedEffect === 'inherit' ? 'inherit' : selection.visual_effect;
   const mods = selection.visual_modifiers;
   const selectModifier = (id: VisualModifierId, source: 'pointer' | 'keyboard') => {
@@ -76,15 +87,25 @@ export function StageFxView({ embedded = false, compact = false, children, draft
     onModifierApply?.();
     if (source === 'pointer') onPointerApply?.();
   };
-  const readyAssetCount = [
-    activeSong.has_file,
-    activeSong.has_normalized,
-    activeSong.has_cover,
-    activeSong.has_audio,
-    activeSong.has_lyrics,
-  ].filter(Boolean).length;
   const transitionStyle = activeSong.transition_style || 'inherit';
   const txActive = transitionStyle !== 'inherit';
+  const pendingTransition = draft?.transition;
+  const fps = playlist.fps || 60;
+  const segments = expandPlaylistSegments(playlist, fps);
+  const entryIndex = segments.findIndex(segment => segment.songIndex === activeIdx);
+  const previous = segments[entryIndex - 1];
+  const canPreviewTransition = entryIndex > 0 || Boolean(segments[entryIndex]?.lyricGlowFrames);
+  const previewTransition = () => {
+    const entryFrame = segments.slice(0, entryIndex).reduce(
+      (frame, segment) => frame + segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames, 0,
+    );
+    const leadIn = previous ? Math.ceil(previous.overlayAfterFrames / 2 + fps / 3) : 0;
+    onSequencePreview?.(Math.max(0, entryFrame - leadIn));
+  };
+  const applyTransition = (value: string) => {
+    updateActiveSongField('transition_style', value);
+    onDraftChange?.('transition');
+  };
   const visualActive = effect !== 'mv' && effect !== 'inherit';
   const modsActive = mods.length > 0;
   const hudActive =
@@ -117,45 +138,29 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                 size="xs"
                 disabled={isSaving}
                 data-testid="meta-save-btn"
-                onClick={() => saveMeta()}
+                onClick={() => void save()}
               />
             }
           >
             <div className="fx-bank">
               <div className="fx-block fx-selectors">
                 <PresetEncoder
-                  label="TRANSITION"
-                  tone="blue"
-                  status={txActive ? 'CUSTOM' : 'INHERIT'}
-                  options={[{ value: 'inherit', label: '跟随全局' }, ...TRANSITION_OPTIONS]}
-                  value={transitionStyle}
-                  preview={draft?.kind === 'transition' ? draft.value : undefined}
-                  testId="fx-transition-select"
-                  onBrowse={value => onDraftChange(value === transitionStyle ? null : { kind: 'transition', value })}
-                  onConfirm={(value, source) => {
-                    updateActiveSongField('transition_style', value);
-                    onDraftChange(null);
-                    if (source === 'pointer') onPointerApply?.();
-                  }}
-                  onCancel={() => onDraftChange(null)}
-                />
-                <PresetEncoder
                   label={clipScoped ? `CLIP ${activeClipIdx + 1} FX` : 'VISUAL STAGE'}
                   tone="orange"
                   status={effect === 'inherit' ? 'INHERIT' : visualActive ? 'CUSTOM' : 'AUTO'}
                   options={clipScoped ? [{ value: 'inherit', label: '跟随曲目' }, ...VISUAL_EFFECT_OPTIONS] : VISUAL_EFFECT_OPTIONS}
                   value={effect}
-                  preview={draft?.kind === 'visual' ? draft.value : undefined}
+                  preview={draft?.visual}
                   testId="fx-visual-select"
-                  onBrowse={value => onDraftChange(value === effect ? null : { kind: 'visual', value })}
+                  onBrowse={value => onDraftChange?.('visual', value === effect ? undefined : value)}
                   onConfirm={(value, source) => {
-                    if (fxDraft && onFxDraftChange) {
+                    if (fxDraft && onFxDraftChange && !(clipScoped && value === 'inherit')) {
                       onFxDraftChange({ ...fxDraft, visual_effect: value === 'inherit' ? stageSelection(activeSong.visual_effect).visual_effect : value });
                     } else setClipVisualEffect(value);
-                    onDraftChange(null);
+                    onDraftChange?.('visual');
                     if (source === 'pointer') onPointerApply?.();
                   }}
-                  onCancel={() => onDraftChange(null)}
+                  onCancel={() => onDraftChange?.('visual')}
                 />
               </div>
 
@@ -273,42 +278,39 @@ export function StageFxView({ embedded = false, compact = false, children, draft
               </div>
             </div>
           </Bay>
-          {!compact && <Bay title={<PanelLegend label="曲目资料" legend="Track Details" />} right=<TrackDeleteKey />><TrackDetailsFields /></Bay>}
+          <EntryCueControls
+            onPreview={onSequencePreview}
+            transitionSlot={
+              <>
+                <PresetEncoder
+                  label="TRANSITION"
+                  tone="blue"
+                  status={txActive ? 'CUSTOM' : 'INHERIT'}
+                  options={[{ value: 'inherit', label: '跟随全局' }, ...TRANSITION_OPTIONS]}
+                  value={transitionStyle}
+                  preview={draft?.transition}
+                  testId="fx-transition-select"
+                  onBrowse={value => onDraftChange?.('transition', value === transitionStyle ? undefined : value)}
+                  onConfirm={(value, source) => {
+                    applyTransition(value);
+                    if (source === 'pointer') onPointerApply?.();
+                  }}
+                  onCancel={() => onDraftChange?.('transition')}
+                />
+                {canPreviewTransition && onSequencePreview && (
+                  <TactileButton
+                    size="xs"
+                    disabled={pendingTransition !== undefined}
+                    onClick={previewTransition}
+                    title={pendingTransition === undefined ? undefined : '确认转场或保存后可定位'}
+                  >
+                    定位到入场转场
+                  </TactileButton>
+                )}
+              </>
+            }
+          />
           {children}
-
-          <details className="panel-box asset-diagnostics">
-            <summary className="panel-head">
-              <PanelLegend label="素材检查" legend="Asset Check" />
-              <span className="mono">{readyAssetCount}/5 READY</span>
-            </summary>
-            <div className="telemetry-list">
-              <div className="telemetry-row">
-                <span className={activeSong.has_file ? 'te-led green' : 'te-led off'} />
-                <span>RAW MV</span>
-                <span className="telemetry-path">{activeSong.file_path || 'MISSING'}</span>
-              </div>
-              <div className="telemetry-row">
-                <span className={activeSong.has_normalized ? 'te-led green' : 'te-led off'} />
-                <span>-14 LUFS</span>
-                <span className="telemetry-path">{activeSong.normalized_path || 'PENDING'}</span>
-              </div>
-              <div className="telemetry-row">
-                <span className={activeSong.has_cover ? 'te-led green' : 'te-led off'} />
-                <span>1:1 COVER</span>
-                <span className="telemetry-path">{activeSong.cover_path || 'MISSING'}</span>
-              </div>
-              <div className="telemetry-row">
-                <span className={activeSong.has_audio ? 'te-led green' : 'te-led off'} />
-                <span>AUDIO</span>
-                <span className="telemetry-path">{activeSong.audio_path || 'NONE'}</span>
-              </div>
-              <div className="telemetry-row">
-                <span className={activeSong.has_lyrics ? 'te-led green' : 'te-led off'} />
-                <span>LYRICS</span>
-                <span className="telemetry-path">{activeSong.lyrics_path || 'NONE'}</span>
-              </div>
-            </div>
-          </details>
         </div>
 
 

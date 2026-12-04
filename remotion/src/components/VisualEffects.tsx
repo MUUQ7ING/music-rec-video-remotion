@@ -166,7 +166,7 @@ const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
   } : null;
 
   const spectrumSize = 2048;
-  const needsHudSpectrum = mode === 'cyber_hud' || showSpectrum || showRadial || showVu || showRibbons;
+  const needsHudSpectrum = mode === 'cyber_hud' || showSpectrum || showRadial || showVu || showRibbons || (showWave && Math.round(params.wave_style) === 1);
   const hudSpectrum = needsHudSpectrum && audioData &&
     waveform && waveform.length >= spectrumSize * 2
     ? visualizeAudio({
@@ -188,7 +188,15 @@ const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
         )}
         {showWave && waveformInput && (
           <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', paddingBottom: 64, pointerEvents: 'none' }}>
-            <AuraWaveform source={waveformInput} width={width} amplitude={amp} glow={glow} />
+            <AuraWaveform
+              source={waveformInput}
+              spectrum={hudSpectrum}
+              sampleRate={audioData?.sampleRate}
+              width={width}
+              amplitude={amp}
+              glow={glow}
+              waveStyle={Math.round(params.wave_style)}
+            />
           </AbsoluteFill>
         )}
         {showRadial && audioData && (
@@ -221,9 +229,6 @@ const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
   }
 
   if (mode === 'glitch') {
-    // True drum-beat onset detection: compare current sub-bass energy against
-    // the previous 4 frames' baseline so glitches fire crisply on kick/snare transients
-    // regardless of overall track loudness.
     const getBassAt = (f: number): number => {
       if (!audioData) return 0;
       const clampedF = Math.max(0, f);
@@ -240,6 +245,131 @@ const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
       const avg = slice.reduce((s, v) => s + v, 0) / Math.max(1, slice.length);
       return Math.min(1, Math.pow(avg * 1.8, 0.75));
     };
+
+    const glitchStyle = Math.round(params.glitch_style);
+    if (glitchStyle >= 1) {
+      const intensity = params.glitch_intensity / 100;
+      const t = frame / fps;
+      const bassBoost = getBassAt(audioFrame) * 0.45;
+      const bandCenterPct =
+        glitchStyle === 2
+          ? ((t * 14) % 108) - 4
+          : params.glitch_band_y + Math.sin(t * 2.1) * 1.6;
+      const mainHeightPx = Math.round(height * (0.21 + bassBoost * 0.05));
+      const mainTopPx = Math.round((bandCenterPct / 100) * height - mainHeightPx / 2);
+      const fineHeightPx = Math.round(height * 0.075);
+      const fineTopPx = mainTopPx + Math.round(mainHeightPx * 0.62);
+      const mainScale = Math.max(0, (38 + bassBoost * 30) * intensity);
+      const fineScale = Math.max(0, (64 + bassBoost * 36) * intensity);
+      const seedMain = Math.floor(frame / 2) % 97 + 1;
+      const seedFine = (frame * 3) % 131 + 1;
+      const filterId = `vhs-tear-${frame % 10000}`;
+
+      const snowLines = intensity > 0.05
+        ? Array.from({ length: 6 }, (_, i) => {
+            const relY = random(`vs-y-${frame}-${i}`);
+            const topPx = mainTopPx + relY * mainHeightPx;
+            const leftPct = random(`vs-x-${frame}-${i}`) * 70;
+            const wPct = 14 + random(`vs-w-${frame}-${i}`) * 34;
+            const hPx = 1.5 + random(`vs-h-${frame}-${i}`) * 2;
+            const alpha = Math.min(0.45, (0.14 + random(`vs-a-${frame}-${i}`) * 0.22) * intensity);
+            const isCyan = i % 3 === 0;
+            return { topPx, leftPct, wPct, hPx, alpha, isCyan };
+          })
+        : [];
+
+      return (
+        <AbsoluteFill style={{ overflow: 'hidden', backgroundColor: '#000' }}>
+          <svg width="0" height="0" style={{ position: 'absolute', pointerEvents: 'none' }} aria-hidden="true">
+            <defs>
+              <filter id={filterId} x="-8%" y="0%" width="116%" height="100%" colorInterpolationFilters="sRGB">
+                <feTurbulence type="fractalNoise" baseFrequency="0.0026 0.24" numOctaves="2" seed={seedMain} result="n1" />
+                <feColorMatrix
+                  in="n1"
+                  type="matrix"
+                  values="1 0 0 0 0  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 1 0"
+                  result="hn1"
+                />
+                <feDisplacementMap in="SourceGraphic" in2="hn1" scale={mainScale} xChannelSelector="R" yChannelSelector="G" result="tornMain" />
+                <feFlood floodColor="#ffffff" floodOpacity="1" x="-10%" y={mainTopPx} width="120%" height={mainHeightPx} result="maskMain" />
+                <feComposite in="tornMain" in2="maskMain" operator="in" result="bandMain" />
+
+                <feTurbulence type="fractalNoise" baseFrequency="0.006 0.62" numOctaves="2" seed={seedFine} result="n2" />
+                <feColorMatrix
+                  in="n2"
+                  type="matrix"
+                  values="1 0 0 0 0  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 1 0"
+                  result="hn2"
+                />
+                <feDisplacementMap in="SourceGraphic" in2="hn2" scale={fineScale} xChannelSelector="R" yChannelSelector="G" result="tornFine" />
+                <feFlood floodColor="#ffffff" floodOpacity="1" x="-10%" y={fineTopPx} width="120%" height={fineHeightPx} result="maskFine" />
+                <feComposite in="tornFine" in2="maskFine" operator="in" result="bandFine" />
+
+                <feOffset in="bandMain" dx={+(2.4 * intensity).toFixed(2)} dy="0" result="bandShift" />
+                <feColorMatrix
+                  in="bandShift"
+                  type="matrix"
+                  values="0 0 0 0 0  0 0.85 0 0 0  0 0 1 0 0  0 0 0 0.26 0"
+                  result="bandChroma"
+                />
+
+                <feMerge>
+                  <feMergeNode in="SourceGraphic" />
+                  <feMergeNode in="bandMain" />
+                  <feMergeNode in="bandFine" />
+                  <feMergeNode in="bandChroma" />
+                </feMerge>
+              </filter>
+            </defs>
+          </svg>
+
+          <AbsoluteFill
+            data-testid="glitch-content"
+            data-glitch-style={glitchStyle === 2 ? 'vhs_roll' : 'vhs_tear'}
+            style={{
+              filter: intensity > 0.01 ? `url(#${filterId})` : undefined,
+              willChange: 'filter',
+            }}
+          >
+            {children}
+          </AbsoluteFill>
+
+          {intensity > 0.05 ? (
+            <AbsoluteFill style={{ pointerEvents: 'none' }}>
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  top: mainTopPx,
+                  height: mainHeightPx,
+                  background:
+                    'repeating-linear-gradient(to bottom, rgba(255,255,255,0.06) 0px, rgba(255,255,255,0.06) 1px, transparent 1px, transparent 4px)',
+                  opacity: Math.min(0.9, 0.5 * intensity),
+                  mixBlendMode: 'screen',
+                }}
+              />
+              {snowLines.map((line, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    position: 'absolute',
+                    top: line.topPx,
+                    left: `${line.leftPct}%`,
+                    width: `${line.wPct}%`,
+                    height: line.hPx,
+                    backgroundColor: line.isCyan
+                      ? `rgba(140, 235, 255, ${line.alpha.toFixed(2)})`
+                      : `rgba(255, 255, 255, ${line.alpha.toFixed(2)})`,
+                    mixBlendMode: 'screen',
+                  }}
+                />
+              ))}
+            </AbsoluteFill>
+          ) : null}
+        </AbsoluteFill>
+      );
+    }
 
     const sens = Math.max(0.25, params.glitch_sensitivity / 100);
     const minLevel = 0.58 / sens;
@@ -464,7 +594,7 @@ const AudioDrivenEffectLayers: React.FC<AudioDrivenEffectProps & {
               pointerEvents: 'none',
             }}
           >
-            <AuraWaveform source={waveformInput} width={width} amplitude={params.amplitude / 100} />
+            <AuraWaveform source={waveformInput} width={width} amplitude={params.amplitude / 100} waveStyle={Math.round(params.wave_style)} />
           </AbsoluteFill>
         ) : null}
 
@@ -738,7 +868,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
     if (activeModifiers.has('flow_lyrics') && resolvedEffect !== 'flow_lyrics' && lyrics?.lines?.length) {
       wrapped = <AbsoluteFill>{wrapped}{flowLyrics}</AbsoluteFill>;
     }
-    if (hasGlitch && audioSrc) {
+    if (hasGlitch && (audioSrc || Math.round(params.glitch_style) >= 1)) {
       wrapped = (
         <AudioDrivenEffect
           mode="glitch"
@@ -763,7 +893,7 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
     return wrapScreenModifiers(
       <AudioCoverStage audioSrc={audioSrc} startSec={startSec} coverUrl={coverUrl} coverBrightness={1}
         animateBeat={hasBeatPulse} float3d={hasFloat3d} vinylSpin={showRadial} vinylSleeve={hasVinylSleeve && !showRadial}
-        showParticles={false} backdropOverlay={backdrop}
+        hasVideo={hasVideo} showParticles={false} backdropOverlay={backdrop}
         params={params}>{children}</AudioCoverStage>,
     );
   }
@@ -1001,16 +1131,27 @@ export const VisualEffects: React.FC<VisualEffectsProps> = ({
       </div>
     ) : null;
 
+    const forceCoverBackdrop = Math.round(params.bg_source) === 1 && Boolean(coverUrl);
     return wrapScreenModifiers(
       <AbsoluteFill style={{ backgroundColor: '#09090b', overflow: 'hidden' }}>
+        {forceCoverBackdrop && children ? (
+          <AbsoluteFill style={{ opacity: 0, pointerEvents: 'none' }}>
+            {children}
+          </AbsoluteFill>
+        ) : null}
         <AbsoluteFill
           data-testid="lyric-stage-background"
+          data-bg-source={forceCoverBackdrop ? 'cover' : 'mv'}
           style={{
             filter: `blur(${46 * params.bg_blur / 100}px) brightness(${params.stage_bg_brightness / 100}) saturate(1.4)`,
             transform: 'scale(1.16)',
           }}
         >
-          {children}
+          {forceCoverBackdrop && coverUrl ? (
+            <Img src={coverUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ) : (
+            children
+          )}
         </AbsoluteFill>
 
         {backdrop}

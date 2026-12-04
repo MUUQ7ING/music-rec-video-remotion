@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import threading
@@ -53,6 +54,56 @@ class IntroConfig(BaseModel):
     bg_image: str = ""
 
 
+class OutroConfig(BaseModel):
+    enabled: bool = False
+    text: str = ""
+    duration: float = Field(default=5, gt=0, allow_inf_nan=False)
+    clear_tail: float = Field(default=2, ge=0, allow_inf_nan=False)
+
+
+class IncomingWarning(BaseModel):
+    text: str = Field(default="前方高能", max_length=120)
+    duration: float = Field(default=1.5, gt=0, allow_inf_nan=False)
+    style: Literal["corner", "center"] = "corner"
+
+
+class IncomingBlack(BaseModel):
+    duration: float = Field(default=2.0, gt=0, le=30, allow_inf_nan=False)
+    fade: float = Field(default=0.5, ge=0, le=5, allow_inf_nan=False)
+    text: str = Field(default="", max_length=2000)
+    wake_style: Literal["none", "eye_open", "flash_wake", "light_rise"] = "none"
+
+
+class ClipOverlay(BaseModel):
+    kind: Literal["blur", "image", "gif", "video"]
+    start: float = Field(ge=0, allow_inf_nan=False)
+    end: float = Field(gt=0, allow_inf_nan=False)
+    path: str | None = Field(default=None, pattern=r"^overlays/[a-f0-9]{64}\.(png|jpg|webp|gif|mp4)$")
+    label: str | None = Field(default=None, max_length=255)
+    media_duration: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    x: float | None = Field(default=None, ge=0, le=100)
+    y: float | None = Field(default=None, ge=0, le=100)
+    width: float | None = Field(default=None, gt=0, le=100)
+    full: bool | None = None
+    blur: float | None = Field(default=None, ge=0, le=64)
+    text: str | None = Field(default=None, max_length=2000)
+    text_mode: Literal["auto", "manual"] | None = None
+    text_timings: list[float] | None = None
+
+    @model_validator(mode="after")
+    def validate_overlay(self):
+        if self.end <= self.start:
+            raise ValueError("Overlay end must be after its start")
+        if self.text_timings is not None and any((not math.isfinite(t)) or t < 0 for t in self.text_timings):
+            raise ValueError("Overlay text timings must be non-negative finite numbers")
+        extensions = {"image": (".png", ".jpg", ".webp"), "gif": (".gif",), "video": (".mp4",)}
+        if self.kind != "blur" and (not self.path or not self.path.endswith(extensions[self.kind])):
+            raise ValueError("Overlay path must match the media kind")
+        if self.kind == "video" and self.media_duration is None:
+            raise ValueError("Video overlay requires its media duration")
+        return self
+
+
 class TransitionConfig(BaseModel):
     """Song-to-song transition settings."""
 
@@ -70,6 +121,8 @@ class VisualParams(BaseModel):
     cover_y: float | None = Field(default=None, ge=-25, le=25)
     cover_scale: float | None = Field(default=None, ge=50, le=160)
     bg_blur: float | None = Field(default=None, ge=0, le=200)
+    bg_brightness: float | None = Field(default=None, ge=10, le=100)
+    bg_source: float | None = Field(default=None, ge=0, le=2)
     lyrics_x: float | None = Field(default=None, ge=-25, le=25)
     lyrics_y: float | None = Field(default=None, ge=-25, le=25)
     lyrics_scale: float | None = Field(default=None, ge=60, le=160)
@@ -85,6 +138,8 @@ class VisualParams(BaseModel):
     float_intensity: float | None = Field(default=None, ge=0, le=200)
     glitch_intensity: float | None = Field(default=None, ge=0, le=200)
     glitch_sensitivity: float | None = Field(default=None, ge=25, le=200)
+    glitch_style: float | None = Field(default=None, ge=0, le=2)
+    glitch_band_y: float | None = Field(default=None, ge=15, le=90)
     crt_intensity: float | None = Field(default=None, ge=0, le=200)
     particle_density: float | None = Field(default=None, ge=25, le=200)
     particle_speed: float | None = Field(default=None, ge=0, le=250)
@@ -95,6 +150,7 @@ class VisualParams(BaseModel):
     vu_columns: float | None = Field(default=None, ge=12, le=48)
     ribbon_speed: float | None = Field(default=None, ge=0, le=250)
     terrain_speed: float | None = Field(default=None, ge=25, le=200)
+    wave_style: float | None = Field(default=None, ge=0, le=2)
 
 
 class HudStyleParams(BaseModel):
@@ -115,6 +171,9 @@ class HudStyleParams(BaseModel):
     index_size: float | None = Field(default=None, ge=36, le=140)
     index_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     reason_size: float | None = Field(default=None, ge=20, le=80)
+    reason_align: Literal["left", "right"] | None = None
+    reason_width: float | None = Field(default=None, ge=0, le=95)
+    reason_height: float | None = Field(default=None, ge=0, le=95)
     reason_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     title_size: float | None = Field(default=None, ge=24, le=72)
     title_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
@@ -141,6 +200,7 @@ class SongClip(BaseModel):
     visual_effect: str | None = None
     visual_modifiers: list[str] | None = None
     visual_params: VisualParams | None = None
+    overlays: list[ClipOverlay] | None = None
 
 
 class SourceMedia(BaseModel):
@@ -174,11 +234,16 @@ class SongItem(BaseModel):
     reason: str = ""
     reason_mode: Literal["auto", "manual"] = "auto"
     reason_timings: list[float] = Field(default_factory=list)
+    incoming_warning: IncomingWarning | None = None
     transition_style: str = "inherit"
+    lyric_glow_return: float | None = Field(default=None, ge=0.3, le=30, allow_inf_nan=False)
     visual_effect: str = "auto"
     visual_modifiers: list[str] = Field(default_factory=list)
     visual_params: VisualParams | None = None
     hud_style: HudStyleParams | None = None
+    incoming_black: IncomingBlack | None = None
+    audio_fade_in: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
+    audio_fade_out: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
     display_index: Optional[int] = None
     # Lyrics settings
     lyrics_path: str = ""
@@ -198,6 +263,7 @@ class PlaylistConfig(BaseModel):
     resolution: ResolutionConfig = Field(default_factory=ResolutionConfig)
     fps: int = 60
     intro: IntroConfig = Field(default_factory=IntroConfig)
+    outro: OutroConfig | None = None
     transition: TransitionConfig = Field(default_factory=TransitionConfig)
     hud_style: HudStyleParams | None = None
     songs: list[SongItem] = Field(default_factory=list)

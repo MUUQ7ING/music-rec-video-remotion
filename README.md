@@ -44,10 +44,13 @@ music-rec-video/
 │   ├── download.py                 ←    1080p MV 下载引擎(yt-dlp + Node.js 运行时 + FFmpeg)
 │   ├── preprocess.py               ←    1:1 封面裁剪,EBU R128 响度归一化(-14 LUFS)
 │   ├── lyrics.py                   ←    YRC 毫秒级逐词与 LRC 双语歌词解析,SRT 导出
+│   ├── overlay_assets.py           ←    片段叠加素材（图片/GIF/视频）内容哈希存储与校验
 │   └── analyze_visuals.py          ←    画面分区亮度分析,用于文字阴影的自适应对比度
 ├── web/                            ← React + TypeScript 工作台(Teenage Engineering 工业风)
 │   ├── src/                        ←    组件、状态管理、样式与快捷键
-│   │   ├── components/FxCompanion.tsx ← MRV-02 FX 副机:三段式可拖拽宽度参数机架、预设导入/导出
+│   │   ├── components/HudCompanion.tsx ← MRV-03 卡片副机:合辑全局 / 单曲卡片布局、材质、字体与动效
+│   │   ├── components/FxCompanion.tsx  ← MRV-02 FX 副机:三段式可拖拽宽度参数机架、预设导入/导出
+│   │   ├── components/OverlayControls.tsx ← 片段叠加多轨关键帧时间轴 + Entry & Cue 切入衔接整合卡
 │   │   └── components/workstation3d/ ← Three.js 3D 硬件工作台:参数化机身、棚拍 PBR、侧面 I/O、3D 控件
 │   ├── vendor/                     ←    由 Andeus 上游源码构建的组件包
 │   └── dist/                       ←    前端构建产物,由 FastAPI 提供
@@ -61,20 +64,23 @@ music-rec-video/
 │       │   ├── time.ts             ←    时间解析、开场白时长估算、分段文案切分
 │       │   ├── segments.ts         ←    单曲多段展开,等功率(sin / cos)音频交叉淡入淡出
 │       │   ├── audioSources.ts     ←    可解码音频来源判定
-│       │   ├── visualParams.ts     ←    22 项视觉动效参数范围与默认值解析
+│       │   ├── visualParams.ts     ←    34 项视觉动效参数范围与默认值解析
+│       │   ├── hudStyle.ts         ←    HUD 卡片样式解析（布局形态、材质、字体、动效）
 │       │   └── customTransitions.tsx ← 纯 CSS GPU 合成转场(甩镜、帷幕、模糊、变焦、闪白、黑场)
 │       └── components/
-│           ├── PlaylistVideo.tsx   ← TransitionSeries 主时间线与漏光叠加编排
+│           ├── PlaylistVideo.tsx   ← TransitionSeries 主时间线、切入黑屏与漏光叠加编排
 │           ├── LightLeakOverlay.tsx ← 基于 @remotion/effects 的透明滤色(screen)漏光层
-│           ├── IntroCard.tsx       ← 开场白:首曲虚化、黑底或自定义图,空行分页并按字数加权
-│           ├── SongSegment.tsx     ← 悬浮毛玻璃底栏、封面、跑马灯、多段文案、双语歌词
-│           ├── AudioCoverStage.tsx ← 封面与音频舞台:背景模糊、鼓点呼吸、3D 悬浮、圆形旋转黑胶
+│           ├── LyricGlowTransition.tsx ← 歌词流光入场转场
+│           ├── SegmentOverlays.tsx ← 片段媒体叠加（图片/GIF/视频）、入场预警与苏醒入场动效
+│           ├── IntroCard.tsx       ← 开场白/结尾/模糊分页文案（支持自动字数加权与 Manual 手动打点）
+│           ├── SongSegment.tsx     ← 悬浮毛玻璃底栏、封面、跑马灯、多段文案、双语歌词与音频淡入淡出
+│           ├── AudioCoverStage.tsx ← 封面与音频舞台:背景源/亮度、鼓点呼吸、3D 悬浮、黑胶唱盘/封套
 │           ├── AudioSpectrum.tsx   ← 实时对数分频音频频谱
 │           ├── BackgroundParticles.tsx ← 景深散景与微粒漂浮层
 │           ├── SpectrumTerrain.tsx ← 透视网格频谱地形
-│           ├── StageWaveforms.tsx  ← 波形光环、HUD 频谱、环形频谱、工业 LED 电平矩阵、霓虹音浪丝带
+│           ├── StageWaveforms.tsx  ← 波形光环（流光/脉冲/双线）、HUD 频谱、环形频谱、LED 矩阵、霓虹丝带
 │           ├── FlowLyricsStage.tsx ← 流光(Flow)逐词动力学歌词舞台,支持 YRC 精确时间戳
-│           └── VisualEffects.tsx   ← 舞台与 13 项可叠加修饰器合成编排
+│           └── VisualEffects.tsx   ← 舞台与 14 项可叠加修饰器合成编排
 ├── scripts/export_types.py         ← 从 backend/schema.py 生成前后端共享的 TypeScript 类型
 ├── tests/                          ← 后端接口、Schema、类型同步、Remotion 类型检查、Playwright E2E
 ├── playlist.json                   ← 当前歌单配置
@@ -133,7 +139,8 @@ MRV_LAN_HOST=192.168.1.20 .venv/bin/python server.py
 - **准备视频**:在「候选视频」里用关键词搜索 B 站或 YouTube,或粘贴视频链接直接下载。你也可以上传本地视频,或用封面加音频合成封面视频。
 - **剪辑片段**:在 **Monitor** 预览原画面和 FX,用 TAPE 波形和 IN / OUT 定位片段。点击「+」可以为同一首歌添加片段,有多个片段时会出现删除按钮。
 - **歌词与文案**:在 **Lyrics & Copy** 对齐双语歌词、编排推荐文案。歌词区是固定 4 行的等高队列,当前句固定在第 2 行,滚轮按行步进。文案可以按字数自动分配时长,也可以逐段手动打点。
-- **舞台与特效**:在 **Stage & FX** 与右侧 **FX 副机** 设置转场、视觉舞台、可叠加修饰器及精细参数（支持拖拽调整副机宽度、草稿实时预览与 JSON 预设导入/导出）。
+- **片段叠加**:在 **Overlays** 为任意片段叠加背景模糊（支持自动/手动打点分页文案）、图片（带平滑淡入淡出）、GIF 与静音视频,通过多轨关键帧时间轴拖动入出点或一键对齐播放头。
+- **舞台与衔接**:在 **Stage & FX** 配置视觉舞台、可叠加修饰器及 **Entry & Cue**（视频转场、切入前黑屏与苏醒入场、入场预警、单曲独立音频淡入淡出）,并可配合左侧 **卡片副机（MRV-03 HUD）** 与右侧 **FX 副机（MRV-02 FX）** 实时微调参数。
 
 ### 3. 在 Sequence Edit 检查整片
 
@@ -150,9 +157,9 @@ MRV_LAN_HOST=192.168.1.20 .venv/bin/python server.py
 - `cover`:居中专辑封面舞台
 - `lyric_stage`:3D 侧立封面 + 整词渐亮弹簧滚动双语歌词
 
-**可叠加修饰器（13 种，可在 FX 副机细调 22 项参数）**:
+**可叠加修饰器（14 种，可在 FX 副机细调 34 项参数）**:
 
-- 画面与质感:`beat_pulse`（鼓点脉冲）、`float_3d`（3D 悬浮）、`glitch`（赛博故障）、`retro_crt`（复古胶片）
+- 画面与质感:`beat_pulse`（鼓点脉冲）、`float_3d`（3D 悬浮）、`glitch`（赛博故障，含数字脉冲 / VHS 撕裂 / 滚动磁带）、`retro_crt`（复古胶片）、`vinyl_sleeve`（封面叠黑胶）
 - 音频可视化:`spectrum_terrain`（频谱地形）、`waveform_aura`（波形）、`cyber_hud`（频谱）、`radial_spectrum`（环形频谱，自动切换圆形旋转黑胶）、`led_vu_matrix`（工业电平矩阵）、`neon_ribbons`（霓虹音浪丝带）
 - 氛围与排版:`background_particles`（背景粒子）、`grid_background`（矢量网格背景）、`flow_lyrics`（流光逐词歌词）
 

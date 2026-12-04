@@ -80,6 +80,9 @@ export function parseHudPreset(text: string): HudPreset {
   if (style.text_motion !== undefined && (typeof style.text_motion !== 'string' || !motions.has(style.text_motion))) {
     throw new Error('HUD 预设包含无效的文本动效');
   }
+  if (style.reason_align !== undefined && style.reason_align !== 'left' && style.reason_align !== 'right') {
+    throw new Error('HUD 预设包含无效的推荐理由对齐方式');
+  }
   for (const key of hudNumericKeys) {
     const value = style[key];
     const { min, max } = hudNumericControls[key];

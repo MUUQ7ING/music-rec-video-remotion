@@ -399,7 +399,8 @@ def worker_netease_audio_single(
 
         if mode == "audio":
             try:
-                if lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, force=True, log=tasks.log):
+                force_lyrics = not Path(previous_lyrics).is_relative_to(lyrics_mod.LOCAL_LYRICS_DIR)
+                if lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, force=force_lyrics, log=tasks.log):
                     tasks.log(f"歌词已就绪: {song.title}")
                 else:
                     tasks.log(f"未找到可用歌词: {song.title}")
@@ -579,20 +580,23 @@ def worker_analyze_visuals() -> None:
                 current_song=f"分析 {song.title}", progress_percent=int((i / total) * 100)
             )
             original_bright = dict(song.detected_bright)
+            previous_lyrics = song.lyrics_path
             lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, force=False, log=tasks.log)
             summary = visuals_mod.analyze_song_visuals(song, settings.base_dir, log=tasks.log)
-            latest_playlist = schema.load_playlist(settings.playlist_file)
-            save_idx = playlist_service.resolve_song_index(latest_playlist.songs, target_idx, song_key)
-            if save_idx is None:
-                continue
-            latest_song = latest_playlist.songs[save_idx]
-            if song.netease_id and not latest_song.netease_id:
-                latest_song.netease_id = song.netease_id
-            if song.lyrics_path:
-                latest_song.lyrics_path = song.lyrics_path
-            if summary or song.detected_bright != original_bright:
-                latest_song.detected_bright = song.detected_bright
-            schema.save_playlist(latest_playlist, settings.playlist_file)
+            with playlist_service.playlist_lock:
+                latest_playlist = schema.load_playlist(settings.playlist_file)
+                if getattr(latest_playlist, "project_id", "default") != getattr(current_playlist, "project_id", "default"):
+                    continue
+                latest_song = next((row for row in latest_playlist.songs if row.song_id == song.song_id), None)
+                if latest_song is None:
+                    continue
+                if song.netease_id and not latest_song.netease_id:
+                    latest_song.netease_id = song.netease_id
+                if song.lyrics_path and latest_song.lyrics_path == previous_lyrics:
+                    latest_song.lyrics_path = song.lyrics_path
+                if summary or song.detected_bright != original_bright:
+                    latest_song.detected_bright = song.detected_bright
+                schema.save_playlist(latest_playlist, settings.playlist_file)
         tasks.set_progress(progress_percent=100)
         tasks.log("视觉亮度与双语歌词分析完成")
     except Exception as exc:

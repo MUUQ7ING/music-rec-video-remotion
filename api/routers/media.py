@@ -5,7 +5,7 @@ import os
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from backend import media_upload, pipeline, playlist_service
+from backend import media_upload, overlay_assets, pipeline, playlist_service
 from backend import waveform as waveform_mod
 from backend.errors import error_response
 from backend.settings import settings
@@ -13,7 +13,7 @@ from backend.tasks import tasks
 
 router = APIRouter()
 
-COMPOSITION_MEDIA_FOLDERS = {"raw", "processed", "audio", "covers", "lyrics"}
+COMPOSITION_MEDIA_FOLDERS = {"raw", "processed", "audio", "covers", "lyrics", "overlays"}
 
 
 def preview_media_path(index: int, *, include_audio: bool = False) -> str:
@@ -68,6 +68,16 @@ def download_song_audio_file(index: int):
     if audio_path and os.path.isfile(audio_path):
         return FileResponse(audio_path, filename=os.path.basename(audio_path))
     raise HTTPException(status_code=404, detail="Local audio file not found")
+
+
+@router.post("/api/overlay-assets")
+async def upload_overlay_asset(file: UploadFile = File(...)):
+    return await overlay_assets.save_upload(file.filename or "", file.read)
+
+
+@router.get("/api/overlay-assets/{filename}")
+def overlay_asset_status(filename: str):
+    return {"available": overlay_assets.asset_exists(filename)}
 
 
 @router.get("/api/composition-media/{folder}/{filename:path}")

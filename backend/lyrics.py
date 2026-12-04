@@ -7,14 +7,20 @@ metadata lines, and saves per-song JSON to lyrics/<slug>.json.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Callable
 
 from backend import download as download_mod
 from backend import netease as netease_mod
 from backend import qq_music as qq_music_mod
+from backend import playlist_service, schema
+from backend.errors import ApiError
+from backend.settings import settings
 from backend.preprocess import parse_time_str
 from backend.schema import PlaylistConfig, SongItem, load_playlist, save_playlist
 
@@ -82,6 +88,60 @@ def merge_bilingual_lrc(orig_lrc: str, trans_lrc: str, tol_sec: float = 0.25) ->
             "trans": matched_trans,
         })
     return merged
+
+
+LOCAL_LYRICS_DIR = Path("lyrics", "local")
+LOCAL_LRC_MAX_BYTES = 1024 * 1024
+ENHANCED_TIME_TAG_RE = re.compile(r"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>")
+
+
+def save_local_lrc(project_id: str, song_id: str, filename: str, content: bytes) -> dict:
+    if Path(filename).suffix.lower() != ".lrc":
+        raise ApiError(400, "请选择 .lrc 歌词文件")
+    if len(content) > LOCAL_LRC_MAX_BYTES:
+        raise ApiError(413, "LRC 歌词文件不能超过 1 MB")
+    try:
+        lrc = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ApiError(400, "请将歌词保存为 UTF-8 编码后重新导入") from exc
+    if ENHANCED_TIME_TAG_RE.search(lrc):
+        raise ApiError(400, "请导出普通 LRC（逐行时间戳）后重新导入")
+    lines = merge_bilingual_lrc(lrc, "")
+    if not lines:
+        raise ApiError(400, "LRC 文件没有带时间戳的歌词行")
+
+    with playlist_service.playlist_lock:
+        playlist = schema.load_playlist(settings.playlist_file)
+        if getattr(playlist, "project_id", "default") != project_id:
+            raise ApiError(409, "当前影片项目已切换")
+        song = next((song for song in playlist.songs if song.song_id == song_id), None)
+        if song is None:
+            raise ApiError(404, "曲目已移除或变更")
+
+        payload = {
+            "title": song.title,
+            "artist": song.artist,
+            "has_translation": False,
+            "has_word_timing": False,
+            "lines": lines,
+        }
+        serialized = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        stem = download_mod.media_stem(song.title, song.artist, f"{project_id}:{song_id}:{digest}")
+        directory = settings.base_dir / LOCAL_LYRICS_DIR
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / f"{stem}.json"
+        if not target.is_file():
+            with tempfile.TemporaryDirectory(dir=directory) as staging:
+                staged = Path(staging) / target.name
+                staged.write_text(serialized, encoding="utf-8")
+                os.replace(staged, target)
+
+        lyrics_path = target.relative_to(settings.base_dir).as_posix()
+        if song.lyrics_path != lyrics_path:
+            song.lyrics_path = lyrics_path
+            schema.save_playlist(playlist, settings.playlist_file)
+        return {**payload, "lyrics_path": lyrics_path}
 
 
 def parse_yrc_lines(yrc_text: str) -> list[dict]:

@@ -1,6 +1,6 @@
 import { useShortcutActions } from '../state/shortcuts';
-import { applyStagePreset, useStagePresetDraft, type StagePresetDraft } from '../state/useStagePresetDraft';
-import { previewFx, type FxPreset } from '../state/fxPreset';
+import { applyStagePreset, type StagePresetController, type StagePresetDraft } from '../state/useStagePresetDraft';
+import { applyFxToSong, type FxPreset } from '../state/fxPreset';
 import type { HudDraft } from '../state/hudPreset';
 import { isPublicDemo } from '../api/publicDemo';
 import { ReasonPanel } from './ReasonPanel';
@@ -14,21 +14,24 @@ import { MonitorScreen } from './MonitorScreen';
 import { MonitorFullscreenKey } from './MonitorFullscreenKey';
 import { IconKey } from './ui/IconKey';
 import { fmtSec, parseSec } from '../utils/time';
-import { computeIntroTiming } from '../../../remotion/src/utils/time';
-import { expandPlaylistSegments } from '../../../remotion/src/utils/segments';
+import { expandPlaylistSegments, getIntroFrames, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
+import { useAvailableOverlayAssets } from '../utils/overlayAssets';
 import type { PlaylistConfig } from '../../../remotion/src/types';
 import type { SongItem } from '../types/studio';
 import { useStudioStore } from '../state/useStudioStore';
 import { IntroGlobalView } from '../views/IntroGlobalView';
 import { StageFxView } from '../views/StageFxView';
-import { TactileButton } from './ui/TactileButton';
 import { Bay } from './ui/Bay';
 
-export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxDraft = null, hudDraft = null, onFxDraftChange }: {
+export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxDraft = null, hudDraft = null, songHudDraft = null, onFxDraftChange, previewRequest, onPreviewApplied, stagePreset }: {
   full?: boolean;
+  stagePreset?: StagePresetController;
+  previewRequest?: { frame: number };
+  onPreviewApplied?: () => void;
   trackDraft?: StagePresetDraft | null;
   fxDraft?: FxPreset | null;
   hudDraft?: HudDraft | null;
+  songHudDraft?: HudDraft | null;
   onFxDraftChange?: (preset: FxPreset) => void;
   transportRef?: RefObject<PlayerRef | null>;
   initialSourceSec?: number;
@@ -45,34 +48,42 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const [sequenceLoop, setSequenceLoop] = useState(false);
   const [clipZoom, setClipZoom] = useState(false);
   const [mix, setMix] = useState<MixReading | null>(null);
-  const stagePreset = useStagePresetDraft(`${activeView}:${activeIdx}:${activeClipIdx}`);
-  const draft = full ? stagePreset.draft : trackDraft;
+  const draft = full ? stagePreset?.draft ?? null : trackDraft;
   const previewSong = full ? null : activeSong;
   const previewClip = full ? null : activeClip;
+  const previewSongs = full ? playlist.songs : previewSong ? [previewSong] : [];
+  const available = useAvailableOverlayAssets(previewSongs.flatMap(song => (song.clips ?? []).flatMap(clip =>
+    (clip.overlays ?? []).flatMap(layer => layer.path ? [layer.path] : []))));
   const inputProps = useMemo(() => {
     const applyDrafts = (song: SongItem) => {
-      let nextSong = song;
-      if (fxDraft) {
-        nextSong = song.clips?.length ? {
-          ...song,
-          clips: song.clips.map((clip, index) => index === activeClipIdx ? previewFx(clip, fxDraft) : clip),
-        } : previewFx(song, fxDraft);
-      }
-      if (hudDraft && hudDraft.scope === 'song') {
-        nextSong = { ...nextSong, hud_style: hudDraft.params };
-      }
+      let nextSong = fxDraft ? applyFxToSong(song, song.clips?.length > 1 ? activeClipIdx : null, fxDraft) : song;
+      if (songHudDraft) nextSong = { ...nextSong, hud_style: songHudDraft.params };
       return applyStagePreset(nextSong, activeClipIdx, draft);
     };
     const songs = full
       ? playlist.songs.map((song, index) => index === activeIdx ? applyDrafts(song) : song)
       : previewSong ? [applyDrafts(previewSong)] : [];
+    const singleSong = full ? undefined : songs[0];
+    if (singleSong && resolveIncomingStyle(singleSong, playlist) === 'lyric_glow') {
+      const fps = playlist.fps || 60;
+      const sourceSongs = playlist.songs.map((song, index) => index === activeIdx ? singleSong : song);
+      const entry = activeClipIdx === 0 ? expandPlaylistSegments({ ...playlist, songs: sourceSongs }, fps)
+        .find(segment => segment.songIndex === activeIdx && segment.clipIndex === 0) : undefined;
+      songs[0] = entry?.lyricGlowFrames
+        ? { ...singleSong, lyric_glow_return: entry.lyricGlowFrames / fps }
+        : { ...singleSong, transition_style: 'none' };
+    }
     const composition: PlaylistConfig = {
       ...playlist,
       hud_style: hudDraft && hudDraft.scope === 'global' ? hudDraft.params : playlist.hud_style,
       intro: full ? playlist.intro : { ...playlist.intro, enabled: false },
+      outro: full ? playlist.outro : null,
       songs: songs.map(song => ({
         ...song,
-        clips: previewClip ? [song.clips?.[activeClipIdx] ?? previewClip] : song.clips,
+        clips: (previewClip ? [song.clips?.[activeClipIdx] ?? previewClip] : song.clips).map(clip => ({
+          ...clip,
+          overlays: clip.overlays?.filter(layer => !layer.path || available[layer.path] === true),
+        })),
         normalized_path: song.has_normalized ? song.normalized_path : '',
         file_path: song.has_file ? song.file_path : '',
         audio_path: song.has_audio ? song.audio_path : '',
@@ -81,13 +92,13 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       })),
     };
     return { playlist: composition, mediaBaseUrl: '/api/composition-media' };
-  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxDraft, hudDraft]);
+  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxDraft, hudDraft, songHudDraft, available]);
   const fps = playlist.fps || 60;
   const segments = useMemo(() => {
     let frame = 0;
     return expandPlaylistSegments(inputProps.playlist, fps).map(segment => {
       const start = frame;
-      frame += segment.durationFrames - segment.transitionAfterFrames;
+      frame += segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames;
       return { ...segment, start, next: frame };
     });
   }, [inputProps, fps]);
@@ -97,17 +108,14 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const incomingIndex = segments.findIndex(segment => segment.songIndex === activeIdx);
   const incoming = segments[incomingIndex];
   const incomingTransition = segments[incomingIndex - 1];
-  const transitionDraft = full && draft?.kind === 'transition' ? draft.value : null;
+  const transitionDraft = full ? draft?.transition ?? null : null;
   useLayoutEffect(() => {
     if (transitionDraft === null || !incoming || !incomingTransition || player.current?.isPlaying()) return;
     const span = Math.max(incomingTransition.transitionAfterFrames, incomingTransition.overlayAfterFrames);
     player.current?.seekTo(incoming.start + Math.floor(span / 2));
   }, [transitionDraft, incoming, incomingTransition, player]);
 
-  const intro = inputProps.playlist.intro;
-  const introFrames = intro?.enabled && intro.text?.trim() && segments[0]
-    ? Math.min(segments[0].durationFrames - fps, Math.max(fps, Math.round(computeIntroTiming(intro.text, intro.auto_duration, intro.duration).totalSecs * fps)))
-    : 0;
+  const introFrames = getIntroFrames(inputProps.playlist.intro, segments[0]?.durationFrames ?? 0, fps);
   const onIntro = activeView === 'intro' && position < introFrames;
   const playingSegmentIndex = onIntro ? -1 : segments.findIndex(segment => position < segment.next);
   const previousSegment = segments[playingSegmentIndex - 1];
@@ -224,6 +232,15 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     };
   }, [followFrame, full, player]);
 
+  useLayoutEffect(() => {
+    if (!previewRequest || !player.current) return;
+    const frame = Math.min(Math.max(0, frames - 1), previewRequest.frame);
+    player.current.pause();
+    player.current.seekTo(frame);
+    setPosition(frame);
+    onPreviewApplied?.();
+  }, [frames, onPreviewApplied, player, previewRequest]);
+
   const width = playlist.resolution?.width || 1920;
   const height = playlist.resolution?.height || 1080;
 
@@ -235,7 +252,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     () => ({ ...inputProps, onMix: mixCallback }),
     [inputProps, mixCallback],
   );
-  const canPreview = full || (isPublicDemo && activeSong?.cover_url) ||
+  const canPreview = full || Boolean(activeClip?.overlays?.length) || (isPublicDemo && activeSong?.cover_url) ||
     activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio || activeSong?.has_cover || Boolean(activeSong?.cover_url);
   const preview = canPreview ? (
     <Player
@@ -340,17 +357,16 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       <div className="full-inspector">
         <ColumnDivider side="sequence" />
         <div className="song-inspector">
-          {activeView === 'intro' ? <IntroGlobalView embedded /> : (
-            <StageFxView embedded compact {...stagePreset} fxDraft={fxDraft} onFxDraftChange={onFxDraftChange}>
+          {activeView === 'intro' ? <IntroGlobalView embedded onPreview={frame => player.current?.seekTo(frame)} /> : (
+            <StageFxView embedded compact draft={draft} onDraftChange={stagePreset?.onDraftChange}
+              onSequencePreview={frame => {
+                player.current?.pause();
+                player.current?.seekTo(frame);
+              }} fxDraft={fxDraft} onFxDraftChange={onFxDraftChange}>
             {chosen && (
               <Bay
                 title={`CLIP ${activeClipIdx + 1} / ${activeClips.length}`}
                 className="sequence-clip"
-                right={selectedSegmentIndex > 0 && (
-                  <TactileButton size="xs" onClick={() => player.current?.seekTo(Math.max(0, chosen.start - Math.round(fps / 2)))}>
-                    Preview Transition
-                  </TactileButton>
-                )}
               >
                 <strong>{chosen.song.title}</strong>
                 {activeClips.length > 1 && (
