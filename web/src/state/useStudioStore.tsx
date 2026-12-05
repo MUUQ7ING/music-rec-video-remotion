@@ -1,6 +1,7 @@
 import { diffPlaylist, equalPlaylistValue, rebasePlaylist } from './playlistChanges';
 import { createCandidateStore } from './candidateStore';
 import { createExternalStore } from './externalStore';
+import { createHistoryStore } from './historyStore';
 import { isPublicDemo } from '../api/publicDemo';
 import {
   createContext,
@@ -404,6 +405,10 @@ export interface StudioStoreContextValue {
   setSequenceName: (name: string) => void;
   savePlaylist: (opts?: { silent?: boolean; successMessage?: string }) => Promise<boolean>;
   retrySave: () => Promise<boolean>;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   addEmptySong: () => Promise<void>;
   deleteSong: (idx: number) => Promise<void>;
   reorderSongs: (fromIdx: number, toIdx: number) => Promise<void>;
@@ -544,6 +549,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const [candidateStore] = useState(createCandidateStore);
+  const [historyStore] = useState(createHistoryStore);
+  const { canUndo, canRedo } = useSyncExternalStore(
+    historyStore.subscribe,
+    historyStore.getSnapshot,
+  );
   const [sourceGalleryOpen, setSourceGalleryOpen] = useState(false);
   const [uploadingLocal, setUploadingLocal] = useState(false);
 
@@ -599,9 +609,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   activeViewRef.current = activeView;
   activeTabRef.current = activeTab;
 
-  const commitPlaylist = useCallback((next: PlaylistConfig, markDirty = true) => {
+  const commitPlaylist = useCallback((next: PlaylistConfig, markDirty = true, recordHistory = markDirty) => {
     playlistRef.current = next;
     setPlaylist(next);
+    if (recordHistory) {
+      historyStore.pushSnapshot(next);
+    } else {
+      historyStore.replacePresent(next);
+    }
     if (markDirty) {
       saveEpochRef.current += 1;
       dirtyRef.current = true;
@@ -609,7 +624,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setSaveState('dirty');
       setSaveError(null);
     }
-  }, []);
+  }, [historyStore]);
 
   const clearToastTimer = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -722,8 +737,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           );
           remapCandidateCaches(indexMap);
         }
+        const prevProjectId = playlistRef.current.project_id ?? 'default';
+        const nextProjectId = data.project_id ?? 'default';
+        const projectChanged = prevProjectId !== nextProjectId;
         playlistRef.current = data;
         setPlaylist(data);
+        if (!preserveIndex || projectChanged) {
+          historyStore.clear();
+          historyStore.pushSnapshot(data);
+        } else {
+          historyStore.replacePresent(data);
+        }
         dirtyRef.current = false;
         setDirty(false);
         setSaveState('saved');
@@ -790,7 +814,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setHydrated(true);
       }
     },
-    [loadLyrics, remapCandidateCaches],
+    [historyStore, loadLyrics, remapCandidateCaches],
   );
 
   const executeSave = useCallback(
@@ -879,6 +903,82 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     },
     [executeSave],
   );
+
+  const applyHistorySnapshot = useCallback((restored: PlaylistConfig | null) => {
+    if (!restored) return;
+    const prev = playlistRef.current;
+    const prevSongs = prev.songs || [];
+    const nextSongs = restored.songs || [];
+    const indexMap = transferMatchedTokens(prevSongs, nextSongs);
+    const songsChanged =
+      nextSongs.length !== prevSongs.length ||
+      nextSongs.some((song, idx) => song.song_id !== prevSongs[idx]?.song_id);
+    if (songsChanged) {
+      remapCandidateCaches(indexMap);
+      mediaSyncEpochRef.current += 1;
+      setMediaSyncPending(true);
+    }
+    playlistRef.current = restored;
+    setPlaylist(restored);
+    const saved = savedPlaylistRef.current;
+    const matchesSaved =
+      Boolean(saved) &&
+      mediaSyncEpochRef.current === committedMediaSyncEpochRef.current &&
+      equalPlaylistValue(saved, sanitizePlaylistForSave(restored));
+    if (matchesSaved) {
+      dirtyRef.current = false;
+      setDirty(false);
+      setSaveState('saved');
+      setSaveError(null);
+    } else {
+      saveEpochRef.current += 1;
+      dirtyRef.current = true;
+      setDirty(true);
+      setSaveState('dirty');
+      setSaveError(null);
+    }
+    const prevIdx = activeIdxRef.current;
+    let nextIdx = prevIdx;
+    if (nextSongs.length === 0) {
+      nextIdx = -1;
+    } else if (songsChanged) {
+      const mapped = indexMap.get(prevIdx);
+      if (mapped !== undefined && mapped >= 0 && mapped < nextSongs.length) {
+        nextIdx = mapped;
+      } else {
+        nextIdx = Math.max(0, Math.min(prevIdx, nextSongs.length - 1));
+      }
+    } else if (nextIdx >= nextSongs.length) {
+      nextIdx = nextSongs.length - 1;
+    }
+    if (nextIdx !== prevIdx) {
+      activeIdxRef.current = nextIdx;
+      setActiveIdx(nextIdx);
+      setActiveClipIdx(0);
+      setIsPlaying(false);
+      setTrimCurrentSec(0);
+      setTrimTotalSec(0);
+      setSourceGalleryOpen(false);
+      if (nextIdx >= 0) {
+        void loadLyrics(nextIdx);
+      } else {
+        lyricsEpochRef.current += 1;
+        setLyricsLines([]);
+        setLoadingLyrics(false);
+      }
+    } else if (nextIdx >= 0) {
+      const clips = getEffectiveClips(nextSongs[nextIdx]);
+      setActiveClipIdx((cur) => (clips.length === 0 ? 0 : Math.max(0, Math.min(cur, clips.length - 1))));
+    }
+  }, [loadLyrics, remapCandidateCaches, setTrimCurrentSec]);
+
+  const undo = useCallback(() => {
+    applyHistorySnapshot(historyStore.undo());
+  }, [applyHistorySnapshot, historyStore]);
+
+  const redo = useCallback(() => {
+    applyHistorySnapshot(historyStore.redo());
+  }, [applyHistorySnapshot, historyStore]);
 
   const retrySave = useCallback(async () => {
     const hadPendingMediaSync = mediaSyncEpochRef.current > committedMediaSyncEpochRef.current;
@@ -1493,7 +1593,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const next = patchTarget(current);
       if (!next || !await executeSave({ overridePlaylist: next, successMessage: 'FX 参数已应用', reportError: false })) return false;
       const committed = playlistRef.current === current ? next : patchTarget(playlistRef.current);
-      if (committed) commitPlaylist(committed, false);
+      if (committed) commitPlaylist(committed, false, true);
       return true;
     };
     const queued = saveChainRef.current.then(save, save);
@@ -1518,7 +1618,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const next = patchTarget(current);
       if (!next || !await executeSave({ overridePlaylist: next, successMessage, reportError: false })) return false;
       const committed = playlistRef.current === current ? next : patchTarget(playlistRef.current);
-      if (committed) commitPlaylist(committed, false);
+      if (committed) commitPlaylist(committed, false, true);
       return true;
     };
     const queued = saveChainRef.current.then(save, save);
@@ -2394,6 +2494,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setSequenceName,
     savePlaylist,
     retrySave,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
     addEmptySong,
     deleteSong,
     reorderSongs,

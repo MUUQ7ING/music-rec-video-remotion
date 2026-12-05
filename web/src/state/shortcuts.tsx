@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 export const shortcutGroups = [
   { label: '工作台', commands: [
     ['save', '保存', 'Mod+s'],
+    ['undo', '撤销', 'Mod+z'],
+    ['redo', '重做', 'Mod+Shift+z'],
     ['help', '打开快捷键设置', '?'],
     ['mode', '切换 Track / Sequence', 'm'],
     ['trackBack', '上一首', 'ArrowUp'],
