@@ -4,8 +4,6 @@ import { Segmented } from '@andeus/ui';
 import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
 import { WorkstationResize } from './components/WorkstationResize';
 import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
-import { FxCompanion } from './components/FxCompanion';
-import { HudCompanion } from './components/HudCompanion';
 import type { FxEdit, FxPreset } from './state/fxPreset';
 import { EditorSaveContext } from './state/editorSave';
 import type { HudDraft, HudScope } from './state/hudPreset';
@@ -14,9 +12,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObjec
 import { ColumnDivider } from './components/ColumnDivider';
 import { Topbar } from './components/Topbar';
 import { TrackRack } from './components/TrackRack';
-import { BiliAuthModal } from './components/modals/BiliAuthModal';
-import { NeteaseAudioModal } from './components/modals/NeteaseAudioModal';
-import { NeteaseImportModal } from './components/modals/NeteaseImportModal';
 import { Toast } from './components/ui/Toast';
 import { ControlTooltip } from './components/ui/ControlTooltip';
 import { StudioProvider, useStudioStore } from './state/useStudioStore';
@@ -35,6 +30,11 @@ const WorkstationViewport = lazy(() => import('./components/workstation3d/Workst
 const desktopViewport = '(min-width: 1100px) and (min-height: 700px) and (pointer: fine)';
 
 const TrackCompositionPreview = lazy(() => import('./components/TrackCompositionPreview'));
+const HudCompanion = lazy(() => import('./components/HudCompanion').then((m) => ({ default: m.HudCompanion })));
+const FxCompanion = lazy(() => import('./components/FxCompanion').then((m) => ({ default: m.FxCompanion })));
+const NeteaseImportModal = lazy(() => import('./components/modals/NeteaseImportModal').then((m) => ({ default: m.NeteaseImportModal })));
+const BiliAuthModal = lazy(() => import('./components/modals/BiliAuthModal').then((m) => ({ default: m.BiliAuthModal })));
+const NeteaseAudioModal = lazy(() => import('./components/modals/NeteaseAudioModal').then((m) => ({ default: m.NeteaseAudioModal })));
 
 const COMPANION_OPEN_KEY = 'mrv_fx_companion_open';
 const HUD_OPEN_KEY = 'mrv_hud_companion_open';
@@ -159,8 +159,14 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     fxTab: editingTrack && !sequenceEdit ? () => setActiveTab('stage') : undefined,
   });
 
-  const modals = <><NeteaseImportModal /><BiliAuthModal /><NeteaseAudioModal /></>;
   const modalOpen = showNeteaseModal || showBiliModal || showNeteaseAudioModal;
+  const modals = modalOpen ? (
+    <Suspense fallback={null}>
+      {showNeteaseModal && <NeteaseImportModal />}
+      {showBiliModal && <BiliAuthModal />}
+      {showNeteaseAudioModal && <NeteaseAudioModal />}
+    </Suspense>
+  ) : null;
 
   const editorSaveValue = {
     hasDrafts: Boolean(fxDrafts.size || hudDrafts.size || stagePreset.edits.length),
@@ -301,15 +307,29 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     <EditorSaveContext.Provider value={editorSaveValue}>
     <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
       {workstation}
-      <HudCompanion
-        hidden={hudHidden}
-        scope={hudScope}
-        onScopeChange={setHudScope}
-        draft={hudDraft}
-        onDraft={setHudDraft}
-        onClose={onCloseHud}
-      />
-      <FxCompanion onSequencePreview={previewSequence} hidden={companionHidden} draft={fxDraft} onDraft={setFxDraft} onClose={onCloseCompanion} />
+      {!hudHidden && (
+        <Suspense fallback={null}>
+          <HudCompanion
+            hidden={hudHidden}
+            scope={hudScope}
+            onScopeChange={setHudScope}
+            draft={hudDraft}
+            onDraft={setHudDraft}
+            onClose={onCloseHud}
+          />
+        </Suspense>
+      )}
+      {!companionHidden && (
+        <Suspense fallback={null}>
+          <FxCompanion
+            onSequencePreview={previewSequence}
+            hidden={companionHidden}
+            draft={fxDraft}
+            onDraft={setFxDraft}
+            onClose={onCloseCompanion}
+          />
+        </Suspense>
+      )}
     </div>
     </EditorSaveContext.Provider>
   );

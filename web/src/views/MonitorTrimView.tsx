@@ -9,7 +9,6 @@ import { SourceMatrixView } from './SourceMatrixView';
 import { StageFxView } from './StageFxView';
 import { ColumnDivider } from '../components/ColumnDivider';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { ClipOverlayControls } from '../components/OverlayControls';
 import { LyricsPanel } from '../components/LyricsPanel';
 import { MonitorScreen } from '../components/MonitorScreen';
 import type { MixReading } from '../components/SequenceMix';
@@ -24,6 +23,7 @@ import { releaseMeterGraph } from '../utils/audioMeter';
 import { coverSrc, fmtSec, parseSec } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
+const ClipOverlayControls = lazy(() => import('../components/OverlayControls').then((m) => ({ default: m.ClipOverlayControls })));
 
 export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null, onFxDraftChange, onSequencePreview, stagePreset }: {
   fxDraft: FxPreset | null;
@@ -370,16 +370,18 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
           <ColumnDivider side="editor" />
           {activeTab === 'overlays' ? (
             <div className="song-inspector">
-              <ClipOverlayControls
-                key={`${playlist.project_id}:${activeSong?.song_id}:${activeClipIdx}`}
-                clipCurrentSec={Math.max(0, trimCurrentSec - parseSec(activeClip?.start))}
-                onSeekClipSec={(clipSec) => {
-                  const targetSourceSec = parseSec(activeClip?.start) + clipSec;
-                  if (showEffect) seekEffect(targetSourceSec);
-                  else seekTo(targetSourceSec);
-                }}
-                onPreview={previewOverlay}
-              />
+              <Suspense fallback={null}>
+                <ClipOverlayControls
+                  key={`${playlist.project_id}:${activeSong?.song_id}:${activeClipIdx}`}
+                  clipCurrentSec={Math.max(0, trimCurrentSec - parseSec(activeClip?.start))}
+                  onSeekClipSec={(clipSec) => {
+                    const targetSourceSec = parseSec(activeClip?.start) + clipSec;
+                    if (showEffect) seekEffect(targetSourceSec);
+                    else seekTo(targetSourceSec);
+                  }}
+                  onPreview={previewOverlay}
+                />
+              </Suspense>
             </div>
           ) : activeTab !== 'trim' ? (
             <div className="song-inspector">
