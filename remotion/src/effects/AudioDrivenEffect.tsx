@@ -1,0 +1,304 @@
+import React from 'react';
+import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
+import {
+  useWindowedAudioData,
+  visualizeAudio,
+  type MediaUtilsAudioData,
+} from '@remotion/media-utils';
+import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
+import { canDecodeAudioUrl } from '../utils/audioSources';
+import {
+  AuraWaveform,
+  HudSpectrum,
+  LedVuMatrix,
+  NeonRibbons,
+  RadialSpectrum,
+} from '../components/StageWaveforms';
+import { GlitchEffect } from './GlitchEffect';
+import {
+  BeatPulseLayer,
+  CyberHudStage,
+  VinylSpinStage,
+  WaveformAuraStage,
+} from './StageEffectModes';
+
+export type AudioDrivenMode =
+  | 'beat_pulse'
+  | 'glitch'
+  | 'vinyl_spin'
+  | 'cyber_hud'
+  | 'overlays'
+  | 'waveform_aura';
+
+export interface AudioDrivenEffectProps {
+  mode: AudioDrivenMode;
+  audioSrc: string;
+  startSec: number;
+  coverUrl?: string;
+  params?: ResolvedVisualParams;
+  animateBeat?: boolean;
+  float3d?: boolean;
+  coverPulse?: boolean;
+  showWave?: boolean;
+  showSpectrum?: boolean;
+  showRadial?: boolean;
+  showVu?: boolean;
+  showRibbons?: boolean;
+  children: React.ReactNode;
+}
+
+const AudioDrivenEffectInner: React.FC<AudioDrivenEffectProps> = (props) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const audioFrame = Math.max(0, frame + Math.round(props.startSec * fps));
+  const audio = useWindowedAudioData({
+    src: props.audioSrc,
+    frame: audioFrame,
+    fps,
+    windowInSeconds: 30,
+  });
+  return <AudioDrivenEffectLayers {...props} {...audio} />;
+};
+
+const AudioDrivenEffectLayers: React.FC<
+  AudioDrivenEffectProps & {
+    audioData: MediaUtilsAudioData | null;
+    dataOffsetInSeconds: number;
+  }
+> = ({
+  mode,
+  startSec,
+  coverUrl,
+  children,
+  audioData,
+  dataOffsetInSeconds,
+  params = defaultVisualParams,
+  animateBeat = false,
+  float3d = false,
+  coverPulse = false,
+  showWave = false,
+  showSpectrum = false,
+  showRadial = false,
+  showVu = false,
+  showRibbons = false,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const audioFrame = Math.max(0, frame + Math.round(startSec * fps));
+
+  let bassEnergy = 0;
+  let midEnergy = 0;
+  let frequencies: number[] = [];
+
+  if (audioData && mode !== 'glitch' && mode !== 'overlays') {
+    frequencies = visualizeAudio({
+      fps,
+      frame: audioFrame,
+      audioData,
+      numberOfSamples: 128,
+      optimizeFor: 'speed',
+      smoothing: true,
+      dataOffsetInSeconds,
+    });
+    const bassSlice = frequencies.slice(0, 6);
+    const midSlice = frequencies.slice(6, 28);
+    const bassAvg =
+      bassSlice.reduce((sum, v) => sum + v, 0) / Math.max(1, bassSlice.length);
+    const midAvg =
+      midSlice.reduce((sum, v) => sum + v, 0) / Math.max(1, midSlice.length);
+    bassEnergy = Math.min(1, Math.pow(bassAvg * 1.8, 0.75));
+    midEnergy = Math.min(1, Math.pow(midAvg * 2.4, 0.75));
+  }
+
+  const waveform = audioData?.channelWaveforms[0];
+  const waveformInput =
+    (mode === 'waveform_aura' || showWave || showRibbons) && waveform && audioData
+      ? {
+          samples: waveform,
+          sampleRate: audioData.sampleRate,
+          time: audioFrame / fps - dataOffsetInSeconds,
+        }
+      : null;
+
+  const spectrumSize = 2048;
+  const needsHudSpectrum =
+    mode === 'cyber_hud' ||
+    showSpectrum ||
+    showRadial ||
+    showVu ||
+    showRibbons ||
+    (showWave && Math.round(params.wave_style) === 1);
+  const hudSpectrum =
+    needsHudSpectrum && audioData && waveform && waveform.length >= spectrumSize * 2
+      ? visualizeAudio({
+          fps,
+          frame: audioFrame,
+          audioData,
+          numberOfSamples: spectrumSize,
+          optimizeFor: 'speed',
+          smoothing: false,
+          dataOffsetInSeconds,
+        })
+      : [];
+
+  if (mode === 'overlays') {
+    const amp = params.amplitude / 100;
+    const glow = params.glow_intensity / 100;
+    const t = frame / fps;
+    const radialCenterX = width / 2 + (width * params.cover_x) / 100;
+    const radialCenterY = 508 + (height * params.cover_y) / 100;
+    return (
+      <>
+        {showRibbons && audioData && (
+          <NeonRibbons
+            spectrum={hudSpectrum}
+            sampleRate={audioData.sampleRate}
+            amplitude={amp}
+            timeSec={t}
+            width={width}
+            waveform={waveformInput}
+            speed={params.ribbon_speed / 100}
+            glow={glow}
+          />
+        )}
+        {showWave && waveformInput && (
+          <AbsoluteFill
+            style={{
+              justifyContent: 'center',
+              alignItems: 'center',
+              paddingBottom: 64,
+              pointerEvents: 'none',
+            }}
+          >
+            <AuraWaveform
+              source={waveformInput}
+              spectrum={hudSpectrum}
+              sampleRate={audioData?.sampleRate}
+              width={width}
+              amplitude={amp}
+              glow={glow}
+              waveStyle={Math.round(params.wave_style)}
+            />
+          </AbsoluteFill>
+        )}
+        {showRadial && audioData && (
+          <RadialSpectrum
+            spectrum={hudSpectrum}
+            sampleRate={audioData.sampleRate}
+            amplitude={amp}
+            timeSec={t}
+            centerX={radialCenterX}
+            centerY={radialCenterY}
+            scale={params.cover_scale / 100}
+            spinSpeed={params.vinyl_speed / 100}
+            glow={glow}
+          />
+        )}
+        {showSpectrum && audioData && (
+          <HudSpectrum
+            spectrum={hudSpectrum}
+            sampleRate={audioData.sampleRate}
+            amplitude={amp}
+            glow={glow}
+          />
+        )}
+        {showVu && audioData && (
+          <LedVuMatrix
+            spectrum={hudSpectrum}
+            sampleRate={audioData.sampleRate}
+            amplitude={amp}
+            columns={params.vu_columns}
+          />
+        )}
+      </>
+    );
+  }
+
+  if (mode === 'beat_pulse') {
+    return (
+      <BeatPulseLayer
+        bassEnergy={bassEnergy}
+        beatStrength={params.beat_strength}
+        coverPulse={coverPulse}
+      >
+        {children}
+      </BeatPulseLayer>
+    );
+  }
+
+  if (mode === 'glitch') {
+    return (
+      <GlitchEffect
+        audioData={audioData}
+        dataOffsetInSeconds={dataOffsetInSeconds}
+        audioFrame={audioFrame}
+        params={params}
+      >
+        {children}
+      </GlitchEffect>
+    );
+  }
+
+  if (mode === 'vinyl_spin') {
+    return (
+      <VinylSpinStage
+        bassEnergy={bassEnergy}
+        frequencies={frequencies}
+        coverUrl={coverUrl}
+      >
+        {children}
+      </VinylSpinStage>
+    );
+  }
+
+  const timeSec = frame / fps;
+  const coverOffset = `translate(${(width * params.cover_x) / 100}px, ${(height * params.cover_y) / 100 + (float3d ? Math.sin(timeSec * 1.1) * 10 : 0)}px)`;
+  const coverTilt = float3d
+    ? ` perspective(1200px) rotateX(${Math.cos(timeSec * 0.55) * 6}deg) rotateY(${Math.sin(timeSec * 0.7) * 9}deg)`
+    : '';
+  const coverBeat = animateBeat ? (bassEnergy * 0.1 * params.beat_strength) / 100 : 0;
+
+  if (mode === 'waveform_aura') {
+    return (
+      <WaveformAuraStage
+        bassEnergy={bassEnergy}
+        midEnergy={midEnergy}
+        waveformInput={waveformInput}
+        coverUrl={coverUrl}
+        params={params}
+        coverOffset={coverOffset}
+        coverTilt={coverTilt}
+        coverBeat={coverBeat}
+      >
+        {children}
+      </WaveformAuraStage>
+    );
+  }
+
+  return (
+    <CyberHudStage
+      audioData={audioData}
+      bassEnergy={bassEnergy}
+      frequencies={frequencies}
+      hudSpectrum={hudSpectrum}
+      coverUrl={coverUrl}
+      params={params}
+      coverOffset={coverOffset}
+      coverTilt={coverTilt}
+      coverBeat={coverBeat}
+      timeSec={timeSec}
+    >
+      {children}
+    </CyberHudStage>
+  );
+};
+
+export const AudioDrivenEffect: React.FC<AudioDrivenEffectProps> = (props) => {
+  if (!canDecodeAudioUrl(props.audioSrc)) {
+    if (props.mode === 'waveform_aura' || props.mode === 'cyber_hud') {
+      return <AudioDrivenEffectLayers {...props} audioData={null} dataOffsetInSeconds={0} />;
+    }
+    return <AbsoluteFill>{props.children}</AbsoluteFill>;
+  }
+  return <AudioDrivenEffectInner {...props} />;
+};

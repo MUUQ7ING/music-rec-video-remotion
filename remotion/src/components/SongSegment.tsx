@@ -16,14 +16,14 @@ import {
   pad2,
   parseTime,
   resolveAssetUrl,
-  visualWidth,
 } from '../utils/time';
-import { AudioSpectrum } from './AudioSpectrum';
+import { createAudioEnvelope } from '../utils/audioEnvelope';
 import { BackgroundBlur, IntroCard, PagedCopy } from './IntroCard';
 import { MediaLayers, WakeOverlay, WarningOverlay, computeWakeEnvelope, isActiveSpan, spanFade, type WakeStyle } from './SegmentOverlays';
 import { getIntroFrames, type TimedOverlay, type TimedOutro, type TimedWarning } from '../utils/segments';
 import { LyricGlowTransition, lyricGlowEnvelope } from './LyricGlowTransition';
 import { VisualEffects } from './VisualEffects';
+import { HudBar } from './HudBar';
 import { resolveHudStyle, type HudStyleConfig } from '../utils/hudStyle';
 
 interface SongSegmentProps {
@@ -62,12 +62,11 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   hudOverrides,
 }) => {
   const hud = resolveHudStyle(song, playlistHud, hudOverrides);
-  const SERIF_FONT = hud.fontFamily;
   const frame = useCurrentFrame();
   const { fps, height, durationInFrames } = useVideoConfig();
   const reasonLineHeight = hud.reasonFontSize * 1.4;
   const reasonBoxHeight = hud.reasonHeightPct > 0
-    ? Math.max(reasonLineHeight, height * hud.reasonHeightPct / 100)
+    ? Math.max(reasonLineHeight, (height * hud.reasonHeightPct) / 100)
     : undefined;
 
   const [lyrics, setLyrics] = useState<LyricsFile | null>(null);
@@ -153,22 +152,25 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
     const exit = touchesEnd || !fade ? 1 : Math.min(1, (effect.to - 1 - frame) / fade);
     return Math.max(0, Math.min(1, enter, exit));
   };
-  const blurOverlayFade = overlays.reduce((fade, effect) =>
-    effect.layer.kind === 'blur'
-      ? Math.max(fade, blurEnvelope(effect))
-      : fade,
-  0);
-  const blurTextFade = overlays.reduce((fade, effect) =>
-    effect.layer.kind === 'blur' && effect.layer.text?.trim()
-      ? Math.max(fade, blurEnvelope(effect))
-      : fade,
-  0);
+  const blurOverlayFade = overlays.reduce(
+    (fade, effect) => (effect.layer.kind === 'blur' ? Math.max(fade, blurEnvelope(effect)) : fade),
+    0,
+  );
+  const blurTextFade = overlays.reduce(
+    (fade, effect) =>
+      effect.layer.kind === 'blur' && effect.layer.text?.trim()
+        ? Math.max(fade, blurEnvelope(effect))
+        : fade,
+    0,
+  );
   const wake = computeWakeEnvelope(wakeStyle, frame, fps);
-  const blurStrength = overlays.reduce((strength, effect) =>
-    effect.layer.kind === 'blur'
-      ? Math.max(strength, (effect.layer.blur ?? 32) * blurEnvelope(effect))
-      : strength,
-  Math.max(32 * outroOpacity, wake.blur));
+  const blurStrength = overlays.reduce(
+    (strength, effect) =>
+      effect.layer.kind === 'blur'
+        ? Math.max(strength, (effect.layer.blur ?? 32) * blurEnvelope(effect))
+        : strength,
+    Math.max(32 * outroOpacity, wake.blur),
+  );
   const uiElapsed = Math.max(0, frame - uiStartFrame);
   const uiDuration = Math.max(1, durationInFrames - uiStartFrame - 1);
 
@@ -262,22 +264,6 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   }
   const reasonBlurFilter = reasonBlurPx > 0.05 ? `blur(${reasonBlurPx.toFixed(2)}px)` : undefined;
 
-  // Title marquee when title is long
-  const isLongTitle = visualWidth(song.title) > 34;
-  const titleContainerW = 880;
-  const estimatedTitleW = visualWidth(song.title) * 23;
-  const overflowPx = Math.max(0, estimatedTitleW - titleContainerW + 40);
-  const marqueeOffset =
-    isLongTitle && overflowPx > 0
-      ? interpolate(
-          uiElapsed,
-          [Math.round(1.8 * fps), Math.max(Math.round(2.5 * fps), uiDuration - Math.round(1.8 * fps))],
-          [0, -overflowPx],
-          { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
-        )
-      : 0;
-
-  // Active lyric lookup
   const currentMediaSec = startSec + frame / fps - (song.lyrics_offset ?? 0);
   const lyricIndex = useMemo(() => {
     if (!lyrics?.lines?.length) return -1;
@@ -293,57 +279,42 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   }, [lyrics, currentMediaSec]);
   const activeLyric = lyrics?.lines?.[lyricIndex] ?? null;
 
-  // Constant-power (sin/cos) audio fade-in & fade-out for seamless crossfades
-  const computeVolume = (f: number): number => {
-    let gain = 1;
-    if (audioInFrames > 0 && f < audioInFrames) {
-      const t = Math.max(0, Math.min(1, f / audioInFrames));
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-    const remaining = durationInFrames - 1 - f;
-    if (audioOutFrames > 0 && remaining < audioOutFrames) {
-      const t = Math.max(0, Math.min(1, remaining / audioOutFrames));
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-    return gain;
-  };
+  const computeVolume = createAudioEnvelope(durationInFrames, audioInFrames, audioOutFrames);
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#000000', isolation: 'isolate', overflow: 'hidden' }}>
-      {/* V1: Base MV Video (wrapped in optional cover/beat/glitch visual effect) */}
       <BackgroundBlur strength={frame >= introFrames ? blurStrength : 0} dim={Math.max(outroOpacity * 0.48, blurTextFade * 0.42, wake.dim)}>
         <AbsoluteFill style={wake.scale !== 1 ? { transform: `scale(${wake.scale.toFixed(4)})` } : undefined}>
-        <VisualEffects
-          effect={visualEffect}
-          modifiers={visualModifiers}
-          visualParams={clipOverride?.visual_params ?? song.visual_params}
-          audioSrc={mediaAudioUrl}
-          startSec={startSec}
-          coverUrl={coverUrl}
-          lyrics={lyrics}
-          currentMediaSec={currentMediaSec}
-          isCoverMode={song.media_source === 'netease_cover' || Boolean(!videoUrl && audioUrl)}
-          hasVideo={Boolean(videoUrl) && song.media_source !== 'netease_cover'}
-        >
-          {videoUrl ? (
-            <OffthreadVideo
-              src={videoUrl}
-              startFrom={startFrom}
-              volume={computeVolume}
-              useWebAudioApi={meterMix}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-          ) : coverUrl ? (
-            <Img
-              src={coverUrl}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-          ) : null}
-        </VisualEffects>
+          <VisualEffects
+            effect={visualEffect}
+            modifiers={visualModifiers}
+            visualParams={clipOverride?.visual_params ?? song.visual_params}
+            audioSrc={mediaAudioUrl}
+            startSec={startSec}
+            coverUrl={coverUrl}
+            lyrics={lyrics}
+            currentMediaSec={currentMediaSec}
+            isCoverMode={song.media_source === 'netease_cover' || Boolean(!videoUrl && audioUrl)}
+            hasVideo={Boolean(videoUrl) && song.media_source !== 'netease_cover'}
+          >
+            {videoUrl ? (
+              <OffthreadVideo
+                src={videoUrl}
+                startFrom={startFrom}
+                volume={computeVolume}
+                useWebAudioApi={meterMix}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : coverUrl ? (
+              <Img
+                src={coverUrl}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : null}
+          </VisualEffects>
         </AbsoluteFill>
       </BackgroundBlur>
 
-      {/* Audio-only fallback when no MV video is present */}
       {!videoUrl && audioUrl ? (
         <Audio
           src={audioUrl}
@@ -353,7 +324,6 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         />
       ) : null}
 
-      {/* Optional Intro overlay over the continuously playing first song */}
       <MediaLayers overlays={overlays} frame={frame} mediaBaseUrl={mediaBaseUrl} />
       {introFrames > 0 && intro ? (
         <IntroCard
@@ -424,569 +394,33 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
           </div>
         ) : null}
 
-        {hud.showBottomBar && hud.layout === 'wide_bar' ? (
-          <div
-            data-hud-part="card"
-            data-hud-layout="wide_bar"
-            data-hud-preset={hud.cardPreset}
-            style={{
-              position: 'absolute',
-              left: 28,
-              bottom: hud.barMarginBottom,
-              width: 1864,
-              height: 186,
-              borderRadius: hud.barRadius,
-              overflow: 'hidden',
-              backgroundColor: hud.barBackground,
-              backdropFilter:
-                hud.barBlurPx > 0 ? `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)` : undefined,
-              WebkitBackdropFilter:
-                hud.barBlurPx > 0 ? `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)` : undefined,
-              border: `1px solid ${hud.barBorderColor}`,
-              boxShadow: hud.barShadow,
-              opacity: uiOpacity,
-              transform: `translateY(${barTranslateY}px)`,
-              filter: uiBlurFilter,
-            }}
-          >
-            <div
-              style={{
-                position: 'absolute',
-                left: 0,
-                top: 0,
-                width: 186,
-                height: 186,
-                backgroundColor: '#18181b',
-                overflow: 'hidden',
-              }}
-            >
-              {coverUrl ? (
-                <Img
-                  src={coverUrl}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-              ) : null}
-              {hud.showSpectrum && mediaAudioUrl ? (
-                <div style={{ position: 'absolute', left: 0, bottom: 0, width: 186, height: 68 }}>
-                  <AudioSpectrum audioSrc={mediaAudioUrl} startSec={startSec} width={186} height={68} />
-                </div>
-              ) : null}
-            </div>
-
-            <div
-              style={{
-                position: 'absolute',
-                left: 214,
-                top: 22,
-                width: titleContainerW,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-              }}
-            >
-              <div
-                style={{
-                  width: titleContainerW,
-                  overflow: 'hidden',
-                  whiteSpace: 'nowrap',
-                  paddingBottom: 6,
-                  maskImage:
-                    isLongTitle && overflowPx > 0
-                      ? 'linear-gradient(to right, black 0%, black 93%, transparent 100%)'
-                      : undefined,
-                  WebkitMaskImage:
-                    isLongTitle && overflowPx > 0
-                      ? 'linear-gradient(to right, black 0%, black 93%, transparent 100%)'
-                      : undefined,
-                }}
-              >
-                <div
-                  style={{
-                    display: 'inline-block',
-                    fontFamily: SERIF_FONT,
-                    fontSize: hud.titleFontSize,
-                    fontWeight: 600,
-                    lineHeight: 1.2,
-                    color: hud.barTextColor,
-                    letterSpacing: '0.015em',
-                    textShadow: hud.barTextShadow,
-                    transform: `translateX(${marqueeOffset}px)`,
-                  }}
-                >
-                  {song.title}
-                </div>
-              </div>
-
-              {hud.showAlbum && song.album ? (
-                <div
-                  style={{
-                    fontFamily: SERIF_FONT,
-                    fontSize: 26,
-                    fontWeight: 500,
-                    lineHeight: 1.25,
-                    color: hud.barSecondaryColor,
-                    letterSpacing: '0.02em',
-                    textShadow: hud.barTextShadow,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    paddingBottom: 6,
-                  }}
-                >
-                  {song.album}
-                </div>
-              ) : null}
-
-              <div
-                style={{
-                  fontFamily: SERIF_FONT,
-                  fontSize: 24,
-                  fontWeight: 500,
-                  lineHeight: 1.25,
-                  color: hud.barTertiaryColor,
-                  letterSpacing: '0.025em',
-                  textShadow: hud.barTextShadow,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  paddingBottom: 6,
-                }}
-              >
-                {song.artist}
-              </div>
-            </div>
-
-            {hud.showLyrics && activeLyric && visualEffect !== 'lyric_stage' ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  right: 28,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  maxWidth: 740,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-end',
-                  gap: 6,
-                }}
-              >
-                <div
-                  style={{
-                    fontFamily: SERIF_FONT,
-                    fontSize: Math.round(34 * hud.lyricScale),
-                    fontWeight: 500,
-                    lineHeight: 1.25,
-                    color: hud.barTextColor,
-                    textAlign: 'right',
-                    textShadow: hud.barTextShadow,
-                  }}
-                >
-                  {activeLyric.orig}
-                </div>
-                {activeLyric.trans ? (
-                  <div
-                    style={{
-                      fontFamily: SERIF_FONT,
-                      fontSize: Math.round(27 * hud.lyricScale),
-                      fontWeight: 400,
-                      lineHeight: 1.25,
-                      color: hud.barSecondaryColor,
-                      textAlign: 'right',
-                      textShadow: hud.barTextShadow,
-                    }}
-                  >
-                    {activeLyric.trans}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {hud.showProgressBar ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  left: 186,
-                  right: 0,
-                  bottom: 0,
-                  height: 4,
-                  backgroundColor: hud.progressTrackColor,
-                }}
-              >
-                <div
-                  style={{
-                    width: `${progressPct}%`,
-                    height: '100%',
-                    backgroundColor: hud.progressFillColor,
-                    boxShadow: '0 0 8px rgba(255, 255, 255, 0.55)',
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {hud.showBottomBar && hud.layout === 'compact_float' ? (
-          <>
-            <div
-              data-hud-part="card"
-              data-hud-layout="compact_float"
-              data-hud-preset={hud.cardPreset}
-              style={{
-                position: 'absolute',
-                left: 34,
-                bottom: hud.barMarginBottom,
-                width: 780,
-                height: 156,
-                borderRadius: hud.barRadius,
-                overflow: 'hidden',
-                backgroundColor: hud.barBackground,
-                backdropFilter:
-                  hud.barBlurPx > 0 ? `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)` : undefined,
-                WebkitBackdropFilter:
-                  hud.barBlurPx > 0 ? `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)` : undefined,
-                border: `1px solid ${hud.barBorderColor}`,
-                boxShadow: hud.barShadow,
-                opacity: uiOpacity,
-                transform: `translateY(${barTranslateY}px)`,
-                filter: uiBlurFilter,
-              }}
-            >
-              <div
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  top: 0,
-                  width: 156,
-                  height: 156,
-                  backgroundColor: '#18181b',
-                  overflow: 'hidden',
-                }}
-              >
-                {coverUrl ? (
-                  <Img
-                    src={coverUrl}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  />
-                ) : null}
-                {hud.showSpectrum && mediaAudioUrl ? (
-                  <div style={{ position: 'absolute', left: 0, bottom: 0, width: 156, height: 56 }}>
-                    <AudioSpectrum audioSrc={mediaAudioUrl} startSec={startSec} width={156} height={56} barCount={20} />
-                  </div>
-                ) : null}
-              </div>
-
-              <div
-                style={{
-                  position: 'absolute',
-                  left: 178,
-                  right: 24,
-                  top: 18,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                }}
-              >
-                <div
-                  style={{
-                    fontFamily: SERIF_FONT,
-                    fontSize: Math.min(48, Math.round(hud.titleFontSize * 0.9)),
-                    fontWeight: 600,
-                    lineHeight: 1.2,
-                    color: hud.barTextColor,
-                    letterSpacing: '0.015em',
-                    textShadow: hud.barTextShadow,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {song.title}
-                </div>
-                {hud.showAlbum && song.album ? (
-                  <div
-                    style={{
-                      fontFamily: SERIF_FONT,
-                      fontSize: 22,
-                      fontWeight: 500,
-                      lineHeight: 1.25,
-                      color: hud.barSecondaryColor,
-                      textShadow: hud.barTextShadow,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {song.album}
-                  </div>
-                ) : null}
-                <div
-                  style={{
-                    fontFamily: SERIF_FONT,
-                    fontSize: 21,
-                    fontWeight: 500,
-                    lineHeight: 1.25,
-                    color: hud.barTertiaryColor,
-                    textShadow: hud.barTextShadow,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {song.artist}
-                </div>
-              </div>
-
-              {hud.showProgressBar ? (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: 156,
-                    right: 0,
-                    bottom: 0,
-                    height: 4,
-                    backgroundColor: hud.progressTrackColor,
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${progressPct}%`,
-                      height: '100%',
-                      backgroundColor: hud.progressFillColor,
-                      boxShadow: '0 0 8px rgba(255, 255, 255, 0.55)',
-                    }}
-                  />
-                </div>
-              ) : null}
-            </div>
-
-            {hud.showLyrics && activeLyric && visualEffect !== 'lyric_stage' ? (
-              <div
-                style={{
-                  position: 'absolute',
-                  right: 36,
-                  bottom: hud.barMarginBottom + 18,
-                  maxWidth: 960,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-end',
-                  gap: 6,
-                  opacity: uiOpacity,
-                  transform: `translateY(${barTranslateY}px)`,
-                  filter: uiBlurFilter,
-                }}
-              >
-                <div
-                  style={{
-                    fontFamily: SERIF_FONT,
-                    fontSize: Math.round(36 * hud.lyricScale),
-                    fontWeight: 500,
-                    lineHeight: 1.25,
-                    color: '#ffffff',
-                    textAlign: 'right',
-                    textShadow: hud.reasonShadow,
-                  }}
-                >
-                  {activeLyric.orig}
-                </div>
-                {activeLyric.trans ? (
-                  <div
-                    style={{
-                      fontFamily: SERIF_FONT,
-                      fontSize: Math.round(28 * hud.lyricScale),
-                      fontWeight: 400,
-                      lineHeight: 1.25,
-                      color: 'rgba(235, 240, 250, 0.9)',
-                      textAlign: 'right',
-                      textShadow: hud.reasonShadow,
-                    }}
-                  >
-                    {activeLyric.trans}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </>
-        ) : null}
-
-        {hud.showBottomBar && hud.layout === 'minimal_center' ? (
-          <div
-            style={{
-              position: 'absolute',
-              left: '50%',
-              bottom: hud.barMarginBottom,
-              transform: `translate(-50%, ${barTranslateY}px)`,
-              width: 1080,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 14,
-              opacity: uiOpacity,
-              filter: uiBlurFilter,
-            }}
-          >
-            {hud.showLyrics && activeLyric && visualEffect !== 'lyric_stage' ? (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 4,
-                  maxWidth: 1040,
-                }}
-              >
-                <div
-                  style={{
-                    fontFamily: SERIF_FONT,
-                    fontSize: Math.round(34 * hud.lyricScale),
-                    fontWeight: 500,
-                    lineHeight: 1.25,
-                    color: '#ffffff',
-                    textAlign: 'center',
-                    textShadow: hud.reasonShadow,
-                  }}
-                >
-                  {activeLyric.orig}
-                </div>
-                {activeLyric.trans ? (
-                  <div
-                    style={{
-                      fontFamily: SERIF_FONT,
-                      fontSize: Math.round(26 * hud.lyricScale),
-                      fontWeight: 400,
-                      lineHeight: 1.25,
-                      color: 'rgba(235, 240, 250, 0.88)',
-                      textAlign: 'center',
-                      textShadow: hud.reasonShadow,
-                    }}
-                  >
-                    {activeLyric.trans}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div
-              data-hud-part="card"
-              data-hud-layout="minimal_center"
-              data-hud-preset={hud.cardPreset}
-              style={{
-                position: 'relative',
-                width: 960,
-                minHeight: 112,
-                padding: '14px 24px 18px',
-                boxSizing: 'border-box',
-                borderRadius: hud.barRadius,
-                overflow: 'hidden',
-                backgroundColor: hud.barBackground,
-                backdropFilter:
-                  hud.barBlurPx > 0 ? `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)` : undefined,
-                WebkitBackdropFilter:
-                  hud.barBlurPx > 0 ? `blur(${hud.barBlurPx}px) saturate(${hud.barSaturatePct}%)` : undefined,
-                border: `1px solid ${hud.barBorderColor}`,
-                boxShadow: hud.barShadow,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 20,
-              }}
-            >
-              <div
-                style={{
-                  position: 'relative',
-                  width: 84,
-                  height: 84,
-                  flex: 'none',
-                  borderRadius: Math.max(4, Math.round(hud.barRadius * 0.6)),
-                  backgroundColor: '#18181b',
-                  overflow: 'hidden',
-                }}
-              >
-                {coverUrl ? (
-                  <Img
-                    src={coverUrl}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  />
-                ) : null}
-                {hud.showSpectrum && mediaAudioUrl ? (
-                  <div style={{ position: 'absolute', left: 0, bottom: 0, width: 84, height: 34 }}>
-                    <AudioSpectrum audioSrc={mediaAudioUrl} startSec={startSec} width={84} height={34} barCount={12} />
-                  </div>
-                ) : null}
-              </div>
-
-              <div
-                style={{
-                  flex: '1 1 auto',
-                  minWidth: 0,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 4,
-                  paddingRight: 84,
-                }}
-              >
-                <div
-                  style={{
-                    maxWidth: '100%',
-                    fontFamily: SERIF_FONT,
-                    fontSize: Math.min(48, Math.round(hud.titleFontSize * 0.88)),
-                    fontWeight: 600,
-                    lineHeight: 1.2,
-                    color: hud.barTextColor,
-                    textAlign: 'center',
-                    textShadow: hud.barTextShadow,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {song.title}
-                </div>
-                <div
-                  style={{
-                    maxWidth: '100%',
-                    fontFamily: SERIF_FONT,
-                    fontSize: 22,
-                    fontWeight: 500,
-                    lineHeight: 1.25,
-                    color: hud.barSecondaryColor,
-                    textAlign: 'center',
-                    textShadow: hud.barTextShadow,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {hud.showAlbum && song.album ? `${song.artist} · ${song.album}` : song.artist}
-                </div>
-              </div>
-
-              {hud.showProgressBar ? (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 4,
-                    backgroundColor: hud.progressTrackColor,
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${progressPct}%`,
-                      height: '100%',
-                      backgroundColor: hud.progressFillColor,
-                      boxShadow: '0 0 8px rgba(255, 255, 255, 0.55)',
-                    }}
-                  />
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
+        <HudBar
+          hud={hud}
+          song={song}
+          coverUrl={coverUrl}
+          mediaAudioUrl={mediaAudioUrl}
+          startSec={startSec}
+          visualEffect={visualEffect}
+          activeLyric={activeLyric}
+          progressPct={progressPct}
+          uiOpacity={uiOpacity}
+          barTranslateY={barTranslateY}
+          uiBlurFilter={uiBlurFilter}
+          uiElapsed={uiElapsed}
+          uiDuration={uiDuration}
+          fps={fps}
+        />
       </AbsoluteFill>
-      {lyricGlowOpacity > 0 && <LyricGlowTransition frame={frame} frames={lyricGlowFrames} opacity={lyricGlowOpacity}
-        sourceSec={currentMediaSec} lineIndex={lyricIndex} lines={lyrics?.lines} />}
+      {lyricGlowOpacity > 0 && (
+        <LyricGlowTransition
+          frame={frame}
+          frames={lyricGlowFrames}
+          opacity={lyricGlowOpacity}
+          sourceSec={currentMediaSec}
+          lineIndex={lyricIndex}
+          lines={lyrics?.lines}
+        />
+      )}
       {warning && <WarningOverlay effect={warning} frame={frame} fps={fps} />}
       <WakeOverlay style={wakeStyle} frame={frame} fps={fps} />
       {overlays.map((effect, idx) =>
