@@ -21,6 +21,7 @@ class PlaylistUpdateRequest(BaseModel):
     data: dict | None = None
     changes: playlist_service.PlaylistChanges | None = None
     cleanup_removed: bool = False
+    expected_revision: str | None = None
 
     @model_validator(mode="after")
     def validate_payload(self):
@@ -32,9 +33,13 @@ class PlaylistUpdateRequest(BaseModel):
 @router.post("/api/playlist")
 def update_playlist_api(req: PlaylistUpdateRequest):
     deleted_files: list[str] = []
+    revision = ""
     try:
         with playlist_service.playlist_lock:
             prev_playlist = playlist_service.load_playlist()
+            current_revision = playlist_service.compute_playlist_revision(prev_playlist)
+            if req.expected_revision is not None and req.expected_revision != current_revision:
+                return error_response(409, "歌单已在其他位置修改，请刷新后重试")
             project_id = req.changes.project_id if req.changes else req.data.get("project_id", "default")
             if project_id != prev_playlist.get("project_id", "default"):
                 return error_response(409, "当前影片项目已切换，请刷新")
@@ -49,6 +54,7 @@ def update_playlist_api(req: PlaylistUpdateRequest):
                     tasks.log(
                         f"已清理 {len(deleted_files)} 个本地素材文件: {', '.join(deleted_files)}"
                     )
+            revision = playlist_service.compute_playlist_revision(playlist_service.load_playlist())
     except playlist_service.PlaylistConflict as exc:
         return error_response(409, str(exc))
     except ValidationError as exc:
@@ -63,7 +69,44 @@ def update_playlist_api(req: PlaylistUpdateRequest):
         msg = f"保存歌单失败: {exc}"
         tasks.log(msg)
         return error_response(500, msg)
-    return {"status": "ok", "message": "歌单已保存", "deleted_files": deleted_files}
+    return {
+        "status": "ok",
+        "message": "歌单已保存",
+        "deleted_files": deleted_files,
+        "revision": revision,
+    }
+
+
+class SongPatchRequest(BaseModel):
+    patch: dict = Field(default_factory=dict)
+    expected_revision: str | None = None
+
+
+@router.patch("/api/songs/{song_id}")
+def patch_song_api(song_id: str, req: SongPatchRequest):
+    try:
+        song, revision = playlist_service.patch_song(
+            song_id,
+            req.patch,
+            expected_revision=req.expected_revision,
+        )
+    except playlist_service.SongNotFound as exc:
+        return error_response(404, str(exc))
+    except playlist_service.PlaylistConflict as exc:
+        return error_response(409, str(exc))
+    except ValidationError as exc:
+        errors = exc.errors()
+        msg = (
+            f"曲目数据校验失败: {errors[0].get('msg', str(exc))}"
+            if errors
+            else f"曲目数据校验失败: {exc}"
+        )
+        return error_response(422, msg)
+    except Exception as exc:
+        msg = f"更新曲目失败: {exc}"
+        tasks.log(msg)
+        return error_response(500, msg)
+    return {"status": "ok", "song": song, "revision": revision}
 
 
 class NeteaseImportRequest(BaseModel):

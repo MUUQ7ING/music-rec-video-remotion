@@ -127,8 +127,10 @@ export function normalizePlaylist(raw: Partial<PlaylistConfig>): PlaylistConfig 
 
 export function sanitizePlaylistForSave(playlist: PlaylistConfig): PlaylistConfig {
   const runtimeSet = new Set<string>(RUNTIME_SONG_FIELDS);
+  const cleanedPlaylist = { ...playlist } as PlaylistConfig & { revision?: unknown };
+  delete cleanedPlaylist.revision;
   return {
-    ...playlist,
+    ...cleanedPlaylist,
     songs: (playlist.songs || []).map((song) => {
       const cleaned: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(song)) {
@@ -148,16 +150,39 @@ export async function fetchPlaylistApi(): Promise<PlaylistConfig> {
 
 export async function savePlaylistApi(
   playlist: PlaylistConfig,
-  opts?: { cleanupRemoved?: boolean; changes?: PlaylistChanges },
-): Promise<{ status: string; message?: string; deleted_files?: string[] }> {
-  return requestJson<{ status: string; message?: string; deleted_files?: string[] }>('/api/playlist', {
+  opts?: { cleanupRemoved?: boolean; changes?: PlaylistChanges; expectedRevision?: string },
+): Promise<{ status: string; message?: string; deleted_files?: string[]; revision?: string }> {
+  return requestJson<{ status: string; message?: string; deleted_files?: string[]; revision?: string }>('/api/playlist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...(opts?.changes ? { changes: opts.changes } : { data: sanitizePlaylistForSave(playlist) }),
       ...(opts?.cleanupRemoved ? { cleanup_removed: true } : {}),
+      ...(opts?.expectedRevision !== undefined ? { expected_revision: opts.expectedRevision } : {}),
     }),
   });
+}
+
+export async function patchSong(
+  songId: string,
+  patch: Record<string, unknown>,
+  expectedRevision?: string,
+): Promise<{ status: string; song: SongItem; revision: string }> {
+  const res = await requestJson<{ status: string; song: Partial<SongItem>; revision: string }>(
+    `/api/songs/${encodeURIComponent(songId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patch,
+        ...(expectedRevision !== undefined ? { expected_revision: expectedRevision } : {}),
+      }),
+    },
+  );
+  return {
+    ...res,
+    song: normalizeSong(res.song),
+  };
 }
 
 export async function clearLogsApi(): Promise<{ status: string }> {

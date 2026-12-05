@@ -1712,3 +1712,76 @@ def test_playlist_changes_merge_stale_trim_after_video_binding(client):
     assert song["start"] == "0:01.1"
     assert song["youtube_url"] == new_url
     assert song["media_by_source"]["video_url"]["source_url"] == original["youtube_url"]
+
+
+def test_playlist_revision_get_post_and_conflict(client, seeded_playlist):
+    snap0 = client.get("/api/playlist").json()
+    rev0 = snap0["revision"]
+    assert isinstance(rev0, str) and re.fullmatch(r"[0-9a-f]{16}", rev0)
+
+    snap0["output_sequence_name"] = "Revision Seq 1"
+    r_save = client.post("/api/playlist", json={"data": snap0, "expected_revision": rev0})
+    assert r_save.status_code == 200
+    rev1 = r_save.json()["revision"]
+    assert isinstance(rev1, str) and re.fullmatch(r"[0-9a-f]{16}", rev1)
+    assert rev1 != rev0
+
+    snap1 = client.get("/api/playlist").json()
+    assert snap1["revision"] == rev1
+    assert snap1["output_sequence_name"] == "Revision Seq 1"
+    disk_data = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
+    assert "revision" not in disk_data
+
+    r_conflict = client.post(
+        "/api/playlist",
+        json={"changes": {"fields": {"output_sequence_name": "Stale Write"}}, "expected_revision": rev0},
+    )
+    assert r_conflict.status_code == 409
+    assert client.get("/api/playlist").json()["output_sequence_name"] == "Revision Seq 1"
+
+
+def test_patch_song_persist_missing_conflict_and_validation(client, seeded_playlist):
+    snap0 = client.get("/api/playlist").json()
+    rev0 = snap0["revision"]
+    song_id = snap0["songs"][0]["song_id"]
+
+    r_ok = client.patch(
+        f"/api/songs/{song_id}",
+        json={"patch": {"reason": "Patched reason", "audio_fade_in": 1.5}, "expected_revision": rev0},
+    )
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    assert body["status"] == "ok"
+    assert body["song"]["song_id"] == song_id
+    assert body["song"]["reason"] == "Patched reason"
+    assert body["song"]["audio_fade_in"] == 1.5
+    rev1 = body["revision"]
+    assert isinstance(rev1, str) and re.fullmatch(r"[0-9a-f]{16}", rev1)
+    assert rev1 != rev0
+
+    snap1 = client.get("/api/playlist").json()
+    assert snap1["revision"] == rev1
+    assert snap1["songs"][0]["reason"] == "Patched reason"
+    assert snap1["songs"][0]["audio_fade_in"] == 1.5
+    disk_data = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
+    assert "revision" not in disk_data
+
+    r_conflict = client.patch(
+        f"/api/songs/{song_id}",
+        json={"patch": {"reason": "Stale patch"}, "expected_revision": rev0},
+    )
+    assert r_conflict.status_code == 409
+    assert client.get("/api/playlist").json()["songs"][0]["reason"] == "Patched reason"
+
+    r_missing = client.patch(
+        "/api/songs/nonexistent-song-id",
+        json={"patch": {"reason": "Missing"}, "expected_revision": rev1},
+    )
+    assert r_missing.status_code == 404
+
+    r_invalid = client.patch(
+        f"/api/songs/{song_id}",
+        json={"patch": {"audio_fade_in": -5, "media_source": "invalid_mode"}, "expected_revision": rev1},
+    )
+    assert r_invalid.status_code == 422
+    assert client.get("/api/playlist").json()["songs"][0]["audio_fade_in"] == 1.5

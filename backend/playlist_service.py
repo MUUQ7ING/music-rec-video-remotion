@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import threading
@@ -23,6 +25,10 @@ playlist_lock = threading.RLock()
 
 
 class PlaylistConflict(ValueError):
+    pass
+
+
+class SongNotFound(LookupError):
     pass
 
 
@@ -53,13 +59,29 @@ def load_playlist() -> dict:
     return playlist.model_dump()
 
 
+def compute_playlist_revision(data: dict) -> str:
+    clean = {k: v for k, v in data.items() if k != "revision"}
+    songs = clean.get("songs")
+    if isinstance(songs, list):
+        clean["songs"] = [
+            {k: v for k, v in song.items() if k not in schema.RUNTIME_SONG_FIELDS}
+            if isinstance(song, dict)
+            else song
+            for song in songs
+        ]
+    canonical = json.dumps(clean, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
 def playlist_snapshot() -> dict:
     data = load_playlist()
+    revision = compute_playlist_revision(data)
     for song in data["songs"]:
         for field in ("file", "cover", "normalized", "lyrics", "audio"):
             song[f"has_{field}"] = file_exists(song[f"{field}_path"])
         for field in ("file", "audio"):
             song[f"{field}_size_mb"] = file_size_mb(song[f"{field}_path"]) if song[f"has_{field}"] else 0
+    data["revision"] = revision
     return data
 
 
@@ -85,12 +107,50 @@ def apply_playlist_changes(current: dict, changes: PlaylistChanges) -> dict:
                     **assets, "video_url": {**video, "source_url": previous["youtube_url"]},
                 }
         songs[song_id] = song
-    fields = {key: value for key, value in changes.fields.items() if key != "project_id"}
+    fields = {key: value for key, value in changes.fields.items() if key not in ("project_id", "revision")}
     return {**current, **fields, "songs": [songs[song_id] for song_id in order]}
 
 
+def patch_song(song_id: str, patch: dict, expected_revision: str | None = None) -> tuple[dict, str]:
+    with playlist_lock:
+        current = load_playlist()
+        current_revision = compute_playlist_revision(current)
+        if expected_revision is not None and expected_revision != current_revision:
+            raise PlaylistConflict("歌单已在其他位置修改，请刷新后重试")
+        songs = current["songs"]
+        target_index = next((idx for idx, s in enumerate(songs) if s.get("song_id") == song_id), None)
+        if target_index is None:
+            raise SongNotFound(f"未找到曲目: {song_id}")
+        previous = songs[target_index]
+        clean_patch = {
+            k: v for k, v in patch.items() if k not in schema.RUNTIME_SONG_FIELDS and k != "song_id"
+        }
+        merged = {**previous, **clean_patch, "song_id": song_id}
+        if merged.get("youtube_url") != previous.get("youtube_url"):
+            assets = merged.get("media_by_source") or {}
+            video = assets.get("video_url")
+            if isinstance(video, dict) and video.get("source_url") is None:
+                merged["media_by_source"] = {
+                    **assets,
+                    "video_url": {**video, "source_url": previous.get("youtube_url", "")},
+                }
+        validated_song = schema.SongItem.model_validate(merged)
+        next_songs = list(songs)
+        next_songs[target_index] = validated_song.model_dump()
+        updated_playlist = {**current, "songs": next_songs}
+        save_playlist(updated_playlist)
+        reloaded = load_playlist()
+        new_revision = compute_playlist_revision(reloaded)
+        updated_song = next(
+            (s for s in reloaded["songs"] if s.get("song_id") == song_id),
+            validated_song.model_dump(),
+        )
+        return updated_song, new_revision
+
+
 def save_playlist(data: dict) -> None:
-    model = PlaylistConfig.model_validate(data)
+    clean_data = {k: v for k, v in data.items() if k != "revision"}
+    model = PlaylistConfig.model_validate(clean_data)
     for song in model.songs:
         file_path = song.file_path
         if not file_path:
