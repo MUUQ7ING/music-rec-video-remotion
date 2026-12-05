@@ -55,6 +55,8 @@ class IntroConfig(BaseModel):
 
 
 class OutroConfig(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     enabled: bool = False
     text: str = ""
     duration: float = Field(default=5, gt=0, allow_inf_nan=False)
@@ -62,12 +64,16 @@ class OutroConfig(BaseModel):
 
 
 class IncomingWarning(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     text: str = Field(default="前方高能", max_length=120)
     duration: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     style: Literal["corner", "center"] = "corner"
 
 
 class IncomingBlack(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     duration: float = Field(default=2.0, gt=0, le=30, allow_inf_nan=False)
     fade: float = Field(default=0.5, ge=0, le=5, allow_inf_nan=False)
     text: str = Field(default="", max_length=2000)
@@ -75,6 +81,8 @@ class IncomingBlack(BaseModel):
 
 
 class ClipOverlay(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     kind: Literal["blur", "image", "gif", "video"]
     start: float = Field(ge=0, allow_inf_nan=False)
     end: float = Field(gt=0, allow_inf_nan=False)
@@ -107,7 +115,7 @@ class ClipOverlay(BaseModel):
 class TransitionConfig(BaseModel):
     """Song-to-song transition settings."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
 
     video_style: str = "cross_dissolve"  # cross_dissolve | blur_slide | zoom_blur | cross_zoom | dip_to_black | flash_white | slide | wipe | flip | none
     video_duration: float = 0.6
@@ -190,7 +198,7 @@ class HudStyleParams(BaseModel):
 class SongClip(BaseModel):
     """A sub-segment within a single song (for multi-drop/multi-part showcases)."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
 
     start: str = "0:00"
     end: str = "0:30"
@@ -212,7 +220,7 @@ class SourceMedia(BaseModel):
 class SongItem(BaseModel):
     """Single song entry in the playlist."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
 
     song_id: str | None = None
     title: str
@@ -257,7 +265,7 @@ class SongItem(BaseModel):
 class PlaylistConfig(BaseModel):
     """Root playlist configuration."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
 
     output_sequence_name: str = "音乐推荐合辑"
     resolution: ResolutionConfig = Field(default_factory=ResolutionConfig)

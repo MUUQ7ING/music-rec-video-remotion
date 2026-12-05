@@ -107,3 +107,17 @@ def test_tests_are_isolated_from_real_workspace(isolated_env):
     assert settings.base_dir.resolve() != BASE_PATH.resolve(), (
         "Tests must never run against real playlist.json/raw/processed/covers"
     )
+
+
+def test_schema_models_forbid_inf_nan():
+    import inspect
+    from pydantic import BaseModel
+    from backend import schema as schema_mod
+
+    exempt = {"ResolutionConfig", "IntroConfig", "SourceMedia"}
+    violations = []
+    for name, cls in inspect.getmembers(schema_mod, inspect.isclass):
+        if issubclass(cls, BaseModel) and cls.__module__ == schema_mod.__name__ and name not in exempt:
+            if cls.model_config.get("allow_inf_nan") is not False:
+                violations.append(name)
+    assert not violations, f"Schema models must set model_config allow_inf_nan=False: {violations}"

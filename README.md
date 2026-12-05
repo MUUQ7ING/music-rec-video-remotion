@@ -187,8 +187,6 @@ MRV_LAN_HOST=192.168.1.20 .venv/bin/python server.py
 
 ## 测试与开发
 
-架构说明、P0 重构记录和后续待办见 [`docs/HANDOFF.md`](docs/HANDOFF.md)。
-
 ```bash
 # 修改 backend/schema.py 后,同步生成前端类型(web 与 remotion 各一份)
 python scripts/export_types.py
