@@ -1,9 +1,10 @@
+@layer theme {
 [data-theme="light"] {
-  --matte-shell-face: #eeeeec;
-  --matte-panel-face: #e6e6e4;
+  --matte-shell-face: var(--surface-shell);
+  --matte-panel-face: var(--surface-panel);
   --matte-switch-thumb: linear-gradient(#f1efe8, #dfdbd1);
-  --matte-base-face: #e3e3e1;
-  --matte-panel-line: rgb(0 0 0 / 12%);
+  --matte-base-face: var(--surface-well);
+  --matte-panel-line: var(--surface-line);
 }
 
 [data-theme="light"] :is(.shell, .fx-companion) {
@@ -64,22 +65,34 @@
 [data-theme="light"] .shell .reason-footer,
 [data-theme="light"] .shell .andeus-tabs [role="tablist"],
 [data-theme="light"] .shell .source-routing .source-mode-seg {
-  background-image: var(--grain) !important;
+  background-image: var(--grain);
   background-size: var(--grain-size) var(--grain-size);
 }
 
 [data-theme="light"] .shell .rack .rack-item.andeus-key:is(.active, [aria-pressed="true"]) {
-  background-image: var(--ink-grain) !important;
-  background-size: 96px 96px !important;
+  --surface-raised: var(--ink-grain) 0 0 / 96px 96px var(--ink);
+  --surface-paper: var(--surface-raised);
+  --platinum-200: var(--surface-raised);
+  background-image: var(--ink-grain);
+  background-size: 96px 96px;
 }
 
 [data-theme="light"] .shell :where(button:not(.rack-item, .workstation-resize, .candidate-row, [role="tab"], .tab-btn, .seg-btn)),
 [data-theme="light"] .shell .clip-pill.andeus-key:not(.active),
 [data-theme="light"] :is(.shell, .fx-companion) .knob-grip,
 [data-theme="light"] .fx-companion :where(button:not(.te-btn-ghost, .fx-companion-resize, .fx-companion-close)) {
-  background-image: var(--control-grain) !important;
-  background-size: var(--control-grain-size) var(--control-grain-size) !important;
-  background-position: center !important;
+  --surface-raised: var(--control-grain) center / var(--control-grain-size) var(--control-grain-size) var(--keycap-bg);
+  --surface-paper: var(--control-grain) center / var(--control-grain-size) var(--control-grain-size) var(--keycap-hover);
+  --platinum-200: var(--surface-raised);
+  background-image: var(--control-grain);
+  background-size: var(--control-grain-size) var(--control-grain-size);
+  background-position: center;
+}
+
+[data-theme="light"] .shell .clip-pill.andeus-key:not(.active) {
+  --surface-raised: var(--control-grain) center / var(--control-grain-size) var(--control-grain-size) var(--flat-pill-bg);
+  --surface-paper: var(--control-grain) center / var(--control-grain-size) var(--control-grain-size) var(--flat-row-hover);
+  --platinum-200: var(--surface-raised);
 }
 
 [data-theme="light"] .shell .andeus-tabs [role="tab"][aria-selected="true"],
@@ -88,13 +101,40 @@
 [data-theme="light"] .shell .source-routing .seg-btn.active,
 [data-theme="light"] .shell .clip-pill.andeus-key.active,
 [data-theme="light"] .shell :is(.te-btn-dark, .mod-key.on) {
-  background-image: var(--ink-grain) !important;
-  background-size: var(--control-grain-size) var(--control-grain-size) !important;
-  background-position: center !important;
+  --matte-ink-surface: var(--ink-grain) center / var(--control-grain-size) var(--control-grain-size) var(--ink);
+  --surface-raised: var(--matte-ink-surface);
+  --surface-paper: var(--matte-ink-surface);
+  --platinum-200: var(--matte-ink-surface);
+  --platinum-300: var(--matte-ink-surface);
+  --platinum-900: var(--matte-ink-surface);
+  --platinum-800: var(--matte-ink-surface);
+  background-image: var(--ink-grain);
+  background-size: var(--control-grain-size) var(--control-grain-size);
+  background-position: center;
 }
 
 [data-theme="light"] .shell .switch-thumb {
   background-image: var(--control-grain), var(--matte-switch-thumb);
   background-size: var(--control-grain-size) var(--control-grain-size), auto;
+  background-position: center;
+}
+}
+
+[data-theme="light"] .fx-companion {
+  background: var(--grain) 0 0 / var(--grain-size) var(--grain-size) var(--matte-shell-face);
+}
+
+[data-theme="light"] .shell :is(.cue-row, .cue-row-body, .overlay-layer, .overlay-playhead-bar, .overlay-timeline),
+[data-theme="light"] .fx-companion :is(.fx-companion-preset, .fx-companion-matrix-group, .fx-companion-card, .fx-companion-card-body) {
+  background-image: var(--grain);
+  background-size: var(--grain-size) var(--grain-size);
+  background-color: var(--matte-panel-face);
+  border-color: var(--matte-panel-line);
+}
+
+[data-theme="light"] :is(.shell, .fx-companion) .knob-grip,
+[data-theme="light"] .fx-companion :where(button:not(.te-btn-ghost, .fx-companion-resize, .fx-companion-close)) {
+  background-image: var(--control-grain);
+  background-size: var(--control-grain-size) var(--control-grain-size);
   background-position: center;
 }

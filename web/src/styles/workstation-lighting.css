@@ -1,3 +1,4 @@
+@layer theme {
 [data-theme="light"] {
   --lx: 1;
   --ly: 1;
@@ -108,8 +109,11 @@
 [data-theme="light"] .shell :is(.te-btn, .andeus-key):not(.rack-item, .te-btn-ghost, .clip-pill),
 [data-theme="light"] .shell .clip-pill.andeus-key:not(.active) {
   --light-cap-wash: var(--light-keycap-wash);
-  background-image: var(--control-grain), var(--light-cap-wash) !important;
-  background-size: var(--control-grain-size) var(--control-grain-size), auto !important;
+  --surface-raised: var(--control-grain) center / var(--control-grain-size) var(--control-grain-size), var(--light-cap-wash);
+  --surface-paper: var(--surface-raised);
+  --platinum-200: var(--surface-raised);
+  background-image: var(--control-grain), var(--light-cap-wash);
+  background-size: var(--control-grain-size) var(--control-grain-size), auto;
   transition: transform 80ms ease-out, box-shadow 80ms ease-out, background-color 80ms ease-out;
 }
 
@@ -121,31 +125,54 @@
   --light-cap-wash: linear-gradient(var(--light-angle),
     oklab(from var(--light-cap) calc(l + 0.06) a b),
     oklab(from var(--light-cap) calc(l - 0.04) a b));
-  background-color: var(--light-cap) !important;
-  background-image: var(--ink-grain), var(--light-cap-wash) !important;
-  background-size: var(--control-grain-size) var(--control-grain-size), auto !important;
-  box-shadow: var(--light-ink-shadow) !important;
+  --light-ink-surface: var(--ink-grain) center / var(--control-grain-size) var(--control-grain-size), var(--light-cap-wash) var(--light-cap);
+  --surface-raised: var(--light-ink-surface);
+  --surface-paper: var(--light-ink-surface);
+  --platinum-200: var(--light-ink-surface);
+  --platinum-300: var(--light-ink-surface);
+  --platinum-900: var(--light-ink-surface);
+  --platinum-800: var(--light-ink-surface);
+  --shadow-control: var(--light-ink-shadow);
+  --shadow-control-press: var(--light-pressed);
+  --andeus-shadow: var(--light-ink-shadow);
+  background-color: var(--light-cap);
+  background-image: var(--ink-grain), var(--light-cap-wash);
+  background-size: var(--control-grain-size) var(--control-grain-size), auto;
+  box-shadow: var(--light-ink-shadow);
 }
 
 [data-theme="light"] .shell .mod-key.on {
-  background-image: var(--control-grain), var(--light-cap-wash) !important;
-  box-shadow: var(--light-pressed) !important;
+  --surface-raised: var(--control-grain) center / var(--control-grain-size) var(--control-grain-size), var(--light-cap-wash);
+  --surface-paper: var(--surface-raised);
+  --platinum-200: var(--surface-raised);
+  --shadow-control: var(--light-pressed);
+  --shadow-control-press: var(--light-pressed);
+  background-image: var(--control-grain), var(--light-cap-wash);
+  box-shadow: var(--light-pressed);
 }
 
-[data-theme="light"] .shell .te-btn-accent { --light-ink-cap: var(--signal-export); }
+[data-theme="light"] .shell .te-btn-accent {
+  --light-ink-cap: var(--signal-export);
+  --signal-orange: var(--light-ink-surface);
+  --signal-orange-press: var(--light-ink-surface);
+}
 
 [data-theme="light"] .shell .clip-pill.andeus-key.active {
-  background-color: var(--light-charcoal) !important;
-  background-image: var(--ink-grain), var(--light-cap-wash) !important;
-  box-shadow: var(--light-ink-shadow) !important;
+  --light-ink-cap: var(--light-charcoal);
+  background-color: var(--light-charcoal);
+  background-image: var(--ink-grain), var(--light-cap-wash);
+  box-shadow: var(--light-ink-shadow);
 }
 
 [data-theme="light"] .shell .clip-pill.andeus-key:not(.active) {
-  box-shadow: var(--light-key-rim), var(--light-key-drop) !important;
+  --shadow-control: var(--light-key-rim), var(--light-key-drop);
+  box-shadow: var(--light-key-rim), var(--light-key-drop);
 }
 
 [data-theme="light"] .shell :is(.te-btn, .andeus-key):not(.rack-item, .te-btn-ghost):not(:disabled):active {
-  box-shadow: var(--light-pressed) !important;
+  --shadow-control: var(--light-pressed);
+  --shadow-control-press: var(--light-pressed);
+  box-shadow: var(--light-pressed);
   transform: var(--light-key-travel) !important;
 }
 
@@ -172,13 +199,48 @@
   box-shadow: var(--light-recess);
 }
 
+[data-theme="light"] .shell .switch-thumb {
+  box-shadow: var(--light-key-rim), var(--light-key-drop);
+}
+
+[data-theme="light"] .shell :is(.scrubber-handle, .sequence-tape-hint) {
+  box-shadow: var(--light-key-rim), var(--light-key-drop);
+}
+
+[data-theme="light"] .shell .asset-diagnostics > summary:active {
+  box-shadow: var(--light-pressed);
+  transform: var(--light-key-travel);
+}
+}
+
+[data-theme="light"] .fx-companion {
+  background-image: var(--light-wash), var(--grain);
+  background-size: auto, var(--grain-size) var(--grain-size);
+  box-shadow: var(--light-case-rim), var(--light-floor);
+}
+
+[data-theme="light"] .shell .knob-value {
+  --field-face: var(--light-field-face);
+  background-color: var(--field-face);
+  background-image: var(--grain);
+  background-size: var(--grain-size) var(--grain-size);
+  border-color: var(--light-field-border);
+  box-shadow: var(--light-recess);
+}
+
+[data-theme="light"] .shell .knob-value:focus-within {
+  background-color: var(--field-face);
+  border-color: var(--ink-dim);
+  box-shadow: var(--light-recess);
+}
+
 [data-theme="light"] .shell .knob-grip {
   background-image: var(--control-grain),
     radial-gradient(circle at var(--light-x) var(--light-y),
       color-mix(in srgb, var(--keycap-bg), var(--light-white) 8%),
       var(--keycap-bg) 55%,
-      color-mix(in srgb, var(--keycap-bg), var(--light-black) 6%)) !important;
-  background-size: var(--control-grain-size) var(--control-grain-size), auto !important;
+      color-mix(in srgb, var(--keycap-bg), var(--light-black) 6%));
+  background-size: var(--control-grain-size) var(--control-grain-size), auto;
   box-shadow: var(--light-key-rim), var(--light-key-drop);
 }
 
@@ -190,17 +252,4 @@
   background-position: center 13%, calc(50% + var(--pointer-light-x) * 1px) calc(13% + var(--pointer-light-y) * 1px);
   background-size: 2px 25%;
   background-repeat: no-repeat;
-}
-
-[data-theme="light"] .shell .switch-thumb {
-  box-shadow: var(--light-key-rim), var(--light-key-drop);
-}
-
-[data-theme="light"] .shell :is(.scrubber-handle, .sequence-tape-hint) {
-  box-shadow: var(--light-key-rim), var(--light-key-drop);
-}
-
-[data-theme="light"] .shell .asset-diagnostics > summary:active {
-  box-shadow: var(--light-pressed);
-  transform: var(--light-key-travel) !important;
 }

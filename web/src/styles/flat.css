@@ -1,3 +1,4 @@
+@layer components {
 :root,
 [data-theme="light"] {
   --keycap-bg: #f7f6f1;
@@ -27,7 +28,7 @@
   width: min(var(--frame-width), var(--workstation-width, var(--default-workstation-width)));
   height: min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)));
   margin: max(var(--shell-inset), calc((100dvh - min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)))) / 2)) auto 0;
-  border: 0 !important;
+  border: 0;
   background: var(--bg-panel) linear-gradient(var(--case-top), var(--bg-panel) var(--workspace-header-height));
   box-shadow: var(--workbench-case-shadow);
   outline: var(--workbench-case-outline);
@@ -122,13 +123,28 @@
   gap: 2px;
 }
 
+.shell :is(.andeus-key:not(.te-btn-ghost), .andeus-tabs [role='tablist'], .andeus-tabs [role='tab']) {
+  border-width: var(--andeus-bw, 0) !important;
+  border-color: var(--andeus-bc, transparent) !important;
+}
+
+.shell .andeus-tabs :is([role='tablist'], [role='tab']) {
+  box-shadow: var(--andeus-shadow, none) !important;
+}
+
 .shell .rack-item,
 .shell .rack .rack-item.andeus-key,
 .shell .rack .andeus-custom-key.rack-item {
-  border: 0 !important;
+  --surface-raised: transparent;
+  --surface-paper: var(--flat-row-hover);
+  --platinum-200: var(--flat-row-hover);
+  --text-1: var(--ink);
+  --shadow-control: none;
+  --shadow-control-press: none;
+  border: 0;
   border-radius: 4px;
-  background: transparent !important;
-  box-shadow: none !important;
+  background: transparent;
+  box-shadow: none;
   color: var(--ink);
   transition: background-color var(--dur-quick) ease, color var(--dur-quick) ease;
 }
@@ -136,9 +152,11 @@
 .shell .rack-item:hover,
 .shell .rack .rack-item.andeus-key:hover,
 .shell .rack .andeus-custom-key.rack-item:hover {
-  border: 0 !important;
-  background: var(--flat-row-hover) !important;
-  box-shadow: none !important;
+  --surface-raised: var(--flat-row-hover);
+  --surface-paper: var(--flat-row-hover);
+  border: 0;
+  background: var(--flat-row-hover);
+  box-shadow: none;
   filter: none;
 }
 
@@ -147,11 +165,17 @@
 .shell .rack .rack-item.andeus-key[aria-pressed='true'],
 .shell .rack .andeus-custom-key.rack-item.active,
 .shell .rack .andeus-custom-key.rack-item[aria-pressed='true'] {
-  border: 0 !important;
-  background: var(--ink) !important;
-  color: var(--bg-paper) !important;
-  box-shadow: none !important;
-  transform: none !important;
+  --surface-raised: var(--ink);
+  --surface-paper: var(--ink);
+  --platinum-200: var(--ink);
+  --text-1: var(--bg-paper);
+  --shadow-control: none;
+  --shadow-control-press: none;
+  border: 0;
+  background: var(--ink);
+  color: var(--bg-paper);
+  box-shadow: none;
+  transform: none;
 }
 
 .shell .rack .andeus-custom-key[aria-pressed='true']::after {
@@ -288,27 +312,42 @@
 
 .shell .clip-pill,
 .shell .clip-pill.andeus-key {
-  border: 0 !important;
+  --surface-raised: var(--flat-pill-bg);
+  --surface-paper: var(--flat-row-hover);
+  --platinum-200: var(--flat-row-hover);
+  --text-1: var(--ink-dim);
+  --shadow-control: none;
+  --shadow-control-press: none;
+  border: 0;
   border-radius: 4px;
-  background: var(--flat-pill-bg) !important;
-  color: var(--ink-dim) !important;
-  box-shadow: none !important;
+  background: var(--flat-pill-bg);
+  color: var(--ink-dim);
+  box-shadow: none;
 }
 
 .shell .clip-pill:hover,
 .shell .clip-pill.andeus-key:hover {
-  background: var(--flat-row-hover) !important;
-  color: var(--ink) !important;
+  --surface-raised: var(--flat-row-hover);
+  --surface-paper: var(--flat-row-hover);
+  --text-1: var(--ink);
+  background: var(--flat-row-hover);
+  color: var(--ink);
   filter: none;
 }
 
 .shell .clip-pill.active:not(:disabled),
 .shell .clip-pill.andeus-key.active:not(:disabled) {
-  border: 0 !important;
-  background: var(--ink) !important;
-  color: var(--bg-paper) !important;
-  box-shadow: var(--flat-key-shadow-dark-press) !important;
-  transform: none !important;
+  --surface-raised: var(--ink);
+  --surface-paper: var(--ink);
+  --platinum-200: var(--ink);
+  --text-1: var(--bg-paper);
+  --shadow-control: var(--flat-key-shadow-dark-press);
+  --shadow-control-press: var(--flat-key-shadow-dark-press);
+  border: 0;
+  background: var(--ink);
+  color: var(--bg-paper);
+  box-shadow: var(--flat-key-shadow-dark-press);
+  transform: none;
 }
 
 .shell .monitor-col .screen-bezel,
@@ -772,10 +811,10 @@
 
 .shell .andeus-tabs [role='tablist'],
 .shell .source-routing .source-mode-seg {
-  border: 0 !important;
+  border: 0;
   border-radius: 5px;
-  background: var(--flat-pill-bg) !important;
-  box-shadow: none !important;
+  background: var(--flat-pill-bg);
+  box-shadow: none;
   padding: 2px;
   gap: 2px;
 }
@@ -784,18 +823,22 @@
 .shell .tab-btn,
 .shell .seg-btn,
 .shell .source-routing .seg-btn {
-  border: 0 !important;
+  --surface-raised: transparent;
+  --text-1: var(--ink-dim);
+  border: 0;
   border-radius: 3px;
-  background: transparent !important;
-  color: var(--ink-dim) !important;
-  box-shadow: none !important;
+  background: transparent;
+  color: var(--ink-dim);
+  box-shadow: none;
 }
 
 .shell .andeus-tabs [role='tab']:hover,
 .shell .tab-btn:hover,
 .shell .seg-btn:hover {
-  background: var(--flat-row-hover) !important;
-  color: var(--ink) !important;
+  --surface-raised: var(--flat-row-hover);
+  --text-1: var(--ink);
+  background: var(--flat-row-hover);
+  color: var(--ink);
   filter: none;
 }
 
@@ -803,29 +846,36 @@
 .shell .tab-btn.active,
 .shell .seg-btn.active,
 .shell .source-routing .seg-btn.active {
-  border: 0 !important;
-  background: var(--ink) !important;
-  color: var(--bg-paper) !important;
-  box-shadow: none !important;
-  transform: none !important;
+  --platinum-300: var(--ink);
+  --text-1: var(--bg-paper);
+  border: 0;
+  background: var(--ink);
+  color: var(--bg-paper);
+  box-shadow: none;
+  transform: none;
 }
 
 .shell .andeus-tabs [role='tab']::before,
 .shell .andeus-tabs [role='tab']::after,
 .shell .tab-btn.active::after,
 .shell .seg-btn.active::after {
-  display: none !important;
+  display: none;
 }
 
 .shell .te-btn:not(.te-btn-ghost),
 .shell .andeus-key:where(:not(.rack-item, .te-btn-ghost)) {
+  --surface-raised: var(--keycap-bg);
+  --surface-paper: var(--keycap-hover);
+  --platinum-200: var(--keycap-bg);
+  --text-1: var(--ink);
   --shadow-control: var(--flat-key-shadow);
+  --shadow-control-press: var(--flat-key-shadow-press);
   --material-key-edge: var(--flat-key-shadow);
-  border: 0 !important;
+  border: 0;
   border-radius: 5px;
   background: var(--keycap-bg);
   color: var(--ink);
-  box-shadow: var(--flat-key-shadow) !important;
+  box-shadow: var(--flat-key-shadow);
   transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 70ms ease-out;
 }
 
@@ -837,38 +887,60 @@
 
 .shell .te-btn:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
 .shell .andeus-key:where(:not(.rack-item, .te-btn-ghost)):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
-  box-shadow: var(--flat-key-shadow-press) !important;
+  --shadow-control: var(--flat-key-shadow-press);
+  --shadow-control-press: var(--flat-key-shadow-press);
+  box-shadow: var(--flat-key-shadow-press);
   transform: translateY(3px);
 }
 
 .shell .te-btn:not(.te-btn-ghost):disabled,
 .shell .andeus-key:where(:not(.rack-item, .te-btn-ghost)):disabled {
-  box-shadow: none !important;
+  --shadow-control: none;
+  --shadow-control-press: none;
+  box-shadow: none;
   transform: translateY(3px);
   opacity: 0.45;
 }
 
 .shell .te-btn-dark:not(.te-btn-ghost) {
+  --platinum-900: var(--btn-dark-bg);
+  --platinum-800: var(--btn-dark-bg);
+  --text-on-ink: var(--btn-dark-ink);
+  --shadow-control: var(--flat-key-shadow-dark);
+  --shadow-control-press: var(--flat-key-shadow-dark-press);
   border-color: transparent;
   background: var(--btn-dark-bg);
   color: var(--btn-dark-ink);
-  box-shadow: var(--flat-key-shadow-dark) !important;
+  box-shadow: var(--flat-key-shadow-dark);
 }
 
 .shell .te-btn-dark:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
-  box-shadow: var(--flat-key-shadow-dark-press) !important;
+  --shadow-control: var(--flat-key-shadow-dark-press);
+  --shadow-control-press: var(--flat-key-shadow-dark-press);
+  box-shadow: var(--flat-key-shadow-dark-press);
   transform: translateY(3px);
 }
 
 .shell .te-btn-accent:not(.te-btn-ghost) {
+  --signal-orange: var(--signal-export);
+  --signal-orange-press: var(--signal-export);
+  --text-on-signal: #ffffff;
+  --surface-raised: var(--signal-export);
+  --surface-paper: var(--signal-export);
+  --platinum-200: var(--signal-export);
+  --text-1: #ffffff;
+  --shadow-control: var(--flat-key-shadow-accent);
+  --shadow-control-press: var(--flat-key-shadow-accent-press);
   border-color: transparent;
   background: var(--signal-export);
   color: #ffffff;
-  box-shadow: var(--flat-key-shadow-accent) !important;
+  box-shadow: var(--flat-key-shadow-accent);
 }
 
 .shell .te-btn-accent:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
-  box-shadow: var(--flat-key-shadow-accent-press) !important;
+  --shadow-control: var(--flat-key-shadow-accent-press);
+  --shadow-control-press: var(--flat-key-shadow-accent-press);
+  box-shadow: var(--flat-key-shadow-accent-press);
   transform: translateY(3px);
 }
 
@@ -984,11 +1056,12 @@
 .shell .te-btn-xs:not(.te-btn-ghost):not(.te-btn-accent):not(.te-btn-dark):not(:disabled) {
   --radius-control: 5px;
   --shadow-control: var(--flat-key-shadow-sm);
-  border: 0 !important;
+  --shadow-control-press: var(--flat-key-shadow-press);
+  border: 0;
   border-radius: 5px;
   background: var(--keycap-bg);
   color: var(--ink);
-  box-shadow: var(--flat-key-shadow-sm) !important;
+  box-shadow: var(--flat-key-shadow-sm);
   transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 70ms ease-out;
 }
 
@@ -1011,7 +1084,9 @@
 .shell .lyrics-toolbar > .te-btn:is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
 .shell .lyrics-toolbar > .icon-key:is(:active, .is-pressed, [aria-pressed='true']):not(:disabled),
 .shell .te-btn-xs:not(.te-btn-ghost):not(.te-btn-accent):not(.te-btn-dark):is(:active, .is-pressed, [aria-pressed='true']):not(:disabled) {
-  box-shadow: var(--flat-key-shadow-press) !important;
+  --shadow-control: var(--flat-key-shadow-press);
+  --shadow-control-press: var(--flat-key-shadow-press);
+  box-shadow: var(--flat-key-shadow-press);
   transform: translateY(2px);
 }
 
@@ -1366,4 +1441,5 @@
     min-height: 190px;
     max-height: none;
   }
+}
 }

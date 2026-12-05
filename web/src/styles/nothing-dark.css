@@ -1,3 +1,4 @@
+@layer theme {
 [data-theme="dark"] {
   --font-sans: 'Space Grotesk Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'Space Mono', 'PingFang SC', 'Microsoft YaHei', monospace;
@@ -44,7 +45,7 @@
   --module-recess: none;
   --recess: none;
   grid-template-rows: var(--workspace-header-height) minmax(0, 1fr) auto;
-  background: var(--bg-chassis);
+  background: var(--surface-shell);
 }
 
 [data-theme="dark"] .fx-companion {
@@ -95,9 +96,15 @@
 
 [data-theme="dark"] .shell .rack :is(.rack-item.active, .rack-item[aria-pressed="true"]),
 [data-theme="dark"] .shell .rack .rack-item.andeus-key:is(.active, [aria-pressed="true"]) {
-  background: var(--bg-panel-alt) !important;
-  color: var(--ink) !important;
-  border-inline-start: 2px solid #e8e8e8 !important;
+  --surface-raised: var(--bg-panel-alt);
+  --surface-paper: var(--bg-panel-alt);
+  --platinum-200: var(--bg-panel-alt);
+  --text-1: var(--ink);
+  --andeus-bw: 0 0 0 2px;
+  --andeus-bc: #e8e8e8;
+  background: var(--bg-panel-alt);
+  color: var(--ink);
+  border-inline-start: 2px solid #e8e8e8;
 }
 
 [data-theme="dark"] .shell .rack-item.active :is(.rack-num, .rack-song, .rack-dur) { color: var(--ink); }
@@ -171,20 +178,31 @@
 [data-theme="dark"] .shell .scrubber-range { background: var(--tape-selection); border-color: var(--tape-selection-edge); }
 [data-theme="dark"] .shell .scrubber-handle { background: #e8e8e8; box-shadow: none; }
 
-[data-theme="dark"] .shell .te-btn:not(.te-btn-ghost) { border: 1px solid var(--border) !important; }
+[data-theme="dark"] .shell .te-btn:not(.te-btn-ghost) {
+  --andeus-bw: 1px;
+  --andeus-bc: var(--border);
+  border: 1px solid var(--border);
+}
 
 [data-theme="dark"] .shell .te-btn:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed="true"]):not(:disabled) {
+  --andeus-bc: var(--border-ink);
   transform: translateY(1px);
-  border-color: var(--border-ink) !important;
+  border-color: var(--border-ink);
 }
 
 [data-theme="dark"] .shell .te-btn-accent:not(.te-btn-ghost) {
   --text-on-signal: #080808;
+  --signal-orange: var(--signal-export);
+  --signal-orange-press: var(--signal-export);
+  --surface-raised: var(--signal-export);
+  --surface-paper: #d4d4d4;
+  --text-1: #080808;
   background: var(--signal-export);
   color: #080808;
 }
 
 [data-theme="dark"] .shell .te-btn-accent:not(.te-btn-ghost):hover:not(:disabled) {
+  --signal-orange: #d4d4d4;
   background: #d4d4d4;
 }
 
@@ -238,4 +256,21 @@
   }
 
   [data-theme="dark"] .shell .monitor-duration { font-size: 9px; }
+}
+}
+
+[data-theme="dark"] .fx-companion {
+  background: var(--surface-shell);
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+[data-theme="dark"] .fx-companion :is(.fx-companion-preset, .fx-companion-matrix-group, .fx-companion-card, .fx-companion-footer) {
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .fx-companion .fx-mod-chip[aria-pressed="true"] {
+  background: var(--bg-panel-alt);
+  color: var(--ink);
+  outline-color: #e8e8e8;
 }
