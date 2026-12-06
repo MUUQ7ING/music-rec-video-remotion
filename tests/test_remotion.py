@@ -630,3 +630,196 @@ def test_lyric_glow_starts_black_and_returns_to_mv_at_configured_frame(tmp_path)
     assert max(ImageChops.difference(restored, frame(long, 66)).crop((50, 35, 200, 105)).getextrema()[0]) < 20
     assert max(lit.crop((100, 125, 540, 225)).convert("L").getextrema()) > 210
     assert max(lit.getpixel((40, 50))) < max(restored.getpixel((40, 50))) * 0.5
+
+
+def test_motion_and_beat_pulse_math(tmp_path):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    node = shutil.which("node", path=env["PATH"])
+    esbuild = REMOTION_DIR / "node_modules" / ".bin" / ("esbuild.cmd" if os.name == "nt" else "esbuild")
+    if not node or not esbuild.is_file():
+        pytest.skip("node or esbuild not found")
+
+    bundle = tmp_path / "beat_pulse_check.mjs"
+    entry = tmp_path / "entry.ts"
+    entry.write_text(
+        f"""
+import {{ spring, springTo, SPRING, snap, glide, whip, inOutSine, stagger, impulse }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "motion.ts"))};
+import {{ beatEnvelope, shake }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "beatPulse.ts"))};
+
+const assert = (cond: boolean, msg: string) => {{
+  if (!cond) throw new Error(msg);
+}};
+
+// Motion library checks
+assert(spring(0) === 0, 'spring(0) must be 0');
+assert(Math.abs(spring(3, SPRING.base) - 1) < 1e-4, 'spring should settle to 1');
+assert(spring(0.15, SPRING.playful) > 0, 'playful spring progresses');
+assert(Math.abs(springTo(0, [{{ time: 0, value: 10 }}, {{ time: 1, value: 20 }}]) - 10) < 1e-6, 'springTo initial');
+assert(Math.abs(springTo(4, [{{ time: 0, value: 10 }}, {{ time: 1, value: 20 }}]) - 20) < 1e-3, 'springTo settled');
+for (const fn of [snap, glide, whip, inOutSine]) {{
+  assert(fn(0) === 0 && fn(1) === 1, 'easing endpoints must be 0 and 1');
+  assert(fn(0.5) > 0 && fn(0.5) < 1, 'easing midpoint in (0,1)');
+}}
+assert(stagger(0, 4, 50, 'start') === 0 && Math.abs(stagger(2, 4, 50, 'start') - 0.1) < 1e-9, 'stagger start');
+assert(stagger(1, 3, 40, 'center') === 0 && Math.abs(stagger(0, 3, 40, 'center') - 0.04) < 1e-9, 'stagger center');
+assert(impulse(-0.01, 0.18) === 0, 'impulse negative t');
+assert(Math.abs(impulse(0, 0.18) - 1) < 1e-9, 'impulse peak at t=0');
+assert(impulse(0.25, 0.18) < 0.3, 'impulse decays');
+assert(impulse(0, 0.18, 1, 60) === 0 && Math.abs(impulse(1 / 60, 0.18, 1, 60) - 1) < 1e-9, 'impulse attackFrames');
+
+// Beat envelope & shake checks
+const beatMap = {{
+  version: 1,
+  source: 'audio/test.mp3',
+  source_mtime_ns: 0,
+  source_size: 0,
+  duration: 4.0,
+  bpm: 120,
+  bpm_confidence: 0.99,
+  beats: [0.5, 1.0, 1.5, 2.0, 2.5, 3.0],
+  downbeats: [1.0, 3.0],
+  beats_per_bar: 4,
+  strength: [0.5, 1.0, 0.5, 0.5, 0.5, 0.9],
+  phrases: [1.0],
+  bar_energy: [0.8, 0.9],
+  drops: [3.0],
+  breaks: [],
+  highlights: [],
+  key: null,
+}};
+
+const onDownbeat = beatEnvelope(1.0, beatMap, {{ decayMs: 180, accent: 100, leadMs: 0, fps: 60 }});
+const afterQuarterSec = beatEnvelope(1.25, beatMap, {{ decayMs: 180, accent: 100, leadMs: 0, fps: 60 }});
+const beforeDownbeat = beatEnvelope(1.0 - 1 / 60, beatMap, {{ decayMs: 180, accent: 100, leadMs: 0, fps: 60 }});
+const onDrop = beatEnvelope(3.0, beatMap, {{ decayMs: 180, accent: 100, leadMs: 0, fps: 60 }});
+
+assert(onDownbeat.isDownbeat && !onDownbeat.isDrop, 'downbeat flags');
+assert(onDownbeat.pulse > 1.8, `expected strong downbeat pulse, got ${{onDownbeat.pulse}}`);
+assert(onDownbeat.pulse > afterQuarterSec.pulse * 3, 'downbeat pulse must greatly exceed +0.25s');
+assert(beforeDownbeat.pulse < 0, `expected anticipation dip before downbeat, got ${{beforeDownbeat.pulse}}`);
+assert(onDrop.isDrop && onDrop.pulse > onDownbeat.pulse * 1.4, 'drop boost must exceed regular downbeat');
+
+const s1 = shake(3.02, beatMap.drops, {{ amp: 8, tau: 0.22 }});
+const s2 = shake(3.02, beatMap.drops, {{ amp: 8, tau: 0.22 }});
+const sBefore = shake(2.5, beatMap.drops, {{ amp: 8, tau: 0.22 }});
+assert(s1.x === s2.x && s1.y === s2.y, 'shake must be deterministic');
+assert(Math.hypot(s1.x, s1.y) > 0.1, 'shake active on drop');
+assert(sBefore.x === 0 && sBefore.y === 0, 'shake zero before drop');
+console.log('MOTION_AND_BEAT_PULSE_OK');
+""",
+        encoding="utf-8",
+    )
+
+    build = subprocess.run(
+        [str(esbuild), str(entry), "--bundle", "--format=esm", f"--outfile={bundle}"],
+        cwd=str(REMOTION_DIR),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stdout + build.stderr
+
+    run = subprocess.run(
+        [node, str(bundle)],
+        cwd=str(REMOTION_DIR),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "MOTION_AND_BEAT_PULSE_OK" in run.stdout
+
+
+@pytest.mark.slow
+def test_remotion_beat_pulse_still_frame(tmp_path):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    npx_name = "npx.cmd" if os.name == "nt" else "npx"
+    npx = shutil.which(npx_name, path=env["PATH"])
+    if not npx:
+        pytest.skip("npx not found")
+
+    props_file, public_dir, payload = _prepare_isolated_remotion_workspace(tmp_path)
+    beats_dir = public_dir / "processed" / "beats"
+    beats_dir.mkdir(parents=True, exist_ok=True)
+    beat_map = {
+        "version": 1,
+        "source": "audio/smoke_fixture.mp3",
+        "source_mtime_ns": 0,
+        "source_size": 0,
+        "duration": 3.0,
+        "bpm": 120.0,
+        "bpm_confidence": 0.99,
+        "beats": [0.5, 1.0, 1.5, 2.0, 2.5],
+        "downbeats": [1.0],
+        "beats_per_bar": 4,
+        "strength": [0.4, 1.0, 0.4, 0.4, 0.4],
+        "phrases": [1.0],
+        "bar_energy": [0.9],
+        "drops": [],
+        "breaks": [],
+        "highlights": [],
+        "key": None,
+    }
+    (beats_dir / "smoke_beat.json").write_text(json.dumps(beat_map), encoding="utf-8")
+
+    # Solid high-contrast cover so we can measure both cover bounding box (scale) and backdrop brightness
+    Image.new("RGB", (256, 256), (220, 60, 80)).save(public_dir / "covers" / "smoke_fixture.png")
+    payload.update(
+        fps=60,
+        hud_style={
+            "show_index": False,
+            "show_reason": False,
+            "show_bottom_bar": False,
+            "show_lyrics": False,
+        },
+    )
+    payload["songs"][0].update(
+        media_source="netease_cover",
+        file_path="",
+        normalized_path="",
+        beat_path="processed/beats/smoke_beat.json",
+        lyrics_enabled=False,
+        visual_effect="cover",
+        visual_modifiers=["beat_pulse"],
+        visual_params={
+            "beat_strength": 150,
+            "beat_decay": 140,
+            "beat_accent": 100,
+            "beat_lead": 0,
+        },
+    )
+    saved = save_playlist(payload, tmp_path / "playlist.json")
+    props_file.write_text(json.dumps({"playlist": json.loads(saved.read_text(encoding="utf-8"))}), encoding="utf-8")
+
+    on_beat_png = _render_remotion_still(npx, env, props_file, public_dir, tmp_path / "on_beat.png", 60)
+    off_beat_png = _render_remotion_still(npx, env, props_file, public_dir, tmp_path / "off_beat.png", 75)
+
+    def measure_frame(png_path: Path):
+        with Image.open(png_path).convert("RGB") as img:
+            # Backdrop brightness in top-left corner away from the centered cover
+            corner = img.crop((40, 40, 280, 220)).convert("L")
+            mean_luma = sum(corner.tobytes()) / (corner.width * corner.height)
+            # Cover bounding box via red channel dominance
+            red, green, blue = img.split()
+            mask = ImageChops.multiply(
+                red.point(lambda v: 255 if v > 180 else 0),
+                ImageChops.multiply(
+                    green.point(lambda v: 255 if v < 110 else 0),
+                    blue.point(lambda v: 255 if v < 130 else 0),
+                ),
+            )
+            bbox = mask.getbbox()
+            assert bbox is not None
+            cover_width = bbox[2] - bbox[0]
+            return cover_width, mean_luma
+
+    beat_width, beat_luma = measure_frame(on_beat_png)
+    rest_width, rest_luma = measure_frame(off_beat_png)
+    assert beat_width > rest_width + 20, f"expected larger cover scale on downbeat: {beat_width} vs {rest_width}"
+    assert beat_luma > rest_luma + 3.0, f"expected brighter backdrop on downbeat: {beat_luma:.2f} vs {rest_luma:.2f}"

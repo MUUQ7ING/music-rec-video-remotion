@@ -23,6 +23,7 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
 
   const intro = playlist.intro;
   const transition = playlist.transition;
+  const isBeatUnit = transition.video_beats != null || transition.audio_beats != null;
   const resW = playlist.resolution?.width || 1920;
   const resH = playlist.resolution?.height || 1080;
   const fps = playlist.fps || 60;
@@ -188,31 +189,90 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                   </select>
                 </div>
 
+                <div className="field">
+                  <div className="field-label" id="transition-unit-label">
+                    <PanelLegend label="时长单位" legend="Duration Unit" />
+                  </div>
+                  <div role="group" aria-labelledby="transition-unit-label">
+                    <Segmented<'sec' | 'beat'>
+                      value={isBeatUnit ? 'beat' : 'sec'}
+                      onChange={(unit) => {
+                        if (unit === 'beat') {
+                          updateGlobalTransition({
+                            video_beats: transition.video_beats ?? 1,
+                            audio_beats: transition.audio_beats ?? 2,
+                          });
+                        } else {
+                          updateGlobalTransition({
+                            video_beats: null,
+                            audio_beats: null,
+                          });
+                        }
+                      }}
+                      options={[
+                        { value: 'sec', label: '秒', tooltip: '按秒设置转场时长', testId: 'transition-unit-sec' },
+                        { value: 'beat', label: '拍', tooltip: '按出场歌曲 BPM 拍数设置转场时长', testId: 'transition-unit-beat' },
+                      ]}
+                    />
+                  </div>
+                </div>
+
                 <div className="field-grid-2 transition-knobs">
-                  <RotaryKnob
-                    label="Video duration"
-                    tone="orange"
-                    min={0}
-                    max={Math.max(3, Math.ceil(transition.video_duration ?? 0.6))}
-                    exactMax={Infinity}
-                    step={0.1}
-                    unit="s"
-                    value={transition.video_duration ?? 0.6}
-                    defaultValue={0.6}
-                    onChange={video_duration => updateGlobalTransition({ video_duration })}
-                  />
-                  <RotaryKnob
-                    label="Audio crossfade"
-                    tone="ivory"
-                    min={0}
-                    max={Math.max(3, Math.ceil(transition.audio_duration ?? 0.8))}
-                    exactMax={Infinity}
-                    step={0.1}
-                    unit="s"
-                    value={transition.audio_duration ?? 0.8}
-                    defaultValue={0.8}
-                    onChange={audio_duration => updateGlobalTransition({ audio_duration })}
-                  />
+                  {isBeatUnit ? (
+                    <>
+                      <RotaryKnob
+                        label="Video beats"
+                        tone="orange"
+                        min={0.25}
+                        max={8}
+                        exactMax={8}
+                        step={0.25}
+                        unit="拍"
+                        value={transition.video_beats ?? 1}
+                        defaultValue={1}
+                        onChange={video_beats => updateGlobalTransition({ video_beats })}
+                      />
+                      <RotaryKnob
+                        label="Audio beats"
+                        tone="ivory"
+                        min={0.25}
+                        max={8}
+                        exactMax={8}
+                        step={0.25}
+                        unit="拍"
+                        value={transition.audio_beats ?? 2}
+                        defaultValue={2}
+                        onChange={audio_beats => updateGlobalTransition({ audio_beats })}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <RotaryKnob
+                        label="Video duration"
+                        tone="orange"
+                        min={0}
+                        max={Math.max(3, Math.ceil(transition.video_duration ?? 0.6))}
+                        exactMax={Infinity}
+                        step={0.1}
+                        unit="s"
+                        value={transition.video_duration ?? 0.6}
+                        defaultValue={0.6}
+                        onChange={video_duration => updateGlobalTransition({ video_duration })}
+                      />
+                      <RotaryKnob
+                        label="Audio crossfade"
+                        tone="ivory"
+                        min={0}
+                        max={Math.max(3, Math.ceil(transition.audio_duration ?? 0.8))}
+                        exactMax={Infinity}
+                        step={0.1}
+                        unit="s"
+                        value={transition.audio_duration ?? 0.8}
+                        defaultValue={0.8}
+                        onChange={audio_duration => updateGlobalTransition({ audio_duration })}
+                      />
+                    </>
+                  )}
                 </div>
               </div>
             </Bay>

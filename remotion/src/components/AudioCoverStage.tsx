@@ -9,6 +9,8 @@ import { useWindowedAudioData, visualizeAudio } from '@remotion/media-utils';
 import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
 import { canDecodeAudioUrl } from '../utils/audioSources';
 import { useAudioAnalysisContext } from '../utils/audioAnalysisContext';
+import { useBeatMap } from '../utils/beatMapContext';
+import { beatEnvelope, shake } from '../utils/beatPulse';
 import { BackgroundParticles } from './BackgroundParticles';
 import { VinylSleeveCover } from './VinylSleeveCover';
 
@@ -35,6 +37,7 @@ interface StageRenderProps extends AudioCoverStageProps {
 }
 
 const AudioCoverStageBase: React.FC<StageRenderProps> = ({
+  startSec,
   coverUrl = '',
   coverBrightness = 0.52,
   animateBeat = false,
@@ -52,16 +55,54 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
+  const beatMap = useBeatMap();
   const t = frame / fps;
+  const hasBeatMap = Boolean(beatMap && beatMap.beats.length > 0);
 
-  const beat = animateBeat ? bassEnergy * params.beat_strength / 100 : 0;
-  const bgScale = 1.1 + beat * 0.055;
-  const bgBrightness = params.bg_brightness / 100 + beat * 0.12;
+  let beat: number;
+  let bgScale: number;
+  let bgBrightness: number;
+  let coverScale: number;
+  let auraScale: number;
+  let auraOpacity: number;
+  let shakeX = 0;
+  let shakeY = 0;
+
+  if (animateBeat && hasBeatMap) {
+    const sourceSec = startSec + t;
+    const { pulse } = beatEnvelope(sourceSec, beatMap, {
+      decayMs: params.beat_decay,
+      accent: params.beat_accent,
+      leadMs: params.beat_lead,
+      fps,
+    });
+    const strengthFactor = params.beat_strength / 100;
+    beat = pulse * strengthFactor;
+    bgScale = 1.1 + pulse * 0.06 * strengthFactor;
+    bgBrightness = Math.max(0.05, params.bg_brightness / 100 + pulse * 0.08);
+    coverScale = (params.cover_scale / 100) * (1 + pulse * 0.06 * strengthFactor);
+    auraScale = 1 + Math.max(-0.08, pulse) * 0.14 * strengthFactor + midEnergy * 0.06 * strengthFactor;
+    auraOpacity = Math.max(0.12, Math.min(1, 0.28 + pulse * 0.32 * strengthFactor));
+    const dropShake = shake(sourceSec + params.beat_lead / 1000, beatMap?.drops, {
+      amp: 6 * strengthFactor,
+      tau: 0.22,
+    });
+    shakeX = dropShake.x;
+    shakeY = dropShake.y;
+  } else {
+    beat = animateBeat ? (bassEnergy * params.beat_strength) / 100 : 0;
+    bgScale = 1.1 + beat * 0.055;
+    bgBrightness = params.bg_brightness / 100 + beat * 0.12;
+    coverScale = (params.cover_scale / 100) * (1 + beat * 0.1);
+    auraScale = animateBeat ? 1 + beat * 0.18 + (midEnergy * 0.06 * params.beat_strength) / 100 : 1;
+    auraOpacity = animateBeat ? Math.min(1, 0.28 + beat * 0.42) : 0.22;
+  }
+  const glowBeat = Math.max(0, beat);
   const useMvBackdrop = Boolean(children) && hasVideo && Math.round(params.bg_source) === 2;
-
-  const coverScale = params.cover_scale / 100 * (1 + beat * 0.1);
-  const auraScale = animateBeat ? 1 + beat * 0.18 + midEnergy * 0.06 * params.beat_strength / 100 : 1;
-  const auraOpacity = animateBeat ? Math.min(1, 0.28 + beat * 0.42) : 0.22;
+  const hasShake = Math.abs(shakeX) > 0.05 || Math.abs(shakeY) > 0.05;
+  const bgTransform = hasShake
+    ? `translate3d(${shakeX.toFixed(2)}px, ${shakeY.toFixed(2)}px, 0) scale(${bgScale.toFixed(4)})`
+    : `scale(${bgScale.toFixed(4)})`;
 
   const floatFactor = params.float_intensity / 100;
   const floatY = float3d ? Math.sin(t * 1.1) * 10 * floatFactor : 0;
@@ -71,8 +112,8 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   const vinylDeg = t * 24 * params.vinyl_speed / 100;
 
   const coverSize = 605;
-  const coverCenterX = width / 2 + width * params.cover_x / 100;
-  const coverCenterY = 508 + height * params.cover_y / 100;
+  const coverCenterX = width / 2 + (width * params.cover_x) / 100 + shakeX;
+  const coverCenterY = 508 + (height * params.cover_y) / 100 + shakeY;
 
   const coverTransform = float3d
     ? `translate3d(-50%, calc(-50% + ${floatY.toFixed(2)}px), 0) perspective(1200px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(${coverScale.toFixed(4)})`
@@ -90,7 +131,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
         <AbsoluteFill
           data-testid="audio-stage-mv-backdrop"
           style={{
-            transform: `scale(${bgScale.toFixed(4)})`,
+            transform: bgTransform,
             filter: `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`,
             transformOrigin: 'center center',
             willChange: 'transform, filter',
@@ -102,7 +143,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
         <AbsoluteFill
           data-testid="audio-stage-cover-backdrop"
           style={{
-            transform: `scale(${bgScale.toFixed(4)})`,
+            transform: bgTransform,
             filter: `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`,
             transformOrigin: 'center center',
             willChange: 'transform, filter',
@@ -179,8 +220,8 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
             discLeft={280}
             discTop={12}
             spindleSize={24}
-            discShadow={`0 24px 68px rgba(0, 0, 0, 0.8), 0 0 ${Math.round(16 + beat * 32)}px rgba(255, 255, 255, ${(0.08 + beat * 0.18).toFixed(2)}), 0 0 0 2px rgba(255, 255, 255, 0.14)`}
-            sleeveShadow={`16px 26px 72px rgba(0, 0, 0, 0.84), 0 0 ${Math.round(18 + beat * 34)}px rgba(255, 255, 255, ${(0.1 + beat * 0.2).toFixed(2)}), 0 0 0 1px rgba(255, 255, 255, 0.22)`}
+            discShadow={`0 24px 68px rgba(0, 0, 0, 0.8), 0 0 ${Math.round(16 + glowBeat * 32)}px rgba(255, 255, 255, ${(0.08 + glowBeat * 0.18).toFixed(2)}), 0 0 0 2px rgba(255, 255, 255, 0.14)`}
+            sleeveShadow={`16px 26px 72px rgba(0, 0, 0, 0.84), 0 0 ${Math.round(18 + glowBeat * 34)}px rgba(255, 255, 255, ${(0.1 + glowBeat * 0.2).toFixed(2)}), 0 0 0 1px rgba(255, 255, 255, 0.22)`}
           />
         </div>
       ) : coverUrl ? (
@@ -197,7 +238,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
             overflow: 'hidden',
             transform: coverTransform,
             filter: `brightness(${coverBrightness}) saturate(1.08)`,
-            boxShadow: `0 28px 80px rgba(0, 0, 0, 0.78), 0 0 ${Math.round(18 + beat * 38)}px rgba(255, 255, 255, ${(0.12 + beat * 0.22).toFixed(2)}), 0 0 0 ${vinylSpin ? 2 : 1}px rgba(255, 255, 255, ${vinylSpin ? 0.16 : 0.22})`,
+            boxShadow: `0 28px 80px rgba(0, 0, 0, 0.78), 0 0 ${Math.round(18 + glowBeat * 38)}px rgba(255, 255, 255, ${(0.12 + glowBeat * 0.22).toFixed(2)}), 0 0 0 ${vinylSpin ? 2 : 1}px rgba(255, 255, 255, ${vinylSpin ? 0.16 : 0.22})`,
             background: vinylSpin
               ? 'radial-gradient(circle, #141418 0%, #09090c 56%, #1c1c22 66%, #0b0b0e 78%, #1a1a20 88%, #09090b 100%)'
               : undefined,

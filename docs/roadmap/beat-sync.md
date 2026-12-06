@@ -1,6 +1,6 @@
 # 节拍卡点进化：修改清单（交给执行 Agent）
 
-> 状态：2026-12-06 进行中（W0、W1 已完成；W2、W3 并行开发中）。借鉴 [motion-showreel](https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel) 的 `craft.md` / `sound.md` / `scripts/audio.mjs`。
+> 状态：2026-12-06 进行中（W0–W3 已完成；W4 与 W5 并行开发中）。借鉴 [motion-showreel](https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel) 的 `craft.md` / `sound.md` / `scripts/audio.mjs`。
 > 这是一次性的施工文档。全部完成后，按 W6 把仍然有效的内容并入 README，本文件列为删除候选。
 
 ## 0. 执行规则（每个 Agent 开工前必读）
@@ -137,33 +137,33 @@ W2 和 W3 可以并行：W2 主要改 `remotion/src/effects` 和 `utils/motion.t
 **目标**：把脉冲从「跟着低频能量抖」改成「按节拍事件打一下就回」，并建立全项目统一的运动工具。
 
 ### 运动库
-- [ ] 新建 `remotion/src/utils/motion.ts`，全部写成纯函数：
+- [x] 新建 `remotion/src/utils/motion.ts`，全部写成纯函数：
   - `spring(t, {freq, damp})`：闭式阻尼弹簧，t 单位为秒，返回 0 → 1 的位移；`springTo(t, keys[])`：多次换目标时叠加，不重启
   - 预设 `SPRING = { snappy:{3.6,.8}, base:{2.4,.75}, heavy:{1.6,.95}, playful:{2.8,.45} }`（数值来自 skill 的 `craft.md` §4.1）
   - 缓动：`snap`（硬起步、长滑行）、`glide`（约等于 outExpo）、`whip`（快进快出），以及 `inOutSine`
   - `stagger(i, n, eachMs, from:'start'|'center')`
   - `impulse(t, tau)`：`t<0 ? 0 : exp(-t/tau)`，`attackFrames` 参数用来做 1 帧内到峰
-- [ ] 新建 `remotion/src/utils/beatPulse.ts`：
+- [x] 新建 `remotion/src/utils/beatPulse.ts`：
   - `beatEnvelope(sourceSec, map, {decayMs, accent, leadMs})`，返回 `{ pulse, isDownbeat, isDrop }`
   - 公式：pulse = Σ Aᵢ · impulse(t − tᵢ)。Aᵢ = 基础强度 × (0.4 + 0.6·strengthᵢ) × (强拍 ? 1 + accent : 1)；drop 所在拍再 × 1.6
   - 强拍前 2 帧有一个反向的 -0.15·Aᵢ「预备」
   - 用二分查找定位附近的拍，只累加前后各 3 拍（性能）
   - `shake(sourceSec, drops, {amp, tau})`：确定性伪噪声（用种子 hash，不用 `Math.random`）
-- [ ] 加载节拍地图：在 `SongSegment.tsx` 里仿照 lyrics 的 `delayRender + fetch`（第 77–100 行）加载 `song.beat_path`，通过 props 或 context 往下传。没有节拍地图时 `beatMap = null`
+- [x] 加载节拍地图：在 `SongSegment.tsx` 里仿照 lyrics 的 `delayRender + fetch`（第 77–100 行）加载 `song.beat_path`，通过 props 或 context 往下传。没有节拍地图时 `beatMap = null`
 
 ### 脉冲改造
-- [ ] `effects/StageEffectModes.tsx` 的 `BeatPulseLayer`：有 `beatMap` 时，scale = 1 + pulse × 0.06 × beat_strength/100，brightness = 1 + pulse × 0.08，drop 拍加震屏；没有时**保留现有的能量方案作为降级**
-- [ ] `effects/AudioDrivenEffect.tsx`：`coverBeat`（第 285 行附近）同样改成读 `beatEnvelope`；频谱、VU、丝带这些「微观纹理」继续用 FFT，不要动
-- [ ] `AudioCoverStage.tsx`（「鼓点呼吸」）：同上，统一改成读节拍包络
-- [ ] 时间换算：源文件时间 = `startSec + frame/fps + beat_lead/1000`，`startSec` 就是片段的源起点；多片段和转场重叠区都要验证
-- [ ] `web/src/components/FxCompanion.tsx` 的 `beat_pulse` 卡片：加「衰减」「强拍加重」「提前量」三个旋钮；歌曲没有节拍地图时卡片上显示「能量模式」提示
+- [x] `effects/StageEffectModes.tsx` 的 `BeatPulseLayer`：有 `beatMap` 时，scale = 1 + pulse × 0.06 × beat_strength/100，brightness = 1 + pulse × 0.08，drop 拍加震屏；没有时**保留现有的能量方案作为降级**
+- [x] `effects/AudioDrivenEffect.tsx`：`coverBeat`（第 285 行附近）同样改成读 `beatEnvelope`；频谱、VU、丝带这些「微观纹理」继续用 FFT，不要动
+- [x] `AudioCoverStage.tsx`（「鼓点呼吸」）：同上，统一改成读节拍包络
+- [x] 时间换算：源文件时间 = `startSec + frame/fps + beat_lead/1000`，`startSec` 就是片段的源起点；多片段和转场重叠区都要验证
+- [x] `web/src/components/FxCompanion.tsx` 的 `beat_pulse` 卡片：加「衰减」「强拍加重」「提前量」三个旋钮；歌曲没有节拍地图时卡片上显示「能量模式」提示
 
 ### 测试与验收
-- [ ] `tests/test_remotion.py` 加一个用例：用合成的节拍地图和点击音轨渲染，取某个强拍那一帧和强拍后 0.25 s 那一帧的静帧，断言前者的画面缩放或亮度明显更大（参考现有的 `test_remotion_still_frame_smoke`）
+- [x] `tests/test_remotion.py` 加一个用例：用合成的节拍地图和点击音轨渲染，取某个强拍那一帧和强拍后 0.25 s 那一帧的静帧，断言前者的画面缩放或亮度明显更大（参考现有的 `test_remotion_still_frame_smoke`）
 - [ ] 人工验收：一首约 120 BPM 的歌，60 fps 下画面峰值和底鼓误差不超过 1 帧，主歌和副歌的强度有肉眼可见的差别
 
 ### 洁癖收尾
-- [ ] `/neat-freak`：README 结构树加 `motion.ts` 和 `beatPulse.ts`，更新 `AudioCoverStage` 和 `StageEffectModes` 的描述（「鼓点呼吸」现在是节拍驱动）；`visualParams.ts` 那行里写死的「34 项视觉动效参数」改成新的数量；本文件勾选 W2
+- [x] `/neat-freak`：README 结构树加 `motion.ts` 和 `beatPulse.ts`，更新 `AudioCoverStage` 和 `StageEffectModes` 的描述（「鼓点呼吸」现在是节拍驱动）；`visualParams.ts` 那行里写死的「34 项视觉动效参数」改成新的数量；本文件勾选 W2
 
 ---
 
@@ -179,26 +179,26 @@ W2 和 W3 可以并行：W2 主要改 `remotion/src/effects` 和 `utils/motion.t
 - A 出点：`A.end = d_A + (1 − r)·D/fps`（d_A 是 A 的目标强拍，优先选乐句结尾后的强拍）
 
 ### 任务
-- [ ] 新建 `remotion/src/utils/beatAlign.ts`（纯函数，web 和 Remotion 共用。先确认 web 现在是怎么引用 Remotion 源码的，比如 `TrackCompositionPreview.tsx`，然后照同样方式引用）：
+- [x] 新建 `remotion/src/utils/beatAlign.ts`（纯函数，web 和 Remotion 共用。先确认 web 现在是怎么引用 Remotion 源码的，比如 `TrackCompositionPreview.tsx`，然后照同样方式引用）：
   - `REVEAL: Record<style, number>` 初始值：wipe/slide 0.05、curtain_split 0.1、blur_slide 0.35、cross_dissolve 0.4、zoom_blur 0.4、cross_zoom 0.5、whip_pan 0.5、flash_white 0.5、flip 0.5、dip_to_black 0.55、light_leak 0.45；`none`/`lyric_glow` 为 0。**这些是初始值，W5e 的 QA 条带出来以后再校准**
   - `transitionFrames(playlist, outgoingSong, fps)`：有 `video_beats` 并且 `outgoing.bpm` 时用 拍数 × 60/bpm，否则沿用 `video_duration`
   - `alignJunction(A, B, beatMapA, beatMapB, style, D, fps)`：返回建议的 `{aEnd, bStart}`，各自吸附到最近的候选强拍（乐句边界权重 ×2，搜索窗口 ±2 小节）
-- [ ] `remotion/src/utils/segments.ts`：`defaultSecs` 和 `audioSecs` 改成调用 `transitionFrames`；同一首歌内部片段之间的 `innerClipSecs` 也要支持按拍计算。**`getPlaylistDurationFrames` 必须和 `expandPlaylistSegments` 用同一个函数**，否则总时长会错
-- [ ] `PlaylistVideo.tsx` 的 `resolveTiming`：卡点模式下用 `linearTiming`，让 r 的含义稳定（springTiming 会让揭开帧漂移）。缓动放到 presentation 内部去做（W4）
-- [ ] web 编辑器：
+- [x] `remotion/src/utils/segments.ts`：`defaultSecs` 和 `audioSecs` 改成调用 `transitionFrames`；同一首歌内部片段之间的 `innerClipSecs` 也要支持按拍计算。**`getPlaylistDurationFrames` 必须和 `expandPlaylistSegments` 用同一个函数**，否则总时长会错
+- [x] `PlaylistVideo.tsx` 的 `resolveTiming`：卡点模式下用 `linearTiming`，让 r 的含义稳定（springTiming 会让揭开帧漂移）。缓动放到 presentation 内部去做（W4）
+- [x] web 编辑器：
   - 拖动片段起止时吸附到强拍或乐句（按住 Alt 临时关闭吸附），在 `DeckEditControls.tsx` 或 `TapeScrubber.tsx` 里找到拖动逻辑接入
   - Sequence Edit 的每个交接点加「对拍」按钮，调用 `alignJunction` 写回 `clip.start/end`，走 `historyStore` 支持撤销
   - 加一个全局按钮「全部交接对拍」，作为一次撤销步骤
   - 全局转场设置里加「时长单位：秒 / 拍」，选「拍」时写 `video_beats` 和 `audio_beats`
-- [ ] **吸气**：在 B 的揭开帧之前半拍，A 层亮度降到约 0.85、缩放到 0.985，用 glide 缓入（加在 `SongSegment` 的出场段落上；只在卡点模式下生效）
-- [ ] 全舞台冲击：揭开帧加一次舞台级的 `impulse`（新旧两层一起放大 2–3% 再回弹），写在 `PlaylistVideo` 外层的包裹组件上，不要只加在 B 层
+- [x] **吸气**：在 B 的揭开帧之前半拍，A 层亮度降到约 0.85、缩放到 0.985，用 glide 缓入（加在 `SongSegment` 的出场段落上；只在卡点模式下生效）
+- [x] 全舞台冲击：揭开帧加一次舞台级的 `impulse`（新旧两层一起放大 2–3% 再回弹），写在 `PlaylistVideo` 外层的包裹组件上，不要只加在 B 层
 
 ### 测试与验收
-- [ ] Python 侧：对 `segments` 的时长计算加 TS 类型检查之外的回归测试，在 `tests/test_remotion.py` 里用固定歌单断言 `durationInFrames` 和按拍换算的结果一致
+- [x] Python 侧：对 `segments` 的时长计算加 TS 类型检查之外的回归测试，在 `tests/test_remotion.py` 里用固定歌单断言 `durationInFrames` 和按拍换算的结果一致
 - [ ] 人工验收：在 `REVEAL` 表里取 3 种转场，各渲一个交接点前后 ±10 帧的条带，新画面首次清楚可见的那一帧和两首歌的底鼓误差都不超过 1 帧
 
 ### 洁癖收尾
-- [ ] `/neat-freak`：README 结构树加 `beatAlign.ts`；`segments.ts` 那行描述加上按拍量化；README 用法部分写清「对拍」按钮和吸附快捷键；快捷键如果进了 `shortcuts.tsx`，确认 `ShortcutSettings` 里能看到；本文件勾选 W3
+- [x] `/neat-freak`：README 结构树加 `beatAlign.ts`；`segments.ts` 那行描述加上按拍量化；README 用法部分写清「对拍」按钮和吸附快捷键；快捷键如果进了 `shortcuts.tsx`，确认 `ShortcutSettings` 里能看到；本文件勾选 W3
 
 ---
 

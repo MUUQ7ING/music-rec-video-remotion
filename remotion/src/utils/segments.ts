@@ -1,4 +1,12 @@
 import type { PlaylistConfig, SongClip, SongItem } from '../types';
+import {
+  audioTransitionFrames,
+  getRevealRatio,
+  innerClipTransitionFrames,
+  isBeatModeTransition,
+  isValidBpm,
+  transitionFrames,
+} from './beatAlign';
 import { getSongDurationSecs } from './clipTime';
 import { computeIntroTiming } from './time';
 import type { ClipOverlay, IncomingWarning, IntroConfig, OutroConfig } from '../types/generated';
@@ -42,6 +50,7 @@ export interface ExpandedSegment {
   songIndex: number;
   clipIndex: number;
   clip: SongClip;
+  startFrame: number;
   durationFrames: number;
   transitionAfterStyle: string;
   transitionAfterFrames: number;
@@ -53,6 +62,9 @@ export interface ExpandedSegment {
   wakeStyle?: 'none' | 'eye_open' | 'flash_wake' | 'light_rise';
   audioInFrames: number;
   audioOutFrames: number;
+  revealFrame: number | null;
+  isBeatMode: boolean;
+  outgoingBpm: number | null;
   outro?: TimedOutro;
   warning?: TimedWarning;
   overlays: TimedOverlay[];
@@ -72,9 +84,6 @@ export function expandPlaylistSegments(
   fps: number,
 ): ExpandedSegment[] {
   const songs = playlist.songs || [];
-  const defaultSecs = Math.max(0, playlist.transition?.video_duration ?? 0.6);
-  const audioSecs = Math.max(0, playlist.transition?.audio_duration ?? 0.8);
-  const innerClipSecs = 0.35;
 
   const flat: Array<{
     song: SongItem;
@@ -113,6 +122,8 @@ export function expandPlaylistSegments(
   const segments: ExpandedSegment[] = flat.map((item, idx) => {
     const prev = idx > 0 ? flat[idx - 1] : null;
     const next = idx < flat.length - 1 ? flat[idx + 1] : null;
+    const outgoingBpm = isValidBpm(item.song.bpm) ? item.song.bpm : null;
+    const isBeatMode = isBeatModeTransition(playlist, item.song);
 
     const overlays = (item.clip.overlays ?? []).flatMap(layer => {
       const span = getClipOverlaySpan(layer, item.durationFrames, fps);
@@ -126,13 +137,13 @@ export function expandPlaylistSegments(
     const defaultAudioIn = !prev
       ? Math.round(0.35 * fps)
       : prev.songIndex === item.songIndex
-        ? Math.round(innerClipSecs * fps)
-        : Math.round(audioSecs * fps);
+        ? innerClipTransitionFrames(playlist, prev.song, fps)
+        : audioTransitionFrames(playlist, prev.song, fps);
     const defaultAudioOut = !next
-      ? Math.round(Math.max(audioSecs, 1.0) * fps)
+      ? Math.max(audioTransitionFrames(playlist, item.song, fps), Math.round(1.0 * fps))
       : next.songIndex === item.songIndex
-        ? Math.round(innerClipSecs * fps)
-        : Math.round(audioSecs * fps);
+        ? innerClipTransitionFrames(playlist, item.song, fps)
+        : audioTransitionFrames(playlist, item.song, fps);
     const audioInFrames = isSongStart && typeof item.song.audio_fade_in === 'number'
       ? Math.min(item.durationFrames, Math.max(0, Math.round(item.song.audio_fade_in * fps)))
       : defaultAudioIn;
@@ -143,6 +154,7 @@ export function expandPlaylistSegments(
     if (!next) {
       return {
         ...item,
+        startFrame: 0,
         overlays,
         transitionAfterStyle: 'none',
         transitionAfterFrames: 0,
@@ -153,15 +165,19 @@ export function expandPlaylistSegments(
         wakeStyle,
         audioInFrames,
         audioOutFrames,
+        revealFrame: null,
+        isBeatMode,
+        outgoingBpm,
       };
     }
 
     if (next.songIndex === item.songIndex) {
       return {
         ...item,
+        startFrame: 0,
         overlays,
         transitionAfterStyle: 'cross_dissolve',
-        transitionAfterFrames: Math.round(innerClipSecs * fps),
+        transitionAfterFrames: innerClipTransitionFrames(playlist, item.song, fps),
         overlayAfterStyle: 'none',
         overlayAfterFrames: 0,
         blackAfterFrames: 0,
@@ -169,6 +185,9 @@ export function expandPlaylistSegments(
         wakeStyle,
         audioInFrames,
         audioOutFrames,
+        revealFrame: null,
+        isBeatMode,
+        outgoingBpm,
       };
     }
 
@@ -182,6 +201,7 @@ export function expandPlaylistSegments(
       );
       return {
         ...item,
+        startFrame: 0,
         overlays,
         transitionAfterStyle: 'none',
         transitionAfterFrames: 0,
@@ -193,30 +213,41 @@ export function expandPlaylistSegments(
         wakeStyle,
         audioInFrames,
         audioOutFrames,
+        revealFrame: null,
+        isBeatMode: false,
+        outgoingBpm,
       };
     }
 
     const style = resolveIncomingStyle(next.song, playlist);
+    const videoFrames = transitionFrames(playlist, item.song, fps);
 
     if (style === 'light_leak' || style === 'light_leak_neon') {
       return {
         ...item,
+        startFrame: 0,
         overlays,
         transitionAfterStyle: 'none',
         transitionAfterFrames: 0,
         overlayAfterStyle: style,
-        overlayAfterFrames: Math.round(Math.max(defaultSecs, 0.7) * fps),
+        overlayAfterFrames: isBeatMode
+          ? videoFrames
+          : Math.max(videoFrames, Math.round(0.7 * fps)),
         blackAfterFrames: 0,
         blackAfterFadeFrames: 0,
         wakeStyle,
         audioInFrames,
         audioOutFrames,
+        revealFrame: null,
+        isBeatMode,
+        outgoingBpm,
       };
     }
 
-    const frames = style === 'none' || style === 'lyric_glow' ? 0 : Math.round(defaultSecs * fps);
+    const frames = style === 'none' || style === 'lyric_glow' ? 0 : videoFrames;
     return {
       ...item,
+      startFrame: 0,
       overlays,
       transitionAfterStyle: style,
       transitionAfterFrames: frames,
@@ -224,14 +255,36 @@ export function expandPlaylistSegments(
       overlayAfterFrames: 0,
       blackAfterFrames: 0,
       blackAfterFadeFrames: 0,
+      wakeStyle,
       audioInFrames,
       audioOutFrames,
+      revealFrame: null,
+      isBeatMode,
+      outgoingBpm,
     };
   });
 
+  let cursor = 0;
   segments.forEach((segment, index) => {
-    const introEnd = index === 0 ? getIntroFrames(playlist.intro, segment.durationFrames, fps) : 0;
+    segment.startFrame = cursor;
     const next = segments[index + 1];
+    if (next && segment.blackAfterFrames === 0) {
+      if (segment.transitionAfterFrames > 0) {
+        const r = getRevealRatio(segment.transitionAfterStyle);
+        segment.revealFrame =
+          cursor +
+          segment.durationFrames -
+          segment.transitionAfterFrames +
+          Math.round(r * segment.transitionAfterFrames);
+      } else {
+        segment.revealFrame = cursor + segment.durationFrames;
+      }
+    } else {
+      segment.revealFrame = null;
+    }
+    cursor += segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames;
+
+    const introEnd = index === 0 ? getIntroFrames(playlist.intro, segment.durationFrames, fps) : 0;
     const outgoingEffectFrames = Math.max(segment.transitionAfterFrames, Math.ceil(segment.overlayAfterFrames / 2));
     const outro = !next ? playlist.outro : null;
     if (outro?.enabled && outro.text.trim()) {
@@ -264,10 +317,9 @@ export function getIntroTransitionFrames(
 ): { style: string; frames: number } {
   const songs = playlist.songs || [];
   if (songs.length === 0) return { style: 'none', frames: 0 };
-  const defaultSecs = Math.max(0, playlist.transition?.video_duration ?? 0.6);
   const firstStyle = resolveIncomingStyle(songs[0], playlist);
   return {
     style: firstStyle,
-    frames: firstStyle === 'none' || firstStyle === 'lyric_glow' ? 0 : Math.round(defaultSecs * fps),
+    frames: firstStyle === 'none' || firstStyle === 'lyric_glow' ? 0 : transitionFrames(playlist, songs[0], fps),
   };
 }

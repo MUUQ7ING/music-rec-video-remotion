@@ -2,6 +2,8 @@ import React, { useId } from 'react';
 import { AbsoluteFill, Img, random, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { MediaUtilsAudioData } from '@remotion/media-utils';
 import type { ResolvedVisualParams } from '../utils/visualParams';
+import { useBeatMap } from '../utils/beatMapContext';
+import { beatEnvelope, shake } from '../utils/beatPulse';
 import { AuraWaveform, HudSpectrum } from '../components/StageWaveforms';
 
 export interface WaveformInput {
@@ -42,16 +44,55 @@ export const BeatPulseLayer: React.FC<{
   bassEnergy: number;
   beatStrength: number;
   coverPulse: boolean;
+  startSec?: number;
+  params?: ResolvedVisualParams;
   children: React.ReactNode;
-}> = ({ bassEnergy, beatStrength, coverPulse, children }) => {
-  const beat = (bassEnergy * beatStrength) / 100;
-  const scale = (coverPulse ? 1 : 1.02) + beat * 0.12;
-  const brightness = 1 + beat * 0.1;
+}> = ({ bassEnergy, beatStrength, coverPulse, startSec = 0, params, children }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const beatMap = useBeatMap();
+  const hasBeatMap = Boolean(beatMap && beatMap.beats.length > 0);
+
+  let scale: number;
+  let brightness: number;
+  let shakeX = 0;
+  let shakeY = 0;
+
+  if (hasBeatMap) {
+    const leadMs = params?.beat_lead ?? 0;
+    const sourceSec = startSec + frame / fps;
+    const { pulse } = beatEnvelope(sourceSec, beatMap, {
+      decayMs: params?.beat_decay ?? 180,
+      accent: params?.beat_accent ?? 100,
+      leadMs,
+      fps,
+    });
+    scale = (coverPulse ? 1 : 1.02) + pulse * 0.06 * (beatStrength / 100);
+    brightness = Math.max(0.5, 1 + pulse * 0.08);
+    if (!coverPulse) {
+      const dropShake = shake(sourceSec + leadMs / 1000, beatMap?.drops, {
+        amp: 8 * (beatStrength / 100),
+        tau: 0.22,
+      });
+      shakeX = dropShake.x;
+      shakeY = dropShake.y;
+    }
+  } else {
+    const beat = (bassEnergy * beatStrength) / 100;
+    scale = (coverPulse ? 1 : 1.02) + beat * 0.12;
+    brightness = 1 + beat * 0.1;
+  }
+
+  const hasShake = Math.abs(shakeX) > 0.05 || Math.abs(shakeY) > 0.05;
+  const transform = hasShake
+    ? `translate3d(${shakeX.toFixed(2)}px, ${shakeY.toFixed(2)}px, 0) scale(${scale})`
+    : `scale(${scale})`;
+
   const layer = (
     <AbsoluteFill
       data-testid={coverPulse ? 'lyric-stage-cover-pulse' : undefined}
       style={{
-        transform: `scale(${scale})`,
+        transform,
         filter: `brightness(${brightness})`,
         transformOrigin: 'center center',
         willChange: 'transform',

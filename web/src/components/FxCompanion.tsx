@@ -29,6 +29,7 @@ const SIZE_STORAGE_KEY = 'mrv_fx_companion_size';
 
 const coverControls = ['cover_x', 'cover_y', 'cover_scale'] as const;
 const lyricsControls = ['lyrics_x', 'lyrics_y', 'lyrics_scale'] as const;
+const beatPulseControls = ['beat_decay', 'beat_accent', 'beat_lead'] as const;
 const amplitudeModifiers: VisualModifierId[] = [
   'spectrum_terrain',
   'waveform_aura',
@@ -75,9 +76,9 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   amplitude: { label: '总幅度', unit: '%', tone: 'orange' },
   glow_intensity: { label: '霓虹辉光', unit: '%', tone: 'blue' },
   beat_strength: { label: '脉冲强度', unit: '%', tone: 'orange' },
-  beat_decay: { label: '脉冲衰减', unit: 'ms', tone: 'orange' },
+  beat_decay: { label: '衰减', unit: 'ms', tone: 'orange' },
   beat_accent: { label: '强拍加重', unit: '%', tone: 'orange' },
-  beat_lead: { label: '节拍提前', unit: 'ms', tone: 'orange' },
+  beat_lead: { label: '提前量', unit: 'ms', tone: 'orange' },
   float_intensity: { label: '悬浮幅度', unit: '%', tone: 'blue' },
   glitch_intensity: { label: '故障强度', unit: '%', tone: 'orange' },
   glitch_sensitivity: { label: '触发灵敏', unit: '%', tone: 'orange' },
@@ -103,7 +104,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
   onSequencePreview: (frame: number) => void;
 }) {
   const {
-    activeSong, activeClip, activeClipIdx, activeIdx, playlist, fxSelection, applyFxPreset, isSaving,
+    activeSong, activeClip, activeClipIdx, activeIdx, activeBeatMap, playlist, fxSelection, applyFxPreset, isSaving,
     loadingLyrics, lyricsLines, updateActiveSongField,
   } = useStudioStore();
   const { save: saveEditor } = useEditorSave();
@@ -566,9 +567,15 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
               {has('beat_pulse') && renderCard({
                 id: 'beat_pulse',
                 title: '鼓点脉冲',
-                code: 'BEAT',
+                code: activeBeatMap ? 'BEAT' : 'ENERGY',
+                knobs: beatPulseControls,
                 faders: ['beat_strength'],
                 missing: hasAudio ? undefined : '此曲目缺少可用音频',
+                extra: !activeBeatMap ? (
+                  <p className="fx-companion-missing" data-testid="fx-beat-energy-mode">
+                    能量模式（当前曲目无节拍地图，脉冲跟随低频能量）
+                  </p>
+                ) : undefined,
               })}
               {has('float_3d') && renderCard({
                 id: 'float_3d',

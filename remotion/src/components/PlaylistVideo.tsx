@@ -19,6 +19,7 @@ import {
   cssZoomBlur,
 } from '../utils/customTransitions';
 import { expandPlaylistSegments } from '../utils/segments';
+import { glide, impulse } from '../utils/motion';
 import { LightLeakOverlay } from './LightLeakOverlay';
 import { PagedCopy } from './IntroCard';
 import { SongSegment } from './SongSegment';
@@ -65,7 +66,10 @@ function resolvePresentation(style: string): TransitionPresentation<any> {
   }
 }
 
-function resolveTiming(style: string, durationInFrames: number) {
+function resolveTiming(style: string, durationInFrames: number, isBeatMode = false) {
+  if (isBeatMode) {
+    return linearTiming({ durationInFrames });
+  }
   const springStyles = new Set([
     'whip_pan',
     'curtain_split',
@@ -81,11 +85,44 @@ function resolveTiming(style: string, durationInFrames: number) {
   return linearTiming({ durationInFrames });
 }
 
+const BreathInWrapper: React.FC<{
+  active: boolean;
+  localRevealFrame: number | null;
+  bpm: number | null;
+  children: React.ReactNode;
+}> = ({ active, localRevealFrame, bpm, children }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  if (!active || localRevealFrame === null || !bpm || bpm <= 0) {
+    return <>{children}</>;
+  }
+
+  const halfBeatFrames = Math.max(1, Math.round((30 / bpm) * fps));
+  const breathStart = localRevealFrame - halfBeatFrames;
+  let style: React.CSSProperties | undefined;
+
+  if (frame >= breathStart) {
+    const p = Math.min(1, Math.max(0, (frame - breathStart) / halfBeatFrames));
+    const eased = glide(p);
+    const brightness = 1 - 0.15 * eased;
+    const scale = 1 - 0.015 * eased;
+    style = {
+      transform: `scale(${scale.toFixed(5)})`,
+      filter: `brightness(${brightness.toFixed(4)})`,
+      transformOrigin: 'center center',
+    };
+  }
+
+  return <AbsoluteFill style={style}>{children}</AbsoluteFill>;
+};
+
 export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
   playlist,
   mediaBaseUrl,
   meterMix,
 }) => {
+  const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const intro = playlist.intro;
   const hasIntro = Boolean(intro?.enabled && intro?.text?.trim());
@@ -93,77 +130,112 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
     () => expandPlaylistSegments(playlist, fps),
     [playlist, fps],
   );
+  const beatRevealFrames = useMemo(
+    () =>
+      segments
+        .filter((seg) => seg.isBeatMode && seg.revealFrame !== null)
+        .map((seg) => seg.revealFrame as number),
+    [segments],
+  );
+
+  let impact = 0;
+  for (let i = 0; i < beatRevealFrames.length; i++) {
+    const tSec = (frame - beatRevealFrames[i]) / fps;
+    if (tSec >= 0 && tSec <= 1.2) {
+      impact += impulse(tSec, 0.14, 1, fps);
+    }
+  }
+  const stageScale = 1 + Math.min(1.5, impact) * 0.025;
+  const stageStyle: React.CSSProperties | undefined =
+    stageScale > 1.0001
+      ? {
+          transform: `scale(${stageScale.toFixed(5)})`,
+          transformOrigin: 'center center',
+        }
+      : undefined;
 
   return (
     <AbsoluteFill
       style={{
         backgroundColor: '#000000',
+        overflow: 'hidden',
       }}
     >
-      <TransitionSeries>
-        {segments.map((seg, flatIdx) => (
-          <React.Fragment
-            key={`${seg.song.netease_id || seg.song.title}-${seg.songIndex}-${seg.clipIndex}`}
-          >
-            <TransitionSeries.Sequence durationInFrames={seg.durationFrames}>
-              <SongSegment
-                song={seg.song}
-                index={seg.songIndex}
-                clipOverride={seg.clip}
-                intro={flatIdx === 0 && hasIntro ? intro : undefined}
-                overlays={seg.overlays}
-                outro={seg.outro}
-                warning={seg.warning}
-                wakeStyle={seg.wakeStyle}
-                lyricGlowFrames={seg.lyricGlowFrames}
-                playlistHud={playlist.hud_style}
-                audioInFrames={seg.audioInFrames}
-                audioOutFrames={seg.audioOutFrames}
-                mediaBaseUrl={mediaBaseUrl}
-                meterMix={meterMix}
-              />
-            </TransitionSeries.Sequence>
-            {seg.blackAfterFrames > 0 ? (
-              <>
-                {seg.blackAfterFadeFrames > 0 ? (
-                  <TransitionSeries.Transition
-                    presentation={fade()}
-                    timing={linearTiming({ durationInFrames: seg.blackAfterFadeFrames })}
+      <AbsoluteFill style={stageStyle}>
+        <TransitionSeries>
+          {segments.map((seg, flatIdx) => (
+            <React.Fragment
+              key={`${seg.song.netease_id || seg.song.title}-${seg.songIndex}-${seg.clipIndex}`}
+            >
+              <TransitionSeries.Sequence durationInFrames={seg.durationFrames}>
+                <BreathInWrapper
+                  active={seg.isBeatMode && seg.revealFrame !== null}
+                  localRevealFrame={
+                    seg.revealFrame !== null ? seg.revealFrame - seg.startFrame : null
+                  }
+                  bpm={seg.outgoingBpm}
+                >
+                  <SongSegment
+                    song={seg.song}
+                    index={seg.songIndex}
+                    clipOverride={seg.clip}
+                    intro={flatIdx === 0 && hasIntro ? intro : undefined}
+                    overlays={seg.overlays}
+                    outro={seg.outro}
+                    warning={seg.warning}
+                    wakeStyle={seg.wakeStyle}
+                    lyricGlowFrames={seg.lyricGlowFrames}
+                    playlistHud={playlist.hud_style}
+                    audioInFrames={seg.audioInFrames}
+                    audioOutFrames={seg.audioOutFrames}
+                    mediaBaseUrl={mediaBaseUrl}
+                    meterMix={meterMix}
                   />
-                ) : null}
-                <TransitionSeries.Sequence durationInFrames={seg.blackAfterFrames + seg.blackAfterFadeFrames * 2}>
-                  <BlackInterlude
-                    text={seg.blackAfterText}
-                    fadeFrames={seg.blackAfterFadeFrames}
-                    holdFrames={seg.blackAfterFrames}
-                  />
-                </TransitionSeries.Sequence>
-                {seg.blackAfterFadeFrames > 0 ? (
-                  <TransitionSeries.Transition
-                    presentation={fade()}
-                    timing={linearTiming({ durationInFrames: seg.blackAfterFadeFrames })}
-                  />
-                ) : null}
-              </>
-            ) : seg.transitionAfterFrames > 0 ? (
-              <TransitionSeries.Transition
-                presentation={resolvePresentation(seg.transitionAfterStyle)}
-                timing={resolveTiming(
-                  seg.transitionAfterStyle,
-                  seg.transitionAfterFrames,
-                )}
-              />
-            ) : seg.overlayAfterFrames > 0 ? (
-              <TransitionSeries.Overlay durationInFrames={seg.overlayAfterFrames}>
-                <LightLeakOverlay
-                  seed={seg.overlayAfterStyle === 'light_leak_neon' ? 5 : 2}
-                  hueShift={seg.overlayAfterStyle === 'light_leak_neon' ? 240 : 0}
+                </BreathInWrapper>
+              </TransitionSeries.Sequence>
+              {seg.blackAfterFrames > 0 ? (
+                <>
+                  {seg.blackAfterFadeFrames > 0 ? (
+                    <TransitionSeries.Transition
+                      presentation={fade()}
+                      timing={linearTiming({ durationInFrames: seg.blackAfterFadeFrames })}
+                    />
+                  ) : null}
+                  <TransitionSeries.Sequence durationInFrames={seg.blackAfterFrames + seg.blackAfterFadeFrames * 2}>
+                    <BlackInterlude
+                      text={seg.blackAfterText}
+                      fadeFrames={seg.blackAfterFadeFrames}
+                      holdFrames={seg.blackAfterFrames}
+                    />
+                  </TransitionSeries.Sequence>
+                  {seg.blackAfterFadeFrames > 0 ? (
+                    <TransitionSeries.Transition
+                      presentation={fade()}
+                      timing={linearTiming({ durationInFrames: seg.blackAfterFadeFrames })}
+                    />
+                  ) : null}
+                </>
+              ) : seg.transitionAfterFrames > 0 ? (
+                <TransitionSeries.Transition
+                  presentation={resolvePresentation(seg.transitionAfterStyle)}
+                  timing={resolveTiming(
+                    seg.transitionAfterStyle,
+                    seg.transitionAfterFrames,
+                    seg.isBeatMode,
+                  )}
                 />
-              </TransitionSeries.Overlay>
-            ) : null}
-          </React.Fragment>
-        ))}
-      </TransitionSeries>
+              ) : seg.overlayAfterFrames > 0 ? (
+                <TransitionSeries.Overlay durationInFrames={seg.overlayAfterFrames}>
+                  <LightLeakOverlay
+                    seed={seg.overlayAfterStyle === 'light_leak_neon' ? 5 : 2}
+                    hueShift={seg.overlayAfterStyle === 'light_leak_neon' ? 240 : 0}
+                  />
+                </TransitionSeries.Overlay>
+              ) : null}
+            </React.Fragment>
+          ))}
+        </TransitionSeries>
+      </AbsoluteFill>
     </AbsoluteFill>
   );
 };

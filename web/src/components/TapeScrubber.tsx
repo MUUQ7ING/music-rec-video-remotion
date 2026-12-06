@@ -1,6 +1,7 @@
 import { editingRatio } from './workstation3d/coordinates';
 import { shortcutAria, useShortcuts } from '../state/shortcuts';
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { snapTimeToBeat } from '../../../remotion/src/utils/beatAlign';
 import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { fmtSec, parseSec } from '../utils/time';
 import { IconKey } from './ui/IconKey';
@@ -48,7 +49,10 @@ export function TapeScrubber({ previewTransport, clips }: { clips: ReactNode; pr
       const track = trackRef.current;
       if (!handle || !track) return;
       const ratio = editingRatio(track, e, 'x');
-      const sec = Math.round(ratio * total * 10) / 10;
+      const rawSec = ratio * total;
+      const sec = activeBeatMap && !e.altKey
+        ? snapTimeToBeat(rawSec, activeBeatMap)
+        : Math.round(rawSec * 10) / 10;
       setScrubPoint(handle, sec);
     };
     const onUp = () => {
@@ -62,7 +66,7 @@ export function TapeScrubber({ previewTransport, clips }: { clips: ReactNode; pr
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [commitHistoryTransaction, setScrubPoint, total]);
+  }, [activeBeatMap, commitHistoryTransaction, setScrubPoint, total]);
 
   useEffect(() => () => {
     if (draggingHandleRef.current) {
@@ -108,6 +112,7 @@ export function TapeScrubber({ previewTransport, clips }: { clips: ReactNode; pr
         <div
           className="scrubber-handle in"
           data-testid="scrubber-handle-in"
+          title={activeBeatMap ? '拖动吸附强拍 · 按住 Alt 临时关闭吸附' : undefined}
           style={{ left: `clamp(6px, ${leftPct}%, calc(100% - 6px))` }}
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => {
@@ -122,6 +127,7 @@ export function TapeScrubber({ previewTransport, clips }: { clips: ReactNode; pr
         <div
           className="scrubber-handle out"
           data-testid="scrubber-handle-out"
+          title={activeBeatMap ? '拖动吸附强拍 · 按住 Alt 临时关闭吸附' : undefined}
           style={{ left: `clamp(6px, ${rightPct}%, calc(100% - 6px))` }}
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => {

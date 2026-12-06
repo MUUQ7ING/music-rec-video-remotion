@@ -10,7 +10,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import type { HudStyleParams, IntroConfig, LyricsFile, SongClip, SongItem } from '../types';
+import type { BeatMap, HudStyleParams, IntroConfig, LyricsFile, SongClip, SongItem } from '../types';
 import {
   computeReasonTimeline,
   pad2,
@@ -19,6 +19,7 @@ import {
 } from '../utils/time';
 import { createAudioEnvelope } from '../utils/audioEnvelope';
 import { AudioAnalysisProvider } from '../utils/audioAnalysisContext';
+import { BeatMapProvider } from '../utils/beatMapContext';
 import { resolveEffectsState } from '../effects/registry';
 import { BackgroundBlur, IntroCard, PagedCopy } from './IntroCard';
 import { MediaLayers, WakeOverlay, WarningOverlay, computeWakeEnvelope, isActiveSpan, spanFade, type WakeStyle } from './SegmentOverlays';
@@ -109,6 +110,39 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       cancelled = true;
     };
   }, [lyricsUrl, song.title]);
+
+  const [beatMap, setBeatMap] = useState<BeatMap | null>(null);
+  const beatUrl = useMemo(
+    () => (song.beat_path ? resolveAssetUrl(song.beat_path, mediaBaseUrl) : ''),
+    [song.beat_path, mediaBaseUrl],
+  );
+
+  useEffect(() => {
+    if (!beatUrl) {
+      setBeatMap(null);
+      return;
+    }
+    const handle = delayRender(`Loading beat map for ${song.title}`);
+    let cancelled = false;
+    fetch(beatUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: BeatMap | null) => {
+        if (!cancelled) {
+          setBeatMap(data && Array.isArray(data.beats) ? data : null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBeatMap(null);
+        }
+      })
+      .finally(() => {
+        continueRender(handle);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [beatUrl, song.title]);
 
   const activeStart = clipOverride ? clipOverride.start : song.start;
   const activeReason =
@@ -312,6 +346,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   }, [mediaAudioUrl, hud.showBottomBar, hud.showSpectrum, visualEffect, visualModifiers, isCoverMode]);
 
   return (
+    <BeatMapProvider beatMap={beatMap}>
     <AudioAnalysisProvider
       audioSrc={mediaAudioUrl}
       startSec={startSec}
@@ -475,5 +510,6 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       )}
     </AbsoluteFill>
     </AudioAnalysisProvider>
+    </BeatMapProvider>
   );
 };

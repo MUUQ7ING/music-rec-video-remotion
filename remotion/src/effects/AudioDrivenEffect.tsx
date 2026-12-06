@@ -7,6 +7,8 @@ import {
 } from '@remotion/media-utils';
 import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
 import { canDecodeAudioUrl } from '../utils/audioSources';
+import { useBeatMap } from '../utils/beatMapContext';
+import { beatEnvelope } from '../utils/beatPulse';
 import {
   useAudioAnalysisContext,
   type SpectrumRequest,
@@ -90,6 +92,7 @@ const AudioDrivenEffectLayers: React.FC<
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
+  const beatMap = useBeatMap();
   const audioFrame = Math.max(0, frame + Math.round(startSec * fps));
 
   let bassEnergy = 0;
@@ -240,6 +243,8 @@ const AudioDrivenEffectLayers: React.FC<
         bassEnergy={bassEnergy}
         beatStrength={params.beat_strength}
         coverPulse={coverPulse}
+        startSec={startSec}
+        params={params}
       >
         {children}
       </BeatPulseLayer>
@@ -276,7 +281,19 @@ const AudioDrivenEffectLayers: React.FC<
   const coverTilt = float3d
     ? ` perspective(1200px) rotateX(${Math.cos(timeSec * 0.55) * 6}deg) rotateY(${Math.sin(timeSec * 0.7) * 9}deg)`
     : '';
-  const coverBeat = animateBeat ? (bassEnergy * 0.1 * params.beat_strength) / 100 : 0;
+  const hasBeatMap = Boolean(beatMap && beatMap.beats.length > 0);
+  const coverBeat = !animateBeat
+    ? 0
+    : hasBeatMap
+      ? beatEnvelope(startSec + timeSec, beatMap, {
+          decayMs: params.beat_decay,
+          accent: params.beat_accent,
+          leadMs: params.beat_lead,
+          fps,
+        }).pulse *
+        0.06 *
+        (params.beat_strength / 100)
+      : (bassEnergy * 0.1 * params.beat_strength) / 100;
 
   if (mode === 'waveform_aura') {
     return (
@@ -315,8 +332,13 @@ const AudioDrivenEffectLayers: React.FC<
 
 export const AudioDrivenEffect: React.FC<AudioDrivenEffectProps> = (props) => {
   const ctx = useAudioAnalysisContext();
+  const beatMap = useBeatMap();
   if (!canDecodeAudioUrl(props.audioSrc)) {
-    if (props.mode === 'waveform_aura' || props.mode === 'cyber_hud') {
+    if (
+      props.mode === 'waveform_aura' ||
+      props.mode === 'cyber_hud' ||
+      (props.mode === 'beat_pulse' && beatMap && beatMap.beats.length > 0)
+    ) {
       return <AudioDrivenEffectLayers {...props} audioData={null} dataOffsetInSeconds={0} />;
     }
     return <AbsoluteFill>{props.children}</AbsoluteFill>;

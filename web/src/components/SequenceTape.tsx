@@ -94,10 +94,12 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
   onSeek: (frame: number) => void;
 }) {
   const position = useSyncExternalStore(positionStore.subscribe, positionStore.getSnapshot);
+  const { alignSegmentJunction, alignAllJunctions } = useStudioStore();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const projectedDrag = useRef<number | null>(null);
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
   const [viewWindow, setViewWindow] = useState<{ start: number; end: number } | null>(null);
+  const [aligning, setAligning] = useState(false);
   const selected = segments[selectedIndex];
   const zoomClip = zoomed ? selected : undefined;
 
@@ -159,10 +161,47 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     return `${fmtSec(frame / fps)} · ${segment.song.title} · Clip ${segment.clipIndex + 1}${inTransition ? ' · Transition' : ''}`;
   };
 
+  const visibleJunctions = useMemo(() => {
+    const items: Array<{ index: number; frame: number; label: string }> = [];
+    for (let i = 0; i < segments.length - 1; i++) {
+      const segA = segments[i];
+      const segB = segments[i + 1];
+      if (!segA || !segB || segA.blackAfterFrames > 0) continue;
+      const junctionFrame = segA.revealFrame ?? segA.next;
+      if (junctionFrame < firstFrame || junctionFrame > endFrame) continue;
+      items.push({
+        index: i,
+        frame: junctionFrame,
+        label: `${segA.song.title} → ${segB.song.title}`,
+      });
+    }
+    return items;
+  }, [endFrame, firstFrame, segments]);
+
+  const handleAlignOne = async (index: number) => {
+    if (aligning) return;
+    setAligning(true);
+    try {
+      await alignSegmentJunction(index);
+    } finally {
+      setAligning(false);
+    }
+  };
+
+  const handleAlignAll = async () => {
+    if (aligning) return;
+    setAligning(true);
+    try {
+      await alignAllJunctions();
+    } finally {
+      setAligning(false);
+    }
+  };
+
   return (
     <>
-      <div className="tape-readout mono print-legend">
-        TAPE
+      <div className="tape-readout mono print-legend" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span>TAPE</span>
         {wheelZoom > 1.05 && (
           <button
             type="button"
@@ -171,7 +210,6 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
             title="点击恢复 1× 全览（滚轮缩放，Shift+滚轮平移）"
             onClick={() => setViewWindow(null)}
             style={{
-              marginLeft: 8,
               padding: '0 5px',
               display: 'inline-flex',
               alignItems: 'center',
@@ -186,6 +224,32 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           >
             <span>{wheelZoom.toFixed(1)}x</span>
             <RotateCcw size={10} strokeWidth={2} aria-hidden="true" />
+          </button>
+        )}
+        {segments.length > 1 && (
+          <button
+            type="button"
+            className="mono"
+            data-testid="align-all-junctions-btn"
+            title="将所有交接点对齐到前后两首歌的强拍（单次可撤销）"
+            disabled={aligning}
+            onClick={() => void handleAlignAll()}
+            style={{
+              marginLeft: 'auto',
+              padding: '1px 7px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              border: '1px solid var(--border-strong)',
+              borderRadius: 3,
+              background: 'transparent',
+              color: 'inherit',
+              fontSize: 10,
+              cursor: aligning ? 'wait' : 'pointer',
+              opacity: aligning ? 0.6 : 1,
+            }}
+          >
+            全部交接对拍
           </button>
         )}
       </div>
@@ -253,6 +317,47 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           <output className="sequence-tape-hint" aria-hidden="true">{describe(hoverFrame)}</output>
         )}
       </div>
+      {visibleJunctions.length > 0 && (
+        <div
+          className="sequence-junction-bar"
+          data-testid="sequence-junction-bar"
+          style={{
+            position: 'relative',
+            height: 20,
+            marginTop: 4,
+          }}
+        >
+          {visibleJunctions.map((j) => (
+            <button
+              key={j.index}
+              type="button"
+              className="mono"
+              data-testid={`align-junction-btn-${j.index}`}
+              title={`交接 ${j.index + 1} 对拍：${j.label}`}
+              disabled={aligning}
+              onClick={() => void handleAlignOne(j.index)}
+              style={{
+                position: 'absolute',
+                left: `clamp(18px, ${percent(j.frame)}, calc(100% - 18px))`,
+                top: 0,
+                transform: 'translateX(-50%)',
+                padding: '1px 5px',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 3,
+                background: 'var(--panel-bg, transparent)',
+                color: 'inherit',
+                fontSize: 10,
+                lineHeight: '14px',
+                whiteSpace: 'nowrap',
+                cursor: aligning ? 'wait' : 'pointer',
+                opacity: aligning ? 0.6 : 0.9,
+              }}
+            >
+              对拍
+            </button>
+          ))}
+        </div>
+      )}
     </>
   );
 }

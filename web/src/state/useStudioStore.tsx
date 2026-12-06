@@ -87,6 +87,8 @@ import {
 import type { HudDraft, HudScope } from './hudPreset';
 import { applyStagePreset, type StageEdit } from './useStagePresetDraft';
 import { cleanHudParams } from '../../../remotion/src/utils/hudStyle';
+import { alignJunction } from '../../../remotion/src/utils/beatAlign';
+import { expandPlaylistSegments } from '../../../remotion/src/utils/segments';
 import { applyFxToSong, stageSelection, type FxEdit, type FxPreset, type FxSelection } from './fxPreset';
 import { getDirectVideoUrl, songSearchQuery, UNKNOWN_ARTIST, UNTITLED_SONG } from '../utils/songSearch';
 
@@ -449,6 +451,8 @@ export interface StudioStoreContextValue {
   refetchLyrics: () => Promise<void>;
   importLocalLyrics: (file: File) => Promise<void>;
   reanalyzeBeats: (opts?: { bpm?: number | null; beat_shift?: number }) => Promise<BeatMap | null>;
+  alignSegmentJunction: (junctionSegmentIndex: number) => Promise<boolean>;
+  alignAllJunctions: () => Promise<number>;
   updateActiveSongField: <K extends keyof SongItem>(key: K, value: SongItem[K]) => void;
   bindMusicSong: (provider: MusicSearchProvider, match: MusicSongMatch, expectedSong: SongItem) => Promise<boolean>;
   setClipVisualEffect: (value: string) => void;
@@ -1329,6 +1333,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [seekTo, updateActiveClip],
   );
 
+  const formatClipSec = useCallback((sec: number): string => {
+    if (!Number.isFinite(sec)) return '0:00.0';
+    const clamped = Math.max(0, sec);
+    if (Math.abs(clamped * 10 - Math.round(clamped * 10)) <= 1e-3) {
+      return fmtSec(clamped);
+    }
+    const ms = Math.round(clamped * 1000);
+    const m = Math.floor(ms / 60000);
+    const rem = ((ms % 60000) / 1000).toFixed(3).replace(/0+$/, '');
+    const padded = parseFloat(rem) < 10 ? `0${rem}` : rem;
+    return `${m}:${padded}`;
+  }, []);
+
   const setScrubPoint = useCallback(
     (which: 'in' | 'out', sec: number) => {
       let targetSeek = sec;
@@ -1342,11 +1359,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           end = Math.max(sec, start + 0.5);
           targetSeek = end;
         }
-        return { ...clip, start: fmtSec(start), end: fmtSec(end) };
+        return { ...clip, start: formatClipSec(start), end: formatClipSec(end) };
       });
       seekTo(targetSeek);
     },
-    [seekTo, updateActiveClip],
+    [formatClipSec, seekTo, updateActiveClip],
   );
 
   const setClipReason = useCallback(
@@ -1640,6 +1657,185 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     await queued;
     return result;
   }, [executeSave, notify, notifyError, updateSongAt]);
+
+  const loadSongBeatMap = useCallback(async (songIndex: number): Promise<BeatMap | null> => {
+    const current = playlistRef.current;
+    const song = (current.songs || [])[songIndex];
+    if (!song || (!song.has_beat && !song.beat_path)) return null;
+    const projectId = String(current.project_id ?? 'default');
+    const songKey = song.song_id || String(songIndex);
+    const cacheKey = `${projectId}:${songKey}:${song.beat_path || ''}:${song.has_beat ? 1 : 0}:${song.bpm ?? ''}:${song.beat_shift || 0}:${beatVersion}`;
+    if (beatMapCacheRef.current.has(cacheKey)) {
+      return beatMapCacheRef.current.get(cacheKey) ?? null;
+    }
+    try {
+      const map = await getBeats(songIndex);
+      beatMapCacheRef.current.set(cacheKey, map);
+      return map;
+    } catch {
+      return null;
+    }
+  }, [beatVersion]);
+
+  const alignSegmentJunction = useCallback(async (junctionSegmentIndex: number): Promise<boolean> => {
+    const current = playlistRef.current;
+    const fps = current.fps || 60;
+    const segments = expandPlaylistSegments(current, fps);
+    const segA = segments[junctionSegmentIndex];
+    const segB = segments[junctionSegmentIndex + 1];
+    if (!segA || !segB || segA.blackAfterFrames > 0) return false;
+
+    const [beatMapA, beatMapB] = await Promise.all([
+      loadSongBeatMap(segA.songIndex),
+      segB.songIndex === segA.songIndex ? loadSongBeatMap(segA.songIndex) : loadSongBeatMap(segB.songIndex),
+    ]);
+    if (!beatMapA && !beatMapB) {
+      notify('当前交接曲目暂无节拍地图');
+      return false;
+    }
+
+    const latest = playlistRef.current;
+    const songs = latest.songs || [];
+    const songA = songs[segA.songIndex];
+    const songB = songs[segB.songIndex];
+    if (!songA || !songB) return false;
+
+    const clipsA = getEffectiveClips(songA);
+    const clipsB = segB.songIndex === segA.songIndex ? clipsA : getEffectiveClips(songB);
+    const clipA = clipsA[segA.clipIndex];
+    const clipB = clipsB[segB.clipIndex];
+    if (!clipA || !clipB) return false;
+
+    const style = segA.overlayAfterFrames > 0 ? segA.overlayAfterStyle : segA.transitionAfterStyle;
+    const { aEnd, bStart } = alignJunction(
+      clipA,
+      clipB,
+      beatMapA,
+      beatMapB,
+      style,
+      segA.transitionAfterFrames,
+      fps,
+    );
+
+    const nextAEnd = formatClipSec(aEnd);
+    const nextBStart = formatClipSec(bStart);
+    if (clipA.end === nextAEnd && clipB.start === nextBStart) {
+      notify('该交接点已对齐强拍');
+      return true;
+    }
+
+    const nextSongs = songs.map((song, idx) => {
+      if (idx === segA.songIndex && idx === segB.songIndex) {
+        const updated = clipsA.map((c, cIdx) => {
+          if (cIdx === segA.clipIndex) return transferClipToken(c, { ...c, end: nextAEnd });
+          if (cIdx === segB.clipIndex) return transferClipToken(c, { ...c, start: nextBStart });
+          return c;
+        });
+        return transferSongToken(song, applyClipsToSong(song, updated));
+      }
+      if (idx === segA.songIndex) {
+        const updated = clipsA.map((c, cIdx) =>
+          cIdx === segA.clipIndex ? transferClipToken(c, { ...c, end: nextAEnd }) : c,
+        );
+        return transferSongToken(song, applyClipsToSong(song, updated));
+      }
+      if (idx === segB.songIndex) {
+        const updated = clipsB.map((c, cIdx) =>
+          cIdx === segB.clipIndex ? transferClipToken(c, { ...c, start: nextBStart }) : c,
+        );
+        return transferSongToken(song, applyClipsToSong(song, updated));
+      }
+      return song;
+    });
+
+    commitPlaylist({ ...latest, songs: nextSongs }, true);
+    notify(`已对拍：${songA.title} → ${songB.title}`, 'success');
+    return true;
+  }, [commitPlaylist, formatClipSec, loadSongBeatMap, notify]);
+
+  const alignAllJunctions = useCallback(async (): Promise<number> => {
+    const initial = playlistRef.current;
+    const fps = initial.fps || 60;
+    const segments = expandPlaylistSegments(initial, fps);
+    if (segments.length < 2) return 0;
+
+    const uniqueSongIndices = Array.from(new Set(segments.map((s) => s.songIndex)));
+    const loadedMaps = await Promise.all(
+      uniqueSongIndices.map(async (songIdx) => [songIdx, await loadSongBeatMap(songIdx)] as const),
+    );
+    const beatMaps = new Map<number, BeatMap | null>(loadedMaps);
+
+    const latest = playlistRef.current;
+    const songs = latest.songs || [];
+    const clipsBySong = new Map<number, SongClip[]>();
+    const getSongClips = (songIdx: number): SongClip[] => {
+      let list = clipsBySong.get(songIdx);
+      if (!list) {
+        list = getEffectiveClips(songs[songIdx]);
+        clipsBySong.set(songIdx, list);
+      }
+      return list;
+    };
+
+    let alignedCount = 0;
+    let changed = false;
+
+    for (let i = 0; i < segments.length - 1; i++) {
+      const segA = segments[i];
+      const segB = segments[i + 1];
+      if (!segA || !segB || segA.blackAfterFrames > 0) continue;
+      const beatMapA = beatMaps.get(segA.songIndex) ?? null;
+      const beatMapB = beatMaps.get(segB.songIndex) ?? null;
+      if (!beatMapA && !beatMapB) continue;
+
+      const clipsA = getSongClips(segA.songIndex);
+      const clipsB = getSongClips(segB.songIndex);
+      const clipA = clipsA[segA.clipIndex];
+      const clipB = clipsB[segB.clipIndex];
+      if (!clipA || !clipB) continue;
+
+      const style = segA.overlayAfterFrames > 0 ? segA.overlayAfterStyle : segA.transitionAfterStyle;
+      const { aEnd, bStart } = alignJunction(
+        clipA,
+        clipB,
+        beatMapA,
+        beatMapB,
+        style,
+        segA.transitionAfterFrames,
+        fps,
+      );
+
+      const nextAEnd = formatClipSec(aEnd);
+      const nextBStart = formatClipSec(bStart);
+      alignedCount += 1;
+      if (clipA.end !== nextAEnd) {
+        clipsA[segA.clipIndex] = transferClipToken(clipA, { ...clipA, end: nextAEnd });
+        changed = true;
+      }
+      if (clipB.start !== nextBStart) {
+        clipsB[segB.clipIndex] = transferClipToken(clipB, { ...clipB, start: nextBStart });
+        changed = true;
+      }
+    }
+
+    if (alignedCount === 0) {
+      notify('没有可对拍的交接（请先确保曲目已生成节拍地图）');
+      return 0;
+    }
+
+    if (changed) {
+      const nextSongs = songs.map((song, idx) => {
+        const updatedClips = clipsBySong.get(idx);
+        return updatedClips ? transferSongToken(song, applyClipsToSong(song, updatedClips)) : song;
+      });
+      historyStore.beginTransaction();
+      commitPlaylist({ ...latest, songs: nextSongs }, true);
+      historyStore.commitTransaction();
+    }
+
+    notify(`已完成 ${alignedCount} 处交接对拍`, 'success');
+    return alignedCount;
+  }, [commitPlaylist, formatClipSec, historyStore, loadSongBeatMap, notify]);
 
   const updateActiveSongField = useCallback(
     <K extends keyof SongItem>(key: K, value: SongItem[K]) => {
@@ -2654,6 +2850,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     refetchLyrics,
     importLocalLyrics: syncLyrics,
     reanalyzeBeats,
+    alignSegmentJunction,
+    alignAllJunctions,
     updateActiveSongField,
     bindMusicSong,
     setClipVisualEffect,
@@ -2791,6 +2989,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     refetchLyrics,
     syncLyrics,
     reanalyzeBeats,
+    alignSegmentJunction,
+    alignAllJunctions,
     updateActiveSongField,
     bindMusicSong,
     setClipVisualEffect,
