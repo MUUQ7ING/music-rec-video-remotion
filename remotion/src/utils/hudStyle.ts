@@ -193,6 +193,7 @@ export interface HudStyleConfig {
   barTextShadow: string;
   progressTrackColor: string;
   progressFillColor: string;
+  accentColor: string;
   titleFontSize: number;
   lyricScale: number;
   showIndex: boolean;
@@ -308,7 +309,7 @@ export function buildSoftBarTextShadow(isBright: boolean, boost?: ShadowBoost): 
 }
 
 export function resolveHudStyle(
-  song: Pick<SongItem, 'detected_bright' | 'shadow_boost' | 'hud_style'>,
+  song: Pick<SongItem, 'detected_bright' | 'shadow_boost' | 'hud_style' | 'palette'>,
   playlistHud?: HudStyleParams | null,
   overrides?: Partial<HudStyleConfig>,
 ): HudStyleConfig {
@@ -339,6 +340,17 @@ export function resolveHudStyle(
   const borderAlpha = +(params.bar_border_opacity / 100).toFixed(3);
 
   const hasExplicitTitleColor = rawMerged.title_color !== undefined;
+  const hasExplicitIndexColor = rawMerged.index_color !== undefined;
+  const paletteAccent = song.palette?.accent;
+  const accentColor = hasExplicitIndexColor
+    ? params.index_color
+    : paletteAccent || preset.progressFill;
+  const indexColor = hasExplicitIndexColor
+    ? params.index_color
+    : paletteAccent || params.index_color;
+  const progressFillColor = hasExplicitIndexColor
+    ? params.index_color
+    : paletteAccent || preset.progressFill;
   const barTextColor = hasExplicitTitleColor ? params.title_color : preset.textPrimary;
 
   const base: HudStyleConfig = {
@@ -346,7 +358,7 @@ export function resolveHudStyle(
     cardPreset: params.card_preset,
     textMotion: params.text_motion,
     fontFamily: HUD_FONT_FAMILIES[params.font_preset] ?? DEFAULT_HUD_FONT,
-    indexColor: params.index_color,
+    indexColor,
     indexFontSize: params.index_size,
     indexShadow: buildTextShadow(params.shadow_style, params.shadow_strength, isIndexBright, boost, false, false),
     reasonColor: params.reason_color,
@@ -367,7 +379,8 @@ export function resolveHudStyle(
     barTertiaryColor: preset.textTertiary,
     barTextShadow: buildTextShadow(params.shadow_style, params.shadow_strength, isBottomBright, boost, true, isLightCard),
     progressTrackColor: preset.progressTrack,
-    progressFillColor: preset.progressFill,
+    progressFillColor,
+    accentColor,
     titleFontSize: params.title_size,
     lyricScale: params.lyric_scale / 100,
     showIndex: params.show_index,

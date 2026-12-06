@@ -23,10 +23,11 @@ def cancel_remotion_render():
 
 class RemotionRenderRequest(BaseModel):
     output_name: Optional[str] = None
+    grain: bool = False
 
 
 @router.post("/api/remotion/render")
 def remotion_render_api(req: RemotionRenderRequest):
-    if not remotion_runner.start_render(req.output_name):
+    if not remotion_runner.start_render(req.output_name, grain=req.grain):
         return error_response(400, "当前已有任务在进行中，请稍候")
     return {"status": "started", "message": "已在后台启动 Remotion 全片渲染"}

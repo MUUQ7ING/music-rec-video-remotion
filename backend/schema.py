@@ -117,7 +117,7 @@ class TransitionConfig(BaseModel):
 
     model_config = ConfigDict(extra="allow", allow_inf_nan=False)
 
-    video_style: str = "cross_dissolve"  # cross_dissolve | blur_slide | zoom_blur | cross_zoom | dip_to_black | flash_white | slide | wipe | flip | none
+    video_style: str = "cross_dissolve"  # cross_dissolve | light_leak | light_leak_neon | whip_pan | curtain_split | blur_slide | zoom_blur | cross_zoom | color_flood | cover_match | title_mask | lyric_glow | dip_to_black | flash_white | slide | wipe | flip | none
     video_duration: float = 0.6
     audio_duration: float = 0.8
     video_beats: float | None = Field(default=None, ge=0.25, le=8, allow_inf_nan=False)

@@ -42,6 +42,9 @@ export type TransitionStyle =
   | 'blur_slide'
   | 'zoom_blur'
   | 'cross_zoom'
+  | 'color_flood'
+  | 'cover_match'
+  | 'title_mask'
   | 'lyric_glow'
   | 'dip_to_black'
   | 'flash_white'
@@ -208,6 +211,9 @@ export const TRANSITION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'blur_slide', label: '动态模糊滑入 (Blur Slide)' },
   { value: 'zoom_blur', label: '缩放模糊切入 (Zoom Blur)' },
   { value: 'cross_zoom', label: '交叉变焦 (Cross Zoom)' },
+  { value: 'color_flood', label: '主色涌入 (Color Flood)' },
+  { value: 'cover_match', label: '封面形变 (Cover Match)' },
+  { value: 'title_mask', label: '歌名遮罩 (Title Mask)' },
   { value: 'lyric_glow', label: '发光歌词 (Lyric Glow)' },
   { value: 'dip_to_black', label: '黑场过渡 (Dip Black)' },
   { value: 'flash_white', label: '闪白转场 (Flash White)' },

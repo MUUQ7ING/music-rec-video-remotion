@@ -4,6 +4,7 @@ import type { MediaUtilsAudioData } from '@remotion/media-utils';
 import type { ResolvedVisualParams } from '../utils/visualParams';
 import { useBeatMap } from '../utils/beatMapContext';
 import { beatEnvelope, shake } from '../utils/beatPulse';
+import { inOutSine } from '../utils/motion';
 import { AuraWaveform, HudSpectrum } from '../components/StageWaveforms';
 
 export interface WaveformInput {
@@ -366,18 +367,19 @@ export const CyberHudStage: React.FC<{
           </defs>
           {Array.from({ length: particleCount }).map((_, i) => {
             const angle = random(`pa-${i}`) * Math.PI * 2;
-            const speed = 0.08 + random(`ps-${i}`) * 0.16;
-            const phase = (random(`pp-${i}`) + timeSec * speed) % 1;
+            const speed = 0.06 + random(`ps-${i}`) * 0.12;
+            const rawPhase = (random(`pp-${i}`) + timeSec * speed) % 1;
+            const phase = inOutSine(rawPhase);
             const bin = Math.min(frequencies.length - 1, (i % 40) + 1);
             const freqVal = frequencies[bin] ?? 0;
             const energy = Math.min(1, Math.pow(freqVal * 2.2, 0.7));
 
-            const dist = 190 + phase * 620 + bassEnergy * 38;
+            const dist = 190 + phase * 480 + bassEnergy * 32;
             const cx = width / 2 + Math.cos(angle) * dist * 1.35;
             const cy = 440 + Math.sin(angle) * dist * 0.72;
             const baseR = 3 + random(`pr-${i}`) * 5.5;
             const r = baseR * (0.75 + energy * 1.45 + bassEnergy * 0.45);
-            const lifeAlpha = Math.sin(phase * Math.PI);
+            const lifeAlpha = Math.sin(rawPhase * Math.PI);
             const opacity = Math.min(0.95, lifeAlpha * (0.32 + energy * 0.68));
 
             return (

@@ -1,5 +1,12 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill, random, useCurrentFrame, useVideoConfig } from 'remotion';
+import { inOutSine } from '../utils/motion';
+
+function smoothWave(phase: number): number {
+  const cycle = ((phase % 2) + 2) % 2;
+  const tri = cycle <= 1 ? cycle : 2 - cycle;
+  return inOutSine(tri) * 2 - 1;
+}
 
 interface ParticleSpec {
   id: number;
@@ -59,9 +66,11 @@ export const BackgroundParticles: React.FC<{
   return (
     <AbsoluteFill data-testid="background-particles" style={{ pointerEvents: 'none' }}>
       {particles.slice(0, visibleCount).map((p) => {
-        const rawY = (p.yOffset - t * p.speed * speed) % 112;
-        const yPct = rawY < -12 ? rawY + 112 : rawY;
-        const xDriftPx = Math.sin(t * p.driftFreq * Math.max(0.15, speed) + p.id) * p.driftAmp;
+        const speedFactor = Math.max(0.15, speed);
+        const yWave = smoothWave(t * p.speed * 0.04 * speedFactor + p.id * 0.37);
+        const yPct = p.yOffset + yWave * (p.isBokeh ? 7.5 : 11.5);
+        const xWave = smoothWave(t * p.driftFreq * 0.32 * speedFactor + p.id * 0.61);
+        const xDriftPx = xWave * p.driftAmp * 0.65;
         const shimmer = p.isBokeh ? midEnergy * 0.2 : highEnergy * 0.25;
         const opacity = Math.min(0.8, p.baseOpacity * (0.9 + shimmer));
         const warmTint =

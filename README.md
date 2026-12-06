@@ -48,8 +48,9 @@ music-rec-video/
 │   ├── preprocess.py               ←    1:1 封面裁剪,EBU R128 响度归一化(-14 LUFS)
 │   ├── lyrics.py                   ←    YRC 毫秒级逐词与 LRC 双语歌词解析,SRT 导出
 │   ├── overlay_assets.py           ←    片段叠加素材（图片/GIF/视频）内容哈希存储与校验
-│   ├── analyze_visuals.py          ←    画面分区亮度分析,用于文字阴影的自适应对比度
-│   └── beatmap.py                  ←    纯 NumPy 节拍地图分析(BPM/强拍/乐句/Drop/Break,缓存至 processed/beats/)
+│   ├── analyze_visuals.py          ←    画面分区亮度分析与封面主色板(palette)回填
+│   ├── beatmap.py                  ←    纯 NumPy 节拍地图(BPM/强拍/乐句/Drop/Break/高潮段/Camelot 调性)
+│   └── stems.py                    ←    按需 150 Hz 低/高频分轨(用于 DJ 式低频交换)
 ├── web/                            ← React + TypeScript 工作台(Teenage Engineering 工业风)
 │   ├── src/                        ←    组件、状态管理、样式与快捷键
 │   │   ├── components/HudCompanion.tsx ← MRV-03 卡片副机:合辑全局 / 单曲卡片布局、材质、字体与动效
@@ -75,9 +76,10 @@ music-rec-video/
 │       │   ├── audioSources.ts     ←    可解码音频来源判定
 │       │   ├── visualParams.ts     ←    37 项视觉动效参数范围与默认值解析
 │       │   ├── hudStyle.ts         ←    HUD 卡片样式解析（布局形态、材质、字体、动效）
-│       │   └── customTransitions.tsx ← 纯 CSS GPU 合成转场(甩镜、帷幕、模糊、变焦、闪白、黑场)
+│       │   └── customTransitions.tsx ← 纯 CSS GPU 合成转场(含甩镜/帷幕/模糊/变焦/闪白/黑场/color_flood/cover_match/title_mask)
 │       └── components/
-│           ├── PlaylistVideo.tsx   ← TransitionSeries 主时间线、切入黑屏与漏光叠加编排
+│           ├── PlaylistVideo.tsx   ← TransitionSeries 主时间线、切入黑屏、漏光叠加、吸气/全舞台冲击与音效层编排
+│           ├── TransitionSfxLayer.tsx ← 转场音效层(whoosh / riser + impact,按揭开帧对齐)
 │           ├── LightLeakOverlay.tsx ← 基于 @remotion/effects 的透明滤色(screen)漏光层
 │           ├── LyricGlowTransition.tsx ← 歌词流光入场转场
 │           ├── SegmentOverlays.tsx ← 片段媒体叠加（图片/GIF/视频）、入场预警与苏醒入场动效
@@ -90,7 +92,10 @@ music-rec-video/
 │           ├── StageWaveforms.tsx  ← 波形光环（流光/脉冲/双线）、HUD 频谱、环形频谱、LED 矩阵、霓虹丝带
 │           ├── FlowLyricsStage.tsx ← 流光(Flow)逐词动力学歌词舞台,支持 YRC 精确时间戳
 │           └── VisualEffects.tsx   ← 舞台与 14 项可叠加修饰器合成编排
-├── scripts/export_types.py         ← 从 backend/schema.py 生成前后端共享的 TypeScript 类型
+├── scripts/
+│   ├── export_types.py             ← 从 backend/schema.py 生成前后端共享的 TypeScript 类型
+│   ├── generate_sfx.py             ← 确定性合成转场音效(whoosh/riser/impact)到 remotion/public/sfx/
+│   └── qa_junctions.py             ← 自动审片脚本:生成交接揭开帧 QA 条带与静止区间检测
 ├── tests/                          ← 后端接口、Schema、类型同步、Remotion 类型检查、Playwright E2E
 ├── playlist.json                   ← 当前歌单配置
 ├── requirements.txt                ← Python 依赖清单

@@ -8,21 +8,26 @@ import {
 } from '@remotion/transitions';
 import { fade } from '@remotion/transitions/fade';
 import { flip } from '@remotion/transitions/flip';
-import type { PlaylistVideoProps } from '../types';
+import type { PlaylistVideoProps, SongItem } from '../types';
 import {
   cssBlurSlide,
+  cssColorFlood,
+  cssCoverMatch,
   cssCrossZoom,
   cssCurtainSplit,
   cssDipToBlack,
   cssFlashWhite,
+  cssTitleMask,
   cssWhipPan,
   cssZoomBlur,
 } from '../utils/customTransitions';
 import { expandPlaylistSegments } from '../utils/segments';
 import { glide, impulse } from '../utils/motion';
+import { resolveAssetUrl } from '../utils/time';
 import { LightLeakOverlay } from './LightLeakOverlay';
 import { PagedCopy } from './IntroCard';
 import { SongSegment } from './SongSegment';
+import { TransitionSfxLayer } from './TransitionSfxLayer';
 
 const BlackInterlude: React.FC<{ text?: string; fadeFrames: number; holdFrames: number }> = ({
   text,
@@ -41,8 +46,18 @@ const BlackInterlude: React.FC<{ text?: string; fadeFrames: number; holdFrames: 
   );
 };
 
+function resolveSongCoverUrl(song: SongItem | undefined, mediaBaseUrl?: string): string {
+  if (!song) return '';
+  return resolveAssetUrl(song.cover_path, mediaBaseUrl) || song.cover_url || '';
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function resolvePresentation(style: string): TransitionPresentation<any> {
+function resolvePresentation(
+  style: string,
+  outgoingSong?: SongItem,
+  incomingSong?: SongItem,
+  mediaBaseUrl?: string,
+): TransitionPresentation<any> {
   switch (style) {
     case 'whip_pan':
       return cssWhipPan();
@@ -54,6 +69,21 @@ function resolvePresentation(style: string): TransitionPresentation<any> {
       return cssZoomBlur();
     case 'cross_zoom':
       return cssCrossZoom();
+    case 'color_flood':
+      return cssColorFlood({
+        accentColor: incomingSong?.palette?.accent,
+      });
+    case 'cover_match':
+      return cssCoverMatch({
+        outgoingCoverUrl: resolveSongCoverUrl(outgoingSong, mediaBaseUrl),
+        incomingCoverUrl: resolveSongCoverUrl(incomingSong, mediaBaseUrl),
+        accentColor: incomingSong?.palette?.accent,
+      });
+    case 'title_mask':
+      return cssTitleMask({
+        title: incomingSong?.title,
+        accentColor: incomingSong?.palette?.accent,
+      });
     case 'dip_to_black':
       return cssDipToBlack();
     case 'flash_white':
@@ -188,6 +218,21 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                     playlistHud={playlist.hud_style}
                     audioInFrames={seg.audioInFrames}
                     audioOutFrames={seg.audioOutFrames}
+                    bassSwap={Boolean(playlist.transition?.bass_swap)}
+                    bassSwapOutFrame={
+                      seg.revealFrame !== null &&
+                      flatIdx < segments.length - 1 &&
+                      segments[flatIdx + 1].songIndex !== seg.songIndex
+                        ? seg.revealFrame - seg.startFrame
+                        : null
+                    }
+                    bassSwapInFrame={
+                      flatIdx > 0 &&
+                      segments[flatIdx - 1].revealFrame !== null &&
+                      segments[flatIdx - 1].songIndex !== seg.songIndex
+                        ? segments[flatIdx - 1].revealFrame! - seg.startFrame
+                        : null
+                    }
                     mediaBaseUrl={mediaBaseUrl}
                     meterMix={meterMix}
                   />
@@ -217,7 +262,12 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                 </>
               ) : seg.transitionAfterFrames > 0 ? (
                 <TransitionSeries.Transition
-                  presentation={resolvePresentation(seg.transitionAfterStyle)}
+                  presentation={resolvePresentation(
+                    seg.transitionAfterStyle,
+                    seg.song,
+                    segments[flatIdx + 1]?.song,
+                    mediaBaseUrl,
+                  )}
                   timing={resolveTiming(
                     seg.transitionAfterStyle,
                     seg.transitionAfterFrames,
@@ -236,6 +286,12 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
           ))}
         </TransitionSeries>
       </AbsoluteFill>
+      <TransitionSfxLayer
+        segments={segments}
+        playlist={playlist}
+        fps={fps}
+        mediaBaseUrl={mediaBaseUrl}
+      />
     </AbsoluteFill>
   );
 };

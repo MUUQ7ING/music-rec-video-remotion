@@ -42,9 +42,45 @@ interface SongSegmentProps {
   playlistHud?: HudStyleParams | null;
   audioInFrames?: number;
   audioOutFrames?: number;
+  bassSwap?: boolean;
+  bassSwapInFrame?: number | null;
+  bassSwapOutFrame?: number | null;
   mediaBaseUrl?: string;
   meterMix?: boolean;
   hudOverrides?: Partial<HudStyleConfig>;
+}
+
+export function computeBassSwapLowVolume(
+  frame: number,
+  durationInFrames: number,
+  audioInFrames: number,
+  audioOutFrames: number,
+  bassSwapInFrame: number | null | undefined,
+  bassSwapOutFrame: number | null | undefined,
+): number {
+  let gain = 1;
+  if (typeof bassSwapInFrame === 'number' && Number.isFinite(bassSwapInFrame)) {
+    if (frame < bassSwapInFrame) {
+      gain *= 0;
+    }
+  } else if (audioInFrames > 0 && frame < audioInFrames) {
+    const t = Math.max(0, Math.min(1, frame / audioInFrames));
+    gain *= Math.sin((t * Math.PI) / 2);
+  }
+
+  if (typeof bassSwapOutFrame === 'number' && Number.isFinite(bassSwapOutFrame)) {
+    if (frame >= bassSwapOutFrame - 1) {
+      gain *= 0;
+    }
+  } else {
+    const remaining = durationInFrames - 1 - frame;
+    if (audioOutFrames > 0 && remaining < audioOutFrames) {
+      const t = Math.max(0, Math.min(1, remaining / audioOutFrames));
+      gain *= Math.sin((t * Math.PI) / 2);
+    }
+  }
+
+  return gain;
 }
 
 export const SongSegment: React.FC<SongSegmentProps> = ({
@@ -60,6 +96,9 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   playlistHud,
   audioInFrames = 24,
   audioOutFrames = 48,
+  bassSwap = false,
+  bassSwapInFrame = null,
+  bassSwapOutFrame = null,
   mediaBaseUrl,
   meterMix,
   hudOverrides,
@@ -143,6 +182,55 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       cancelled = true;
     };
   }, [beatUrl, song.title]);
+
+  const [stemUrls, setStemUrls] = useState<{ low: string; high: string } | null>(null);
+  const stemId = useMemo(() => {
+    const explicit = (song.song_id || '').trim();
+    if (explicit) return explicit;
+    if (song.beat_path) {
+      const base = song.beat_path.replace(/^.*\//, '').replace(/\.json$/i, '');
+      if (base) return base;
+    }
+    return '';
+  }, [song.song_id, song.beat_path]);
+  const stemMetaUrl = useMemo(
+    () => (bassSwap && stemId ? resolveAssetUrl(`processed/stems/${stemId}.json`, mediaBaseUrl) : ''),
+    [bassSwap, stemId, mediaBaseUrl],
+  );
+
+  useEffect(() => {
+    if (!stemMetaUrl) {
+      setStemUrls(null);
+      return;
+    }
+    const handle = delayRender(`Loading bass-swap stems for ${song.title}`);
+    let cancelled = false;
+    fetch(stemMetaUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { low?: string; high?: string } | null) => {
+        if (!cancelled) {
+          if (data?.low && data?.high) {
+            setStemUrls({
+              low: resolveAssetUrl(data.low, mediaBaseUrl),
+              high: resolveAssetUrl(data.high, mediaBaseUrl),
+            });
+          } else {
+            setStemUrls(null);
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStemUrls(null);
+        }
+      })
+      .finally(() => {
+        continueRender(handle);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stemMetaUrl, mediaBaseUrl, song.title]);
 
   const activeStart = clipOverride ? clipOverride.start : song.start;
   const activeReason =
@@ -322,6 +410,19 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
     () => createAudioEnvelope(durationInFrames, audioInFrames, audioOutFrames),
     [durationInFrames, audioInFrames, audioOutFrames],
   );
+  const computeLowVolume = useMemo(
+    () => (f: number) =>
+      computeBassSwapLowVolume(
+        f,
+        durationInFrames,
+        audioInFrames,
+        audioOutFrames,
+        bassSwapInFrame,
+        bassSwapOutFrame,
+      ),
+    [durationInFrames, audioInFrames, audioOutFrames, bassSwapInFrame, bassSwapOutFrame],
+  );
+  const useBassSwapStems = Boolean(bassSwap && stemUrls && mediaAudioUrl);
 
   const isCoverMode = song.media_source === 'netease_cover' || Boolean(!videoUrl && audioUrl);
   const shouldAnalyzeAudio = useMemo(() => {
@@ -371,7 +472,8 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
               <OffthreadVideo
                 src={videoUrl}
                 startFrom={startFrom}
-                volume={computeVolume}
+                muted={useBassSwapStems}
+                volume={useBassSwapStems ? 0 : computeVolume}
                 useWebAudioApi={meterMix}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
@@ -385,7 +487,22 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         </AbsoluteFill>
       </BackgroundBlur>
 
-      {!videoUrl && audioUrl ? (
+      {useBassSwapStems && stemUrls ? (
+        <>
+          <Audio
+            src={stemUrls.high}
+            startFrom={startFrom}
+            volume={computeVolume}
+            useWebAudioApi={meterMix}
+          />
+          <Audio
+            src={stemUrls.low}
+            startFrom={startFrom}
+            volume={computeLowVolume}
+            useWebAudioApi={meterMix}
+          />
+        </>
+      ) : !videoUrl && audioUrl ? (
         <Audio
           src={audioUrl}
           startFrom={startFrom}

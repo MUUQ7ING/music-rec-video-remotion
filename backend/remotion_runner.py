@@ -14,6 +14,7 @@ from typing import Optional
 
 from backend import download as download_mod
 from backend import overlay_assets, playlist_service
+from backend import preprocess as preprocess_mod
 from backend.errors import ApiError
 from backend.settings import settings
 from backend.tasks import tasks
@@ -137,7 +138,46 @@ def start_studio() -> dict:
     raise ApiError(504, msg)
 
 
-def worker_render(output_name: Optional[str]) -> None:
+def apply_film_grain(video_path: Path, strength: int = 6) -> bool:
+    """Apply subtle temporal film grain via ffmpeg noise filter and atomically replace video_path."""
+    ffmpeg = preprocess_mod.find_ffmpeg()
+    if not ffmpeg or not video_path.is_file():
+        return False
+
+    tmp_out = video_path.with_suffix(".grain.tmp.mp4")
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-i",
+        str(video_path),
+        "-vf",
+        f"noise=alls={max(1, int(strength))}:allf=t",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "18",
+        "-preset",
+        "fast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "copy",
+        str(tmp_out),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        tmp_out.unlink(missing_ok=True)
+        return False
+    if proc.returncode != 0 or not tmp_out.is_file():
+        tmp_out.unlink(missing_ok=True)
+        return False
+
+    os.replace(tmp_out, video_path)
+    return True
+
+
+def worker_render(output_name: Optional[str], grain: bool = False) -> None:
     with tasks.lock:
         tasks.render_cancelled = False
     try:
@@ -198,6 +238,12 @@ def worker_render(output_name: Optional[str]) -> None:
         if cancelled:
             tasks.log("Remotion 渲染已手动停止")
         elif return_code == 0 and out_file.exists():
+            if grain:
+                tasks.log("正在应用胶片颗粒后期处理 (noise=alls=6:allf=t)...")
+                if apply_film_grain(out_file):
+                    tasks.log("✓ 胶片颗粒后期处理完成")
+                else:
+                    tasks.log("⚠ 胶片颗粒后期处理失败，保留原始渲染成片")
             tasks.set_progress(progress_percent=100)
             tasks.log(f"Remotion 成片导出成功: {out_file}")
         else:
@@ -209,11 +255,11 @@ def worker_render(output_name: Optional[str]) -> None:
             tasks.render_proc = None
 
 
-def start_render(output_name: Optional[str]) -> bool:
+def start_render(output_name: Optional[str], grain: bool = False) -> bool:
     overlay_assets.check_assets(playlist_service.load_playlist())
     return tasks.start_exclusive(
         worker_render,
-        args=(output_name,),
+        args=(output_name, grain),
         label="Remotion 全片渲染中...",
         flag="is_rendering",
     )

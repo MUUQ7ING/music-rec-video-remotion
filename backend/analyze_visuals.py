@@ -17,7 +17,7 @@ from typing import Callable
 
 import numpy as np
 
-from backend.preprocess import find_ffmpeg, find_ffprobe, parse_time_str
+from backend.preprocess import extract_cover_palette, find_ffmpeg, find_ffprobe, parse_time_str
 from backend.schema import SongItem, load_playlist, save_playlist
 
 # Sampled analysis resolution (16:9 scaled down for ultra-fast numpy analysis)
@@ -172,19 +172,32 @@ def analyze_song_visuals(
     project_root: Path,
     log: Callable[[str], None] | None = None,
 ) -> dict:
-    """Run brightness and static-cover analysis for a single song and update its fields."""
+    """Run brightness, static-cover analysis, and cover palette backfill for a single song."""
+    palette_updated = False
+    if song.palette is None and song.cover_path:
+        cover_path = Path(song.cover_path)
+        if not cover_path.is_absolute():
+            cover_path = project_root / cover_path
+        if cover_path.is_file():
+            extracted = extract_cover_palette(cover_path)
+            if extracted is not None:
+                song.palette = extracted
+                palette_updated = True
+                if log:
+                    log(f"Extracted cover palette for {song.title}: {extracted.model_dump()}")
+
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
-        return {}
+        return {"title": song.title, "palette": song.palette.model_dump()} if palette_updated and song.palette else {}
 
     src_rel = song.normalized_path or song.file_path
     if not src_rel:
-        return {}
+        return {"title": song.title, "palette": song.palette.model_dump()} if palette_updated and song.palette else {}
     src_path = Path(src_rel)
     if not src_path.is_absolute():
         src_path = project_root / src_path
     if not src_path.is_file():
-        return {}
+        return {"title": song.title, "palette": song.palette.model_dump()} if palette_updated and song.palette else {}
 
     start_sec = parse_time_str(song.start)
     end_sec = parse_time_str(song.end)
@@ -199,6 +212,8 @@ def analyze_song_visuals(
         "is_static": is_static,
         "mad": mad,
     }
+    if song.palette is not None:
+        summary["palette"] = song.palette.model_dump()
     if log:
         log(f"Analyzed {song.title}: bright={bright}, static={is_static} (MAD={mad})")
     return summary

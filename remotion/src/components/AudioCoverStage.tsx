@@ -11,6 +11,7 @@ import { canDecodeAudioUrl } from '../utils/audioSources';
 import { useAudioAnalysisContext } from '../utils/audioAnalysisContext';
 import { useBeatMap } from '../utils/beatMapContext';
 import { beatEnvelope, shake } from '../utils/beatPulse';
+import { inOutSine } from '../utils/motion';
 import { BackgroundParticles } from './BackgroundParticles';
 import { VinylSleeveCover } from './VinylSleeveCover';
 
@@ -104,10 +105,15 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
     ? `translate3d(${shakeX.toFixed(2)}px, ${shakeY.toFixed(2)}px, 0) scale(${bgScale.toFixed(4)})`
     : `scale(${bgScale.toFixed(4)})`;
 
+  const smoothOsc = (phase: number) => {
+    const cycle = ((phase % 2) + 2) % 2;
+    const tri = cycle <= 1 ? cycle : 2 - cycle;
+    return inOutSine(tri) * 2 - 1;
+  };
   const floatFactor = params.float_intensity / 100;
-  const floatY = float3d ? Math.sin(t * 1.1) * 10 * floatFactor : 0;
-  const rotX = float3d ? Math.cos(t * 0.55) * 6 * floatFactor : 0;
-  const rotY = float3d ? Math.sin(t * 0.7) * 9 * floatFactor : 0;
+  const floatY = float3d ? smoothOsc(t * 0.34) * 6 * floatFactor : 0;
+  const rotX = float3d ? smoothOsc(t * 0.18 + 0.5) * 3.5 * floatFactor : 0;
+  const rotY = float3d ? smoothOsc(t * 0.22) * 5 * floatFactor : 0;
   const bgBlurPx = 36 * params.bg_blur / 100;
   const vinylDeg = t * 24 * params.vinyl_speed / 100;
 

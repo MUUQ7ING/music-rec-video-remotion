@@ -167,53 +167,55 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
           <div className="meta-col panel-stack">
             <OutroControls onPreview={onPreview} />
             <Bay title={<PanelLegend label="全局转场" legend="Transition" />}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="field">
-                  <label className="field-label" htmlFor="intro-video-transition">
-                    <PanelLegend label="画面转场" legend="Video Transition" />
-                  </label>
-                  <select
-                    id="intro-video-transition"
-                    className="te-select"
-                    data-testid="global-transition-select"
-                    value={transition.video_style || 'cross_dissolve'}
-                    onChange={(e) =>
-                      updateGlobalTransition({ video_style: e.target.value })
-                    }
-                  >
-                    {TRANSITION_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field">
-                  <div className="field-label" id="transition-unit-label">
-                    <PanelLegend label="时长单位" legend="Duration Unit" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
+                  <div className="field">
+                    <label className="field-label" htmlFor="intro-video-transition">
+                      <PanelLegend label="画面转场" legend="Video Transition" />
+                    </label>
+                    <select
+                      id="intro-video-transition"
+                      className="te-select"
+                      data-testid="global-transition-select"
+                      value={transition.video_style || 'cross_dissolve'}
+                      onChange={(e) =>
+                        updateGlobalTransition({ video_style: e.target.value })
+                      }
+                    >
+                      {TRANSITION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <div role="group" aria-labelledby="transition-unit-label">
-                    <Segmented<'sec' | 'beat'>
-                      value={isBeatUnit ? 'beat' : 'sec'}
-                      onChange={(unit) => {
-                        if (unit === 'beat') {
-                          updateGlobalTransition({
-                            video_beats: transition.video_beats ?? 1,
-                            audio_beats: transition.audio_beats ?? 2,
-                          });
-                        } else {
-                          updateGlobalTransition({
-                            video_beats: null,
-                            audio_beats: null,
-                          });
-                        }
-                      }}
-                      options={[
-                        { value: 'sec', label: '秒', tooltip: '按秒设置转场时长', testId: 'transition-unit-sec' },
-                        { value: 'beat', label: '拍', tooltip: '按出场歌曲 BPM 拍数设置转场时长', testId: 'transition-unit-beat' },
-                      ]}
-                    />
+
+                  <div className="field">
+                    <div className="field-label" id="transition-unit-label">
+                      <PanelLegend label="单位" legend="Unit" />
+                    </div>
+                    <div role="group" aria-labelledby="transition-unit-label">
+                      <Segmented<'sec' | 'beat'>
+                        value={isBeatUnit ? 'beat' : 'sec'}
+                        onChange={(unit) => {
+                          if (unit === 'beat') {
+                            updateGlobalTransition({
+                              video_beats: transition.video_beats ?? 1,
+                              audio_beats: transition.audio_beats ?? 2,
+                            });
+                          } else {
+                            updateGlobalTransition({
+                              video_beats: null,
+                              audio_beats: null,
+                            });
+                          }
+                        }}
+                        options={[
+                          { value: 'sec', label: '秒', tooltip: '按秒设置转场时长', testId: 'transition-unit-sec' },
+                          { value: 'beat', label: '拍', tooltip: '按出场歌曲 BPM 拍数设置转场时长', testId: 'transition-unit-beat' },
+                        ]}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -273,6 +275,43 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                       />
                     </>
                   )}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
+                  <div className="field">
+                    <label className="field-label" htmlFor="intro-transition-sfx">
+                      <PanelLegend label="转场音效" legend="SFX" />
+                    </label>
+                    <select
+                      id="intro-transition-sfx"
+                      className="te-select"
+                      data-testid="transition-sfx-select"
+                      value={transition.sfx || 'none'}
+                      onChange={(e) =>
+                        updateGlobalTransition({
+                          sfx: e.target.value as 'none' | 'whoosh' | 'riser_impact',
+                        })
+                      }
+                    >
+                      <option value="none">无（None）</option>
+                      <option value="whoosh">气流扫频（Whoosh）</option>
+                      <option value="riser_impact">上升 + 冲击（Riser + Impact）</option>
+                    </select>
+                  </div>
+
+                  <div className="field" style={{ alignItems: 'flex-end' }}>
+                    <div className="field-label">
+                      <PanelLegend label="低频交换" legend="Bass" />
+                    </div>
+                    <div style={{ height: 32, display: 'flex', alignItems: 'center' }}>
+                      <Switch
+                        checked={Boolean(transition.bass_swap)}
+                        onChange={(next) => updateGlobalTransition({ bass_swap: next })}
+                        label="DJ 低频交换"
+                        testId="transition-bass-swap-switch"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </Bay>

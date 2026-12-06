@@ -2,6 +2,7 @@ import { TrackDetailsCover } from './TrackDetailsCover';
 import { IconKey } from './ui/IconKey';
 import { TactileButton } from './ui/TactileButton';
 import { useStudioStore } from '../state/useStudioStore';
+import { fmtSec } from '../utils/time';
 
 export function TrackDeleteKey() {
   const { activeIdx, deleteSong } = useStudioStore();
@@ -23,6 +24,8 @@ export function TrackDetailsFields({ testId }: { testId?: string } = {}) {
     activeClip,
     activeBeatMap,
     analyzingBeats,
+    beginHistoryTransaction,
+    commitHistoryTransaction,
     updateActiveSongField,
     reanalyzeBeats,
   } = useStudioStore();
@@ -53,6 +56,22 @@ export function TrackDetailsFields({ testId }: { testId?: string } = {}) {
     const manualBpm = activeSong.bpm;
     const validBpm = typeof manualBpm === 'number' && manualBpm >= 40 && manualBpm <= 240 ? manualBpm : null;
     void reanalyzeBeats({ bpm: validBpm, beat_shift: activeSong.beat_shift || 0 });
+  };
+
+  const highlights = activeBeatMap?.highlights ?? [];
+  const applyHighlight = (indexStr: string) => {
+    const idx = Number(indexStr);
+    const picked = Number.isInteger(idx) ? highlights[idx] : undefined;
+    if (!picked || !Number.isFinite(picked.start) || !Number.isFinite(picked.end) || picked.end <= picked.start) {
+      return;
+    }
+    beginHistoryTransaction();
+    try {
+      updateActiveSongField('start', fmtSec(picked.start));
+      updateActiveSongField('end', fmtSec(picked.end));
+    } finally {
+      commitHistoryTransaction();
+    }
   };
 
   return (
@@ -141,6 +160,15 @@ export function TrackDetailsFields({ testId }: { testId?: string } = {}) {
             {confidencePct}%
           </span>
         )}
+        {activeBeatMap?.key?.camelot && (
+          <span
+            className="beat-confidence mono"
+            data-testid="beat-key-badge"
+            title={`调性：${activeBeatMap.key.tonic} ${activeBeatMap.key.mode} (${Math.round(activeBeatMap.key.confidence * 100)}%)`}
+          >
+            {activeBeatMap.key.camelot}
+          </span>
+        )}
         <div className="beat-meta-actions">
           <TactileButton
             size="xs"
@@ -182,6 +210,31 @@ export function TrackDetailsFields({ testId }: { testId?: string } = {}) {
           </TactileButton>
         </div>
       </div>
+
+      {highlights.length > 0 && (
+        <div className="beat-highlights-row" data-testid="beat-highlights-row" style={{ marginTop: 6 }}>
+          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <span className="field-label" style={{ whiteSpace: 'nowrap' }}>建议片段</span>
+            <select
+              className="te-input mono"
+              data-testid="beat-highlights-select"
+              aria-label="建议片段"
+              value=""
+              onChange={(e) => applyHighlight(e.target.value)}
+              style={{ flex: 1, minWidth: 0, fontSize: 11 }}
+            >
+              <option value="" disabled>
+                选择高潮片段 ({highlights.length})…
+              </option>
+              {highlights.map((h, i) => (
+                <option key={`${h.start}-${h.end}-${i}`} value={String(i)}>
+                  #{i + 1} {fmtSec(h.start)}–{fmtSec(h.end)} ({Math.round(Math.max(0, Math.min(1, h.score)) * 100)}%)
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
     </div>
   );
 }

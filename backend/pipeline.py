@@ -15,6 +15,7 @@ from backend import lyrics as lyrics_mod
 from backend import netease_audio as netease_audio_mod
 from backend import playlist_service, schema, source_media
 from backend import preprocess as preprocess_mod
+from backend import stems as stems_mod
 from backend.settings import settings
 from backend.tasks import tasks
 
@@ -41,6 +42,20 @@ def _analyze_song_beats_safe(song: schema.SongItem, *, force: bool = False) -> N
         beatmap_mod.analyze_song_beats(song, settings.base_dir, force=force, log_fn=tasks.log)
     except Exception as beat_error:
         tasks.log(f"节拍分析失败 ({song.title}): {beat_error}")
+
+
+def _ensure_song_stems_safe(
+    song: schema.SongItem,
+    playlist: schema.PlaylistConfig,
+    *,
+    force: bool = False,
+) -> None:
+    if not getattr(playlist.transition, "bass_swap", False):
+        return
+    try:
+        stems_mod.ensure_stems_for_song(song, settings.base_dir, force=force, log_fn=tasks.log)
+    except Exception as stem_error:
+        tasks.log(f"低频交换分轨失败 ({song.title}): {stem_error}")
 
 
 def preprocess_after_download(
@@ -76,6 +91,7 @@ def preprocess_after_download(
     update_song_under_lock(resolved_idx, effective_key, apply_preprocess)
 
     _analyze_song_beats_safe(song, force=False)
+    _ensure_song_stems_safe(song, playlist, force=False)
     if song.beat_path:
         def apply_beats(latest_song: schema.SongItem) -> None:
             latest_song.beat_path = song.beat_path
@@ -428,6 +444,7 @@ def worker_netease_audio_single(
             except Exception as lyrics_error:
                 tasks.log(f"歌词同步失败 ({song.title}): {lyrics_error}")
             _analyze_song_beats_safe(song, force=force)
+            _ensure_song_stems_safe(song, playlist, force=force)
 
         def apply_single_audio(latest_song: schema.SongItem) -> Optional[bool]:
             if song.netease_id and not latest_song.netease_id:
@@ -519,6 +536,7 @@ def worker_netease_audio_batch(
                 processed_requests += 1
                 if mode == "audio":
                     _analyze_song_beats_safe(song, force=force)
+                    _ensure_song_stems_safe(song, current, force=force)
 
                 def apply_batch_audio(latest_song: schema.SongItem) -> None:
                     if song.netease_id and not latest_song.netease_id:
@@ -576,6 +594,7 @@ def worker_preprocess(force: bool) -> None:
             )
             preprocess_mod.preprocess_song(song, settings.base_dir, force=force, log_fn=tasks.log)
             _analyze_song_beats_safe(song, force=force)
+            _ensure_song_stems_safe(song, current, force=force)
 
             def apply_worker_preprocess(latest_song: schema.SongItem) -> None:
                 if song.cover_url and not latest_song.cover_url:

@@ -105,8 +105,9 @@ def test_click_track_bpm_beats_and_downbeat_phase(target_bpm: float):
     assert len(res["bar_energy"]) == len(res["downbeats"])
     assert all(0.0 <= e <= 1.0 for e in res["bar_energy"])
     assert res["phrases"][0] == res["downbeats"][0]
-    assert res["highlights"] == []
-    assert res["key"] is None
+    assert isinstance(res["highlights"], list)
+    assert len(res["highlights"]) <= beatmap_mod.MAX_HIGHLIGHTS
+    assert res["key"] is None or isinstance(res["key"], dict)
 
 
 def test_drop_and_break_detection():
@@ -183,3 +184,87 @@ def test_analyze_song_beats_cache_and_invalidation(tmp_path, monkeypatch):
     third = beatmap_mod.analyze_song_beats(song, tmp_path)
     assert third is not None
     assert abs(third["bpm"] - 100.0) <= 1.0
+
+
+def test_auto_highlights_abab_structure():
+    """Synthetic A-B-A-B structure (8 bars each at 120 BPM) should rank a B section #1."""
+    bpm = 120.0
+    sr = beatmap_mod.SAMPLE_RATE
+    bar_sec = 4.0 * 60.0 / bpm  # 2.0 s per bar
+    total_bars = 32
+    offset_sec = 0.25
+    duration_sec = offset_sec + total_bars * bar_sec + 0.5
+
+    # Click track with quiet A (bars 0..7, 16..23) and loud B (bars 8..15, 24..31)
+    def amp_fn(_t: float, beat_idx: int) -> float:
+        bar_idx = beat_idx // 4
+        is_b = (8 <= bar_idx < 16) or (24 <= bar_idx < 32)
+        return 0.65 if is_b else 0.15
+
+    y, _beats, gt_downbeats = _synth_click_track(
+        bpm, duration_sec=duration_sec, offset_sec=offset_sec, noise_std=0.002, seed=99, amp_fn=amp_fn
+    )
+
+    # Layer distinct harmonic progressions for A (Am-F) vs B (C-G-Am-F, louder)
+    t_all = np.arange(y.size, dtype=np.float32) / sr
+    chord_a = (220.0, 261.63, 329.63)  # A minor
+    chord_b = (261.63, 329.63, 392.00)  # C major
+    for bar_idx in range(total_bars):
+        s0 = int(round((offset_sec + bar_idx * bar_sec) * sr))
+        s1 = min(y.size, int(round((offset_sec + (bar_idx + 1) * bar_sec) * sr)))
+        if s1 <= s0:
+            continue
+        t_seg = t_all[s0:s1]
+        is_b = (8 <= bar_idx < 16) or (24 <= bar_idx < 32)
+        freqs = chord_b if is_b else chord_a
+        gain = 0.22 if is_b else 0.05
+        pad = sum(np.sin(2.0 * np.pi * f * t_seg) for f in freqs) * (gain / len(freqs))
+        y[s0:s1] = np.clip(y[s0:s1] + pad.astype(np.float32), -1.0, 1.0)
+
+    res = beatmap_mod.analyze_samples(y, sr=sr, bpm=bpm)
+    highlights = res["highlights"]
+    assert 1 <= len(highlights) <= 3
+
+    top = highlights[0]
+    assert top["end"] > top["start"]
+    assert 0.0 <= top["score"] <= 1.0
+
+    # B sections span bars [8, 16) and [24, 32)
+    b1_start, b1_end = gt_downbeats[8], gt_downbeats[16]
+    b2_start = gt_downbeats[24]
+    b2_end = gt_downbeats[31] + bar_sec
+    top_mid = 0.5 * (top["start"] + top["end"])
+    in_b1 = b1_start <= top_mid <= b1_end
+    in_b2 = b2_start <= top_mid <= b2_end
+    assert in_b1 or in_b2, (
+        f"Expected top highlight {top} (mid={top_mid:.2f}s) to land in "
+        f"B1 [{b1_start:.2f}, {b1_end:.2f}] or B2 [{b2_start:.2f}, {b2_end:.2f}]"
+    )
+
+
+@pytest.mark.parametrize(
+    ("freqs", "expected_tonic", "expected_mode", "expected_camelot"),
+    [
+        ((261.63, 329.63, 392.00, 523.25), "C", "major", "8B"),
+        ((220.00, 261.63, 329.63, 440.00), "A", "minor", "8A"),
+    ],
+)
+def test_key_and_camelot_detection(
+    freqs: tuple[float, ...],
+    expected_tonic: str,
+    expected_mode: str,
+    expected_camelot: str,
+):
+    sr = beatmap_mod.SAMPLE_RATE
+    duration_sec = 6.0
+    t = np.arange(int(sr * duration_sec), dtype=np.float32) / sr
+    y = sum(np.sin(2.0 * np.pi * f * t) for f in freqs) / len(freqs)
+    y = (0.4 * y).astype(np.float32)
+
+    res = beatmap_mod.analyze_samples(y, sr=sr, bpm=120.0)
+    key = res["key"]
+    assert key is not None
+    assert key["tonic"] == expected_tonic, f"Expected {expected_tonic}, got {key}"
+    assert key["mode"] == expected_mode, f"Expected {expected_mode}, got {key}"
+    assert key["camelot"] == expected_camelot, f"Expected {expected_camelot}, got {key}"
+    assert 0.5 <= key["confidence"] <= 1.0

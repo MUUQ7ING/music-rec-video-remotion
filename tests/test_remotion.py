@@ -823,3 +823,185 @@ def test_remotion_beat_pulse_still_frame(tmp_path):
     rest_width, rest_luma = measure_frame(off_beat_png)
     assert beat_width > rest_width + 20, f"expected larger cover scale on downbeat: {beat_width} vs {rest_width}"
     assert beat_luma > rest_luma + 3.0, f"expected brighter backdrop on downbeat: {beat_luma:.2f} vs {rest_luma:.2f}"
+
+
+def test_extract_cover_palette_and_schema(tmp_path):
+    from backend.analyze_visuals import analyze_song_visuals
+    from backend.preprocess import extract_cover_palette
+    from backend.schema import PaletteConfig, load_playlist
+
+    covers_dir = tmp_path / "covers"
+    covers_dir.mkdir(parents=True, exist_ok=True)
+    cover_path = covers_dir / "palette_test.png"
+
+    # Build a deterministic 3-region cover: dark navy bg, muted slate primary, vivid orange accent
+    img = Image.new("RGB", (120, 120), (14, 18, 30))
+    for y in range(40, 95):
+        for x in range(10, 110):
+            img.putpixel((x, y), (72, 92, 120))
+    for y in range(95, 120):
+        for x in range(20, 100):
+            img.putpixel((x, y), (255, 90, 31))
+    img.save(cover_path)
+
+    palette = extract_cover_palette(cover_path)
+    assert isinstance(palette, PaletteConfig)
+    for hex_val in (palette.bg, palette.primary, palette.accent):
+        assert len(hex_val) == 7 and hex_val.startswith("#")
+
+    def _luma(hex_color: str) -> float:
+        r = int(hex_color[1:3], 16)
+        g = int(hex_color[3:5], 16)
+        b = int(hex_color[5:7], 16)
+        return 0.299 * r + 0.587 * g + 0.114 * b
+
+    # bg must be the darkest swatch and accent must pick up the vivid orange channel dominance
+    assert _luma(palette.bg) < 50
+    accent_r = int(palette.accent[1:3], 16)
+    accent_b = int(palette.accent[5:7], 16)
+    assert accent_r > 200 and accent_r > accent_b + 100
+
+    # Backfill via analyze_song_visuals when song.palette is None
+    song = SongItem(
+        title="Palette Song",
+        artist="Artist",
+        cover_path="covers/palette_test.png",
+    )
+    assert song.palette is None
+    summary = analyze_song_visuals(song, tmp_path)
+    assert song.palette is not None
+    assert "palette" in summary
+
+    # Round-trip through save_playlist / load_playlist
+    pl = PlaylistConfig(songs=[song])
+    pl_path = save_playlist(pl, tmp_path / "playlist.json")
+    reloaded = load_playlist(pl_path)
+    assert reloaded.songs[0].palette == song.palette
+
+
+def test_w4_transitions_and_hud_palette(tmp_path):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    node = shutil.which("node", path=env["PATH"])
+    esbuild = REMOTION_DIR / "node_modules" / ".bin" / ("esbuild.cmd" if os.name == "nt" else "esbuild")
+    if not node or not esbuild.is_file():
+        pytest.skip("node or esbuild not found")
+
+    bundle = tmp_path / "w4_check.mjs"
+    entry = tmp_path / "entry.ts"
+    entry.write_text(
+        f"""
+import {{ REVEAL, getRevealRatio }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "beatAlign.ts"))};
+import {{ resolveHudStyle }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "hudStyle.ts"))};
+
+const assert = (cond: boolean, msg: string) => {{
+  if (!cond) throw new Error(msg);
+}};
+
+assert(REVEAL.color_flood === 0.55 && getRevealRatio('color_flood') === 0.55, 'color_flood reveal ratio');
+assert(REVEAL.cover_match === 0.6 && getRevealRatio('cover_match') === 0.6, 'cover_match reveal ratio');
+assert(REVEAL.title_mask === 0.3 && getRevealRatio('title_mask') === 0.3, 'title_mask reveal ratio');
+
+const paletteHud = resolveHudStyle({{
+  detected_bright: {{}},
+  shadow_boost: 'auto',
+  hud_style: undefined,
+  palette: {{ bg: '#101420', primary: '#485c78', accent: '#ff5a1f' }},
+}});
+assert(paletteHud.accentColor === '#ff5a1f', 'hud accent defaults to palette.accent');
+assert(paletteHud.progressFillColor === '#ff5a1f', 'progress fill defaults to palette.accent');
+assert(paletteHud.indexColor === '#ff5a1f', 'index color defaults to palette.accent');
+
+const overriddenHud = resolveHudStyle({{
+  detected_bright: {{}},
+  shadow_boost: 'auto',
+  hud_style: {{ index_color: '#00ffaa' }},
+  palette: {{ bg: '#101420', primary: '#485c78', accent: '#ff5a1f' }},
+}});
+assert(overriddenHud.indexColor === '#00ffaa', 'explicit hud_style overrides palette accent');
+assert(overriddenHud.accentColor === '#00ffaa', 'explicit hud_style overrides accentColor');
+
+console.log('W4_TRANSITIONS_AND_HUD_OK');
+""",
+        encoding="utf-8",
+    )
+
+    build = subprocess.run(
+        [str(esbuild), str(entry), "--bundle", "--format=esm", f"--outfile={bundle}"],
+        cwd=str(REMOTION_DIR),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert build.returncode == 0, build.stdout + build.stderr
+
+    run = subprocess.run(
+        [node, str(bundle)],
+        cwd=str(REMOTION_DIR),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "W4_TRANSITIONS_AND_HUD_OK" in run.stdout
+
+
+def test_film_grain_post_pass(tmp_path):
+    from backend import preprocess as preprocess_mod
+    from backend.remotion_runner import apply_film_grain
+
+    if not preprocess_mod.find_ffmpeg():
+        pytest.skip("ffmpeg not found")
+
+    target = tmp_path / "grain_sample.mp4"
+    shutil.copyfile(FIXTURE_MEDIA_DIR / "color-video.mp4", target)
+    before_bytes = target.read_bytes()
+
+    ok = apply_film_grain(target, strength=6)
+    assert ok is True
+    assert target.is_file()
+    assert not target.with_suffix(".grain.tmp.mp4").exists()
+    after_bytes = target.read_bytes()
+    assert len(after_bytes) > 1000
+    assert after_bytes != before_bytes
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("style", ["color_flood", "cover_match", "title_mask"])
+def test_remotion_new_transitions_still_smoke(tmp_path, style):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    npx_name = "npx.cmd" if os.name == "nt" else "npx"
+    npx = shutil.which(npx_name, path=env["PATH"])
+    if not npx:
+        pytest.skip("npx not found")
+
+    props_file, public_dir, payload = _prepare_isolated_remotion_workspace(tmp_path)
+    payload["fps"] = 30
+    payload["transition"]["video_style"] = style
+    payload["transition"]["video_duration"] = 1.0
+    song_one = payload["songs"][0]
+    song_one["start"] = "0:00"
+    song_one["end"] = "0:02"
+    song_one["palette"] = {"bg": "#101420", "primary": "#334155", "accent": "#38bdf8"}
+
+    song_two = copy.deepcopy(song_one)
+    song_two["title"] = "Second Track"
+    song_two["artist"] = "Second Artist"
+    song_two["palette"] = {"bg": "#1a0b0e", "primary": "#7c2d12", "accent": "#ff5a1f"}
+    payload["songs"].append(song_two)
+
+    saved = save_playlist(payload, tmp_path / f"playlist_{style}.json")
+    props_file.write_text(
+        json.dumps({"playlist": json.loads(saved.read_text(encoding="utf-8"))}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    # Junction is around frame 45 (song1 60f - 30f overlap = 30..60)
+    out_png = _render_remotion_still(
+        npx, env, props_file, public_dir, tmp_path / f"{style}_mid.png", 45
+    )
+    assert out_png.is_file()

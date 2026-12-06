@@ -21,6 +21,9 @@ export const REVEAL: Record<string, number> = {
   light_leak_neon: 0.45,
   light_leak_warm: 0.45,
   light_leak_cool: 0.45,
+  color_flood: 0.55,
+  cover_match: 0.6,
+  title_mask: 0.3,
   none: 0,
   lyric_glow: 0,
 };

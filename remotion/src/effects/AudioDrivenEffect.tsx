@@ -9,6 +9,7 @@ import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualP
 import { canDecodeAudioUrl } from '../utils/audioSources';
 import { useBeatMap } from '../utils/beatMapContext';
 import { beatEnvelope } from '../utils/beatPulse';
+import { inOutSine } from '../utils/motion';
 import {
   useAudioAnalysisContext,
   type SpectrumRequest,
@@ -277,9 +278,15 @@ const AudioDrivenEffectLayers: React.FC<
   }
 
   const timeSec = frame / fps;
-  const coverOffset = `translate(${(width * params.cover_x) / 100}px, ${(height * params.cover_y) / 100 + (float3d ? Math.sin(timeSec * 1.1) * 10 : 0)}px)`;
+  const smoothOsc = (phase: number) => {
+    const cycle = ((phase % 2) + 2) % 2;
+    const tri = cycle <= 1 ? cycle : 2 - cycle;
+    return inOutSine(tri) * 2 - 1;
+  };
+  const floatOffsetY = float3d ? smoothOsc(timeSec * 0.34) * 6 : 0;
+  const coverOffset = `translate(${(width * params.cover_x) / 100}px, ${(height * params.cover_y) / 100 + floatOffsetY}px)`;
   const coverTilt = float3d
-    ? ` perspective(1200px) rotateX(${Math.cos(timeSec * 0.55) * 6}deg) rotateY(${Math.sin(timeSec * 0.7) * 9}deg)`
+    ? ` perspective(1200px) rotateX(${(smoothOsc(timeSec * 0.18 + 0.5) * 3.5).toFixed(2)}deg) rotateY(${(smoothOsc(timeSec * 0.22) * 5).toFixed(2)}deg)`
     : '';
   const hasBeatMap = Boolean(beatMap && beatMap.beats.length > 0);
   const coverBeat = !animateBeat

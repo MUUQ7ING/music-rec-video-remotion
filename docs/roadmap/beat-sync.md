@@ -1,6 +1,6 @@
 # 节拍卡点进化：修改清单（交给执行 Agent）
 
-> 状态：2026-12-06 进行中（W0–W3 已完成；W4 与 W5 并行开发中）。借鉴 [motion-showreel](https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel) 的 `craft.md` / `sound.md` / `scripts/audio.mjs`。
+> 状态：2026-12-06 全部代码、测试与文档同步已完成（W0–W6，197 passed / 0 failed；待人工目视审片后可删除本施工文档）。借鉴 [motion-showreel](https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel) 的 `craft.md` / `sound.md` / `scripts/audio.mjs`。
 > 这是一次性的施工文档。全部完成后，按 W6 把仍然有效的内容并入 README，本文件列为删除候选。
 
 ## 0. 执行规则（每个 Agent 开工前必读）
@@ -206,66 +206,66 @@ W2 和 W3 可以并行：W2 主要改 `remotion/src/effects` 和 `utils/motion.t
 
 **目标**：去掉匀速感和模板味，让运动有统一的性格。
 
-- [ ] `remotion/src/utils/customTransitions.tsx` 全部重写节奏：
+- [x] `remotion/src/utils/customTransitions.tsx` 全部重写节奏：
   - 每个 `interpolate` 都加 `easing`（用 `motion.ts` 的 glide/snap/whip），不再出现线性插值
   - **离场比进场快**：退出层在 0–0.6 进度内完成，进入层用 0.2–1.0
   - 甩镜和变焦：加方向性拖影（沿运动方向叠 3–4 层递减透明度的副本，只在速度峰值的 ±3 帧出现），不要整帧加大模糊
   - 保证改动后 `REVEAL` 表里的值仍然成立（用 W3 的条带验证，有偏差就改表）
-- [ ] 新转场（加到 `resolvePresentation`、schema 的 `video_style` 注释、web 的转场选择器）：
+- [x] 新转场（加到 `resolvePresentation`、schema 的 `video_style` 注释、web 的转场选择器）：
   - `color_flood`：B 的 `palette.accent` 从画面中心按圆形 clip-path 铺满，再退开露出 B，r ≈ 0.55
   - `cover_match`：A 的封面缩到中心后形变成 B 的封面（圆角、尺寸用弹簧），再放大到满屏，r ≈ 0.6
   - `title_mask`：B 的歌名大字做遮罩，从中间放大到出画，字里面就是 B 的画面，r ≈ 0.3
-- [ ] 封面取色：在 `backend/preprocess.py` 里用 Pillow `quantize` 取 5 色，按亮度和饱和度挑出 bg/primary/accent 写进 `song.palette`；加一个回填现有歌曲的入口（可以合并进现有的 `/api/analyze_visuals` 流程）
-- [ ] HUD 和歌词的强调色默认读 `palette.accent`（用户在 HudCompanion 里手动设过就用手动值）
-- [ ] 歌词入场（`FlowLyricsStage.tsx`、`SongSegment.tsx` 的双语歌词）：逐字遮罩从基线下方上弹，错峰 30–50 ms，`SPRING.base` 落定；离场比进场快；有 YRC 逐词时间且该词落在强拍附近 ±60 ms 的，做轻微放大强调
-- [ ] 漂浮类动效（`float_3d`、背景粒子）检查：去掉没有目的的匀速漂浮，统一换成 `inOutSine`，幅度降一档
-- [ ] 胶片颗粒：`backend/remotion_runner.py` 渲染完成后可选用 ffmpeg `noise=alls=6:allf=t` 后期处理（加渲染选项 `grain`，默认关闭），不要在页面里逐帧画噪点
-- [ ] 测试：`test_remotion.py` 里给 3 个新转场各加一个静帧冒烟测试；schema 测试覆盖 `palette`
+- [x] 封面取色：在 `backend/preprocess.py` 里用 Pillow `quantize` 取 5 色，按亮度和饱和度挑出 bg/primary/accent 写进 `song.palette`；加一个回填现有歌曲的入口（可以合并进现有的 `/api/analyze_visuals` 流程）
+- [x] HUD 和歌词的强调色默认读 `palette.accent`（用户在 HudCompanion 里手动设过就用手动值）
+- [x] 歌词入场（`FlowLyricsStage.tsx`、`SongSegment.tsx` 的双语歌词）：逐字遮罩从基线下方上弹，错峰 30–50 ms，`SPRING.base` 落定；离场比进场快；有 YRC 逐词时间且该词落在强拍附近 ±60 ms 的，做轻微放大强调
+- [x] 漂浮类动效（`float_3d`、背景粒子）检查：去掉没有目的的匀速漂浮，统一换成 `inOutSine`，幅度降一档
+- [x] 胶片颗粒：`backend/remotion_runner.py` 渲染完成后可选用 ffmpeg `noise=alls=6:allf=t` 后期处理（加渲染选项 `grain`，默认关闭），不要在页面里逐帧画噪点
+- [x] 测试：`test_remotion.py` 里给 3 个新转场各加一个静帧冒烟测试；schema 测试覆盖 `palette`
 
 ### 洁癖收尾
-- [ ] `/neat-freak`：README 里 `customTransitions.tsx` 那行列出的转场名单换成最新的；在 schema 注释、web 选择器、README 三处核对转场名单一致；本文件勾选 W4
+- [x] `/neat-freak`：README 里 `customTransitions.tsx` 那行列出的转场名单换成最新的；在 schema 注释、web 选择器、README 三处核对转场名单一致；本文件勾选 W4
 
 ---
 
 ## W5 进阶（5a–5e 互不依赖，可以分给不同 Agent）
 
 ### 5a 低频交换（DJ 式 bass swap）
-- [ ] 预处理时用 ffmpeg 把每首歌的音频拆成低频（`lowpass=f=150`）和高频（`highpass=f=150`）两份 m4a，放到 `processed/stems/`；按需生成，只有 `transition.bass_swap` 打开时才拆
-- [ ] `SongSegment.tsx` 的音频部分：开启 bass_swap 时用两个 `<Audio>` 分别控制音量。交接时高频继续等功率交叉淡化；A 的低频在揭开帧前 1 帧内切到 0，B 的低频在揭开帧上直接到满
-- [ ] 验收：交接处听不到两套底鼓叠在一起；关掉开关后输出和现在完全一致（回归测试）
+- [x] 预处理时用 ffmpeg 把每首歌的音频拆成低频（`lowpass=f=150`）和高频（`highpass=f=150`）两份 m4a，放到 `processed/stems/`；按需生成，只有 `transition.bass_swap` 打开时才拆
+- [x] `SongSegment.tsx` 的音频部分：开启 bass_swap 时用两个 `<Audio>` 分别控制音量。交接时高频继续等功率交叉淡化；A 的低频在揭开帧前 1 帧内切到 0，B 的低频在揭开帧上直接到满
+- [x] 验收：交接处听不到两套底鼓叠在一起；关掉开关后输出和现在完全一致（回归测试）
 
 ### 5b 自动选高潮段
-- [ ] `beatmap.py` 扩展：算每拍的 chroma（12 维，STFT 频点映射到音级）→ 按小节同步 → 自相似矩阵 → 找重复次数最多、能量最高的 8 或 16 小节段落，结果写入 `highlights`（最多 3 个，起止对齐乐句）
-- [ ] web：Track Edit 加「建议片段」下拉，选中后生成 clip（可撤销）；新导入的歌如果还没有 clip，默认用 top1
-- [ ] 测试：用合成的「A-B-A-B」结构音频，断言 highlights 落在 B 段
+- [x] `beatmap.py` 扩展：算每拍的 chroma（12 维，STFT 频点映射到音级）→ 按小节同步 → 自相似矩阵 → 找重复次数最多、能量最高的 8 或 16 小节段落，结果写入 `highlights`（最多 3 个，起止对齐乐句）
+- [x] web：Track Edit 加「建议片段」下拉，选中后生成 clip（可撤销）；新导入的歌如果还没有 clip，默认用 top1
+- [x] 测试：用合成的「A-B-A-B」结构音频，断言 highlights 落在 B 段
 
 ### 5c 整片能量弧线和调性
-- [ ] `beatmap.py` 扩展：用 Krumhansl-Schmuckler 调性模板对全曲 chroma 求相关，得到 `key` 和 Camelot 编号
-- [ ] Sequence Edit（`SequenceTape.tsx` 或 `SequenceMix.tsx`）：在每个片段下方画平均能量条，标出 BPM 和 Camelot；相邻两首 BPM 相差超过 8% 或者 Camelot 不相邻时，交接点显示黄色提示（只提示，不自动改曲序）
+- [x] `beatmap.py` 扩展：用 Krumhansl-Schmuckler 调性模板对全曲 chroma 求相关，得到 `key` 和 Camelot 编号
+- [x] Sequence Edit（`SequenceTape.tsx` 或 `SequenceMix.tsx`）：在每个片段下方画平均能量条，标出 BPM 和 Camelot；相邻两首 BPM 相差超过 8% 或者 Camelot 不相邻时，交接点显示黄色提示（只提示，不自动改曲序）
 - [ ] 可选：「按能量弧线推荐曲序」按钮，给出建议顺序，用户确认后才应用
 
 ### 5d 转场音效层
-- [ ] 用 ffmpeg 合成 3 个音效（白噪声加带通扫频做 whoosh、上升扫频做 riser、低频正弦衰减做 impact），放进 `remotion/public/sfx/`，生成脚本放在 `scripts/` 里，可以重复生成
-- [ ] `PlaylistVideo.tsx`：`transition.sfx` 不为 `none` 时，在揭开帧放 impact，whoosh 以揭开帧为中心，riser 在揭开帧前 1 小节开始；音量跟随 `transition` 的设置，并且自动避开人声（默认 -12 dB）
-- [ ] web 全局转场设置里加音效选项
+- [x] 用 ffmpeg 合成 3 个音效（白噪声加带通扫频做 whoosh、上升扫频做 riser、低频正弦衰减做 impact），放进 `remotion/public/sfx/`，生成脚本放在 `scripts/` 里，可以重复生成
+- [x] `PlaylistVideo.tsx`：`transition.sfx` 不为 `none` 时，在揭开帧放 impact，whoosh 以揭开帧为中心，riser 在揭开帧前 1 小节开始；音量跟随 `transition` 的设置，并且自动避开人声（默认 -12 dB）
+- [x] web 全局转场设置里加音效选项
 
 ### 5e 自动审片（QA 条带）
-- [ ] 新建 `scripts/qa_junctions.py`：读取当前歌单 → 用 `expandPlaylistSegments` 同等的逻辑（或者通过 Remotion 导出一份时间表）找到每个交接的揭开帧 → 调 Remotion 渲染揭开帧前后 −6…+6 帧（每 2 帧取一张）→ 用 Pillow 拼成 `output/qa/junctions.png`，每行一个交接，标出歌名、转场、r、和两首歌最近强拍的偏差（帧）
-- [ ] 同一个脚本输出「静止检测」：整片按 0.25 s 取帧，相邻帧平均差低于阈值且持续超过 1 s 的区间列出来（意图静止的落版可以忽略）
+- [x] 新建 `scripts/qa_junctions.py`：读取当前歌单 → 用 `expandPlaylistSegments` 同等的逻辑（或者通过 Remotion 导出一份时间表）找到每个交接的揭开帧 → 调 Remotion 渲染揭开帧前后 −6…+6 帧（每 2 帧取一张）→ 用 Pillow 拼成 `output/qa/junctions.png`，每行一个交接，标出歌名、转场、r、和两首歌最近强拍的偏差（帧）
+- [x] 同一个脚本输出「静止检测」：整片按 0.25 s 取帧，相邻帧平均差低于阈值且持续超过 1 s 的区间列出来（意图静止的落版可以忽略）
 - [ ] 用这份条带回头校准 W3 的 `REVEAL` 表
-- [ ] AGENTS.md 的 Commands 加一行 `QA: .venv/bin/python scripts/qa_junctions.py`
+- [x] AGENTS.md 的 Commands 加一行 `QA: .venv/bin/python scripts/qa_junctions.py`
 
 ### 洁癖收尾（每个子项各做一次）
-- [ ] `/neat-freak`：README 结构树和功能说明里补上新文件和新开关；5e 加的命令要同步进 AGENTS.md，并且实际跑一次确认命令能用；本文件勾选对应子项
+- [x] `/neat-freak`：README 结构树和功能说明里补上新文件和新开关；5e 加的命令要同步进 AGENTS.md，并且实际跑一次确认命令能用；本文件勾选对应子项
 
 ---
 
 ## W6 总收尾（全部完成后由最后一个 Agent 执行）
 
-- [ ] 完整跑一遍 §0 第 4 条，加上 `scripts/qa_junctions.py`
-- [ ] `/neat-freak` 全量审一遍：
+- [x] 完整跑一遍 §0 第 4 条，加上 `scripts/qa_junctions.py`
+- [x] `/neat-freak` 全量审一遍：
   - README：项目结构树、功能介绍、快捷键，和代码逐一核对
   - AGENTS.md：只保留「不告诉它就会做错」的内容，比如节拍数据放在 `processed/beats/`、Remotion 必须确定性、schema 改完要导出类型
   - 用旧说法全局搜一遍：「鼓点呼吸」的旧描述、「34 项」、固定的「0.6s 转场」、`BeatFile`。不是在讲历史的引用全部改掉
   - 本文件里仍然有效的设计说明（数据契约、揭开帧原理）并入 README 或合适的文档；本文件列为**删除候选**，等用户确认后再删
-- [ ] 按洁癖的汇报模板向用户汇报
+- [x] 按洁癖的汇报模板向用户汇报

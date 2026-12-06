@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import colorsys
 from io import BytesIO
 from ipaddress import ip_address
 import os
@@ -20,7 +21,7 @@ import requests
 from backend import download as download_mod
 from backend import http_client
 from backend.netease import parse_time_str, search_netease_cover_url
-from backend.schema import SongItem
+from backend.schema import PaletteConfig, SongItem
 
 NETEASE_HEADERS = http_client.NETEASE_HEADERS
 
@@ -249,6 +250,56 @@ def normalized_video_name(song: SongItem) -> str:
     return stem + suffix
 
 
+def _rgb_to_hex(rgb: tuple[int, int, int]) -> str:
+    r, g, b = (max(0, min(255, int(c))) for c in rgb)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def extract_cover_palette(cover_path: Path) -> PaletteConfig | None:
+    """Extract a 3-color palette ({bg, primary, accent}) from a cover image via Pillow quantize(5)."""
+    if not cover_path or not cover_path.is_file():
+        return None
+    try:
+        with Image.open(cover_path) as img:
+            rgb_img = img.convert("RGB").resize((128, 128), Image.Resampling.BILINEAR)
+            quantized = rgb_img.quantize(colors=5, method=Image.Quantize.MEDIANCUT)
+            raw_palette = quantized.getpalette() or []
+            color_counts = quantized.getcolors(maxcolors=256) or []
+    except Exception:
+        return None
+
+    swatches: list[tuple[int, tuple[int, int, int], float, float]] = []
+    for count, pal_idx in color_counts:
+        base = pal_idx * 3
+        if base + 2 >= len(raw_palette):
+            continue
+        r, g, b = raw_palette[base], raw_palette[base + 1], raw_palette[base + 2]
+        lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        _, sat, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+        # Prefer saturated colors with usable brightness for accents
+        swatches.append((count, (r, g, b), lum, sat * (0.35 + 0.65 * val)))
+
+    if not swatches:
+        return None
+
+    # bg: darkest color by perceived luminance
+    bg_swatch = min(swatches, key=lambda item: (item[2], -item[0]))
+    # accent: most vivid/saturated color (weighted by value so near-black doesn't win)
+    accent_candidates = [s for s in swatches if s is not bg_swatch] or swatches
+    accent_swatch = max(accent_candidates, key=lambda item: (item[3], item[2], item[0]))
+    # primary: most dominant remaining color
+    primary_candidates = [s for s in swatches if s is not bg_swatch and s is not accent_swatch]
+    if not primary_candidates:
+        primary_candidates = [s for s in swatches if s is not bg_swatch] or swatches
+    primary_swatch = max(primary_candidates, key=lambda item: item[0])
+
+    return PaletteConfig(
+        bg=_rgb_to_hex(bg_swatch[1]),
+        primary=_rgb_to_hex(primary_swatch[1]),
+        accent=_rgb_to_hex(accent_swatch[1]),
+    )
+
+
 def preprocess_song(
     song: SongItem,
     project_root: Path,
@@ -273,6 +324,16 @@ def preprocess_song(
             log(f"✓ 网易云官方封面已下载 (1:1): {song.cover_path}")
         else:
             log(f"✗ 未在网易云匹配到封面（可后续手动指定）: {song.title}")
+
+    if song.cover_path and (force or song.palette is None):
+        resolved_cover = (
+            Path(song.cover_path)
+            if Path(song.cover_path).is_absolute()
+            else (project_root / song.cover_path)
+        )
+        palette = extract_cover_palette(resolved_cover)
+        if palette is not None:
+            song.palette = palette
 
     raw_rel = song.file_path.strip()
     if not raw_rel:

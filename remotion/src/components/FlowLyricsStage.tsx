@@ -1,6 +1,8 @@
 import React from 'react';
 import { random } from 'remotion';
 import type { LyricsFile, LyricLine } from '../types';
+import { useBeatMap } from '../utils/beatMapContext';
+import { SPRING, snap, spring, stagger } from '../utils/motion';
 
 interface FlowLyricsStageProps {
   lyrics?: LyricsFile | null;
@@ -152,12 +154,25 @@ export function buildWordsFromLine(line: LyricLine, nextLineStartSec: number): T
   return result.length > 0 ? result : spreadWords(line.orig, line.time, nextLineStartSec);
 }
 
+const DOWNBEAT_EMPHASIS_WINDOW_SEC = 0.06;
+
+function isNearDownbeat(timeSec: number, downbeats: ReadonlyArray<number> | undefined): boolean {
+  if (!downbeats || downbeats.length === 0) return false;
+  for (let i = 0; i < downbeats.length; i++) {
+    if (Math.abs(downbeats[i] - timeSec) <= DOWNBEAT_EMPHASIS_WINDOW_SEC) {
+      return true;
+    }
+  }
+  return false;
+}
+
 interface KineticLineProps {
   line: LyricLine;
   nextLineStartSec: number;
   currentMediaSec: number;
   lineOpacity: number;
   lineTranslateY: number;
+  downbeats?: ReadonlyArray<number>;
 }
 
 const KineticLine: React.FC<KineticLineProps> = ({
@@ -166,8 +181,10 @@ const KineticLine: React.FC<KineticLineProps> = ({
   currentMediaSec,
   lineOpacity,
   lineTranslateY,
+  downbeats,
 }) => {
   const words = buildWordsFromLine(line, nextLineStartSec);
+  const hasWordTiming = Boolean(line.words && line.words.length > 0);
   const t = currentMediaSec + LOOKAHEAD_SEC;
 
   return (
@@ -198,45 +215,54 @@ const KineticLine: React.FC<KineticLineProps> = ({
         let blur = 0;
         let glowOpacity = 0;
 
-        const waitOffsetX = word.shape.x + 24;
-        const waitOffsetY = word.shape.y + 10;
-        const waitRot = word.shape.rotate + 20;
-        const popScale = word.shape.baseScale * 1.36;
+        const waitOffsetX = word.shape.x + 16;
+        const waitOffsetY = word.shape.y + 34;
+        const waitRot = word.shape.rotate + 12;
+        const onDownbeat = hasWordTiming && isNearDownbeat(word.startSec, downbeats);
+        const downbeatBoost = onDownbeat ? 1.12 : 1;
+        const popScale = word.shape.baseScale * 1.28 * downbeatBoost;
+        const staggerDelay = hasWordTiming ? 0 : stagger(wIdx, words.length, 40, 'start');
+        const effectiveStart = hasWordTiming ? word.startSec : line.time + staggerDelay;
+        let maskReveal = 1;
 
-        if (t < word.startSec) {
-          // Waiting state
+        if (t < effectiveStart) {
+          // Waiting state (masked below baseline)
           tx = waitOffsetX;
           ty = waitOffsetY;
           rot = waitRot;
-          scale = 0.5;
+          scale = 0.65;
           opacity = 0;
-          blur = 10;
+          blur = 6;
           glowOpacity = 0;
+          maskReveal = 0;
         } else if (t < word.endSec) {
-          // Singing state
-          const elapsed = t - word.startSec;
-          const s = springStep(elapsed);
+          // Singing state: baseline mask-up with SPRING.base
+          const elapsed = t - effectiveStart;
+          const s = spring(elapsed, SPRING.base);
           tx = waitOffsetX + (word.shape.x - waitOffsetX) * s;
           ty = waitOffsetY + (word.shape.y - waitOffsetY) * s;
           rot = waitRot + (word.shape.rotate - waitRot) * s;
-          scale = 0.5 + (popScale - 0.5) * s;
-          opacity = clamp01(elapsed / 0.1);
-          blur = 10 * (1 - clamp01(elapsed / 0.2));
-          glowOpacity = opacity * 0.85;
+          scale = 0.65 + (popScale - 0.65) * s;
+          opacity = clamp01(elapsed / 0.12);
+          blur = 6 * (1 - clamp01(elapsed / 0.18));
+          glowOpacity = opacity * (onDownbeat ? 0.95 : 0.8);
+          maskReveal = clamp01(s);
         } else {
           // Past state
           const pastElapsed = t - word.endSec;
-          const settleP = easeOutCubic(pastElapsed / 0.5);
-          const driftP = easeOutCubic(pastElapsed / 5.0);
+          const settleP = easeOutCubic(pastElapsed / 0.45);
+          const driftP = easeOutCubic(pastElapsed / 4.5);
           tx = word.shape.x;
           ty = word.shape.y;
           rot = word.shape.rotate + word.shape.drift * driftP;
-          scale = popScale + (word.shape.baseScale - popScale) * settleP;
-          opacity = 1 - 0.42 * easeOutCubic(pastElapsed / 0.8);
+          scale = popScale + (word.shape.baseScale * downbeatBoost - popScale) * settleP;
+          opacity = 1 - 0.42 * easeOutCubic(pastElapsed / 0.75);
           blur = 0;
-          glowOpacity = 0.85 * (1 - easeOutCubic(pastElapsed / 0.9));
+          glowOpacity = 0.8 * (1 - easeOutCubic(pastElapsed / 0.85));
+          maskReveal = 1;
         }
 
+        const clipBottomPct = Math.max(0, Math.round((1 - maskReveal) * 100));
         const transformStr = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
         const marginRight = word.hasTrailingSpace ? '0.32em' : '0.02em';
 
@@ -254,6 +280,7 @@ const KineticLine: React.FC<KineticLineProps> = ({
               lineHeight: 1.35,
               transform: transformStr,
               opacity,
+              clipPath: clipBottomPct > 1 ? `inset(-25% -25% ${clipBottomPct}% -25%)` : undefined,
               filter: blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : undefined,
               willChange: 'transform, opacity, filter',
             }}
@@ -296,6 +323,7 @@ export const FlowLyricsStage: React.FC<FlowLyricsStageProps> = ({
   lyrics,
   currentMediaSec,
 }) => {
+  const beatMap = useBeatMap();
   const lines = lyrics?.lines ?? [];
 
   if (lines.length === 0) {
@@ -339,11 +367,11 @@ export const FlowLyricsStage: React.FC<FlowLyricsStageProps> = ({
     ? Math.max(0, currentMediaSec - activeLine.time)
     : 0;
 
-  // 0.4s smooth fade-out for previous line
-  const showPrevLine = prevLine !== undefined && lineElapsed < 0.4;
-  const prevFadeP = easeOutCubic(lineElapsed / 0.4);
+  // Faster exit than enter: 0.22s snappy fade-out for previous line
+  const showPrevLine = prevLine !== undefined && lineElapsed < 0.22;
+  const prevFadeP = snap(lineElapsed / 0.22);
   const prevOpacity = 1 - prevFadeP;
-  const prevTranslateY = -30 * prevFadeP;
+  const prevTranslateY = -26 * prevFadeP;
 
   // Interlude breathing dots: before first line (>1.5s) or during >4s gap after active line finishes
   const activeEstimatedEnd = activeLine
@@ -399,6 +427,7 @@ export const FlowLyricsStage: React.FC<FlowLyricsStageProps> = ({
             currentMediaSec={currentMediaSec}
             lineOpacity={prevOpacity}
             lineTranslateY={prevTranslateY}
+            downbeats={beatMap?.downbeats}
           />
         ) : null}
 
@@ -410,6 +439,7 @@ export const FlowLyricsStage: React.FC<FlowLyricsStageProps> = ({
             currentMediaSec={currentMediaSec}
             lineOpacity={showInterlude ? 0.25 : 1}
             lineTranslateY={0}
+            downbeats={beatMap?.downbeats}
           />
         ) : null}
 

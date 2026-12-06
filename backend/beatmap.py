@@ -1,4 +1,4 @@
-"""Pure-NumPy beat map analyzer (tempo, beats, downbeats, phrases, drops/breaks)."""
+"""Pure-NumPy beat map analyzer (tempo, beats, downbeats, phrases, drops/breaks, highlights, key)."""
 
 from __future__ import annotations
 
@@ -29,6 +29,22 @@ DROP_ENERGY_RATIO = 1.8
 BREAK_ENERGY_RATIO = 0.55
 DP_TIGHTNESS = 100.0
 ONSET_LATENCY_FRAMES = 0.75
+CHROMA_MIN_HZ = 65.0
+CHROMA_MAX_HZ = 4200.0
+MAX_HIGHLIGHTS = 3
+
+# Krumhansl-Schmuckler (1990) key profiles (C=0 .. B=11)
+_KS_MAJOR_PROFILE = np.array(
+    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    dtype=np.float64,
+)
+_KS_MINOR_PROFILE = np.array(
+    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],
+    dtype=np.float64,
+)
+_PITCH_CLASSES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
+_CAMELOT_MAJOR = ("8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B")
+_CAMELOT_MINOR = ("5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A")
 
 
 def decode_mono_float(path: str | Path, *, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
@@ -55,8 +71,8 @@ def _compute_stft_features(
     sr: int = SAMPLE_RATE,
     n_fft: int = N_FFT,
     hop_length: int = HOP_LENGTH,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return (onset_env, low_flux, log_mag) from center-padded STFT."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return (onset_env, low_flux, log_mag, mag) from center-padded STFT."""
     y_f = np.asarray(y, dtype=np.float32)
     pad = n_fft // 2
     y_pad = np.pad(y_f, (pad, pad), mode="constant")
@@ -80,7 +96,7 @@ def _compute_stft_features(
         if np.any(low_mask):
             low_flux[1:] = diff[:, low_mask].mean(axis=1)
 
-    return onset_env, low_flux, log_mag
+    return onset_env, low_flux, log_mag, mag
 
 
 def _log_gaussian_prior(bpms: np.ndarray) -> np.ndarray:
@@ -407,6 +423,212 @@ def _compute_bar_stats(
     return bar_energy, drops, breaks, phrases
 
 
+def _compute_frame_chroma(
+    mag: np.ndarray,
+    *,
+    sr: int = SAMPLE_RATE,
+    n_fft: int = N_FFT,
+) -> np.ndarray:
+    """Project STFT magnitude frames onto 12 pitch classes (C=0 .. B=11)."""
+    n_frames = mag.shape[0]
+    if n_frames == 0:
+        return np.zeros((0, 12), dtype=np.float64)
+
+    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
+    mask = (freqs >= CHROMA_MIN_HZ) & (freqs <= CHROMA_MAX_HZ)
+    if not np.any(mask):
+        return np.zeros((n_frames, 12), dtype=np.float64)
+
+    active_freqs = freqs[mask]
+    midi = 69.0 + 12.0 * np.log2(active_freqs / 440.0)
+    pitch_classes = np.round(midi).astype(np.int64) % 12
+
+    proj = np.zeros((active_freqs.size, 12), dtype=np.float64)
+    proj[np.arange(active_freqs.size), pitch_classes] = 1.0
+
+    power = np.asarray(mag[:, mask], dtype=np.float64) ** 2
+    return power @ proj
+
+
+def _l2_normalize_rows(mat: np.ndarray) -> np.ndarray:
+    if mat.size == 0:
+        return mat
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    return np.divide(mat, np.where(norms > 1e-12, norms, 1.0))
+
+
+def _compute_bar_chroma(
+    frame_chroma: np.ndarray,
+    beats: list[float],
+    downbeats: list[float],
+    duration: float,
+    bpm: float,
+    *,
+    sr: int = SAMPLE_RATE,
+    hop_length: int = HOP_LENGTH,
+) -> np.ndarray:
+    """Compute beat-synchronous chroma aggregated per bar, L2-normalized."""
+    n_bars = len(downbeats)
+    n_frames = frame_chroma.shape[0]
+    if n_bars == 0 or n_frames == 0:
+        return np.zeros((n_bars, 12), dtype=np.float64)
+
+    fps_env = sr / hop_length
+    beat_sec_est = 60.0 / max(bpm, 1.0)
+    bar_sec_est = BEATS_PER_BAR * beat_sec_est
+
+    # 1. Beat-synchronous 12-dim chroma
+    n_beats = len(beats)
+    beat_chroma = np.zeros((n_beats, 12), dtype=np.float64)
+    for i, start_t in enumerate(beats):
+        end_t = beats[i + 1] if i + 1 < n_beats else min(duration, start_t + beat_sec_est)
+        f0 = max(0, min(n_frames - 1, int(round(start_t * fps_env))))
+        f1 = max(f0 + 1, min(n_frames, int(round(end_t * fps_env))))
+        beat_chroma[i] = np.mean(frame_chroma[f0:f1], axis=0)
+    beat_chroma = _l2_normalize_rows(beat_chroma)
+
+    # 2. Aggregate beat chroma per bar
+    beats_arr = np.asarray(beats, dtype=np.float64)
+    bar_chroma = np.zeros((n_bars, 12), dtype=np.float64)
+    for b, start_t in enumerate(downbeats):
+        end_t = downbeats[b + 1] if b + 1 < n_bars else min(duration, start_t + bar_sec_est)
+        if n_beats > 0:
+            i0 = int(np.searchsorted(beats_arr, start_t - 0.02, side="left"))
+            i1 = int(np.searchsorted(beats_arr, end_t - 0.02, side="left"))
+            if i1 > i0:
+                bar_chroma[b] = np.mean(beat_chroma[i0:i1], axis=0)
+                continue
+        f0 = max(0, min(n_frames - 1, int(round(start_t * fps_env))))
+        f1 = max(f0 + 1, min(n_frames, int(round(end_t * fps_env))))
+        bar_chroma[b] = np.mean(frame_chroma[f0:f1], axis=0)
+
+    return _l2_normalize_rows(bar_chroma)
+
+
+def _detect_highlights(
+    bar_chroma: np.ndarray,
+    bar_energy: list[float],
+    downbeats: list[float],
+    phrases: list[float],
+    duration: float,
+    bpm: float,
+) -> list[dict[str, float]]:
+    """Find up to 3 top 8- or 16-bar repeated high-energy sections aligned to phrases/downbeats."""
+    n_bars = len(downbeats)
+    if n_bars < PHRASE_BARS or bar_chroma.shape[0] != n_bars or len(bar_energy) != n_bars:
+        return []
+
+    bar_sec_est = BEATS_PER_BAR * 60.0 / max(bpm, 1.0)
+    ssm = np.clip(bar_chroma @ bar_chroma.T, 0.0, 1.0)
+    energy_arr = np.asarray(bar_energy, dtype=np.float64)
+    is_phrase = [any(abs(d - p) <= 0.05 for p in phrases) for d in downbeats]
+
+    lengths = [PHRASE_BARS]
+    if n_bars >= PHRASE_BARS * 2:
+        lengths.append(PHRASE_BARS * 2)
+
+    candidates: list[tuple[float, int, int, float, float]] = []
+    for length in lengths:
+        max_start = n_bars - length
+        for i in range(max_start + 1):
+            # Non-overlapping repetition scores via diagonal mean of bar SSM
+            rep_matches: list[tuple[float, int]] = []
+            for j in range(max_start + 1):
+                if abs(j - i) < length:
+                    continue
+                diag = float(np.mean(np.diagonal(ssm[i : i + length, j : j + length])))
+                rep_matches.append((diag, j))
+
+            if rep_matches:
+                rep_matches.sort(key=lambda item: item[0], reverse=True)
+                best_rep = rep_matches[0][0]
+                # Count distinct non-overlapping strong repeats
+                chosen_js: list[int] = []
+                for sim, j in rep_matches:
+                    if sim < 0.72:
+                        break
+                    if all(abs(j - prev_j) >= length for prev_j in chosen_js):
+                        chosen_js.append(j)
+                rep_factor = min(1.0, best_rep * (1.0 + 0.1 * min(len(chosen_js), 2)))
+            else:
+                rep_factor = 0.0
+
+            sec_energy = float(np.mean(energy_arr[i : i + length]))
+            phrase_bonus = (0.06 if is_phrase[i] else 0.0) + (
+                0.03 if (i + length < n_bars and is_phrase[i + length]) else 0.0
+            )
+            score = float(np.clip(sec_energy * (0.35 + 0.65 * rep_factor) + phrase_bonus, 0.0, 1.0))
+
+            start_t = float(downbeats[i])
+            end_t = (
+                float(downbeats[i + length])
+                if (i + length) < n_bars
+                else min(duration, float(downbeats[-1]) + bar_sec_est)
+            )
+            if end_t > start_t:
+                candidates.append((score, i, i + length, start_t, end_t))
+
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    selected: list[tuple[float, int, int, float, float]] = []
+    for cand in candidates:
+        _, s_bar, e_bar, _, _ = cand
+        if any(not (e_bar <= prev_s or s_bar >= prev_e) for _, prev_s, prev_e, _, _ in selected):
+            continue
+        selected.append(cand)
+        if len(selected) >= MAX_HIGHLIGHTS:
+            break
+
+    return [
+        {
+            "start": round(start_t, 4),
+            "end": round(end_t, 4),
+            "score": round(score, 4),
+        }
+        for score, _s, _e, start_t, end_t in selected
+    ]
+
+
+def _detect_key(frame_chroma: np.ndarray) -> Optional[dict]:
+    """Estimate musical key and Camelot code via Krumhansl-Schmuckler template correlation."""
+    if frame_chroma.size == 0:
+        return None
+    full_chroma = np.mean(frame_chroma, axis=0)
+    if float(np.sum(full_chroma)) <= 1e-12:
+        return None
+    chroma_zm = full_chroma - float(np.mean(full_chroma))
+    chroma_norm = float(np.linalg.norm(chroma_zm))
+    if chroma_norm <= 1e-12:
+        return None
+
+    best_r = -2.0
+    best_tonic = 0
+    best_mode = "major"
+
+    for mode, profile in (("major", _KS_MAJOR_PROFILE), ("minor", _KS_MINOR_PROFILE)):
+        prof_zm = profile - float(np.mean(profile))
+        prof_norm = float(np.linalg.norm(prof_zm))
+        if prof_norm <= 1e-12:
+            continue
+        for tonic in range(12):
+            rotated = np.roll(prof_zm, tonic)
+            r = float(np.dot(chroma_zm, rotated) / (chroma_norm * prof_norm))
+            if r > best_r:
+                best_r = r
+                best_tonic = tonic
+                best_mode = mode
+
+    if best_r <= 0.0:
+        return None
+
+    camelot = _CAMELOT_MAJOR[best_tonic] if best_mode == "major" else _CAMELOT_MINOR[best_tonic]
+    return {
+        "tonic": _PITCH_CLASSES[best_tonic],
+        "mode": best_mode,
+        "camelot": camelot,
+        "confidence": round(float(np.clip(best_r, 0.0, 1.0)), 4),
+    }
+
+
 def analyze_samples(
     y: np.ndarray,
     *,
@@ -421,7 +643,7 @@ def analyze_samples(
     y_f = np.asarray(y, dtype=np.float32)
     duration = round(float(y_f.size) / sr, 4)
 
-    onset_env, low_flux, log_mag = _compute_stft_features(y_f, sr=sr)
+    onset_env, low_flux, log_mag, mag = _compute_stft_features(y_f, sr=sr)
 
     if bpm is not None:
         effective_bpm = round(float(bpm), 2)
@@ -452,6 +674,14 @@ def analyze_samples(
     bar_energy, drops, breaks, phrases = _compute_bar_stats(
         y_f, downbeats, duration, effective_bpm, log_mag, sr=sr
     )
+    frame_chroma = _compute_frame_chroma(mag, sr=sr)
+    bar_chroma = _compute_bar_chroma(
+        frame_chroma, beats, downbeats, duration, effective_bpm, sr=sr
+    )
+    highlights = _detect_highlights(
+        bar_chroma, bar_energy, downbeats, phrases, duration, effective_bpm
+    )
+    key_info = _detect_key(frame_chroma)
 
     return {
         "version": BEATMAP_VERSION,
@@ -469,8 +699,8 @@ def analyze_samples(
         "bar_energy": bar_energy,
         "drops": drops,
         "breaks": breaks,
-        "highlights": [],
-        "key": None,
+        "highlights": highlights,
+        "key": key_info,
     }
 
 

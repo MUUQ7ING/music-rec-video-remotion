@@ -124,7 +124,7 @@ const HudProgressBar: React.FC<HudProgressBarProps> = ({
           width: `${progressPct}%`,
           height: '100%',
           backgroundColor: fillColor,
-          boxShadow: '0 0 8px rgba(255, 255, 255, 0.55)',
+          boxShadow: `0 0 8px ${fillColor}`,
         }}
       />
     </div>
