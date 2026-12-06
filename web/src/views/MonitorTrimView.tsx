@@ -3,11 +3,13 @@ import { useShortcutActions } from '../state/shortcuts';
 import type { StagePresetController, StagePresetKind } from '../state/useStagePresetDraft';
 import type { FxPreset } from '../state/fxPreset';
 import type { HudDraft } from '../state/hudPreset';
-import { Film } from 'lucide-react';
+import { Check, Film, RotateCcw, X } from 'lucide-react';
 import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
 import { StageFxView } from './StageFxView';
+import { CueView } from './CueView';
+import { MonitorBeatReadout } from '../components/RhythmStrip';
 import { ColumnDivider } from '../components/ColumnDivider';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ClipOverlayControls } from '../components/OverlayControls';
@@ -42,7 +44,7 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
   fxDraft: FxPreset | null;
   hudDraft?: HudDraft | null;
   songHudDraft?: HudDraft | null;
-  onFxDraftChange: (preset: FxPreset) => void;
+  onFxDraftChange: (preset: FxPreset | null) => void;
   onSequencePreview: (frame: number) => void;
   stagePreset: StagePresetController;
 }) {
@@ -54,6 +56,9 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
     activeClips,
     activeClipIdx,
     activeClip,
+    fxSelection,
+    applyFxPreset,
+    isSaving,
     playlist,
     playback,
     seekTo,
@@ -74,6 +79,18 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
   } = useStudioStore();
 
   const [showEffect, setShowEffect] = useState(isPublicDemo);
+  const [tapeZoom, setTapeZoom] = useState<{ factor: number; reset: () => void } | null>(null);
+  const [applyingDraft, setApplyingDraft] = useState(false);
+  const handleApplyFxDraft = async () => {
+    if (!fxDraft || !fxSelection || applyingDraft || isSaving) return;
+    setApplyingDraft(true);
+    try {
+      const ok = await applyFxPreset(fxSelection, fxDraft);
+      if (ok) onFxDraftChange(null);
+    } finally {
+      setApplyingDraft(false);
+    }
+  };
   const [overlayPreview, setOverlayPreview] = useState<{ frame: number }>();
   const previewOverlay = (frame: number) => {
     videoRef.current?.pause();
@@ -244,11 +261,46 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
       <div className="trim-grid track-editor-grid">
         <section className="monitor-col" aria-label="Monitor and trim">
           <div className="monitor-module-header">
-            <h2 className="print-legend">Monitor</h2>
+            <div className="monitor-header-left">
+              <h2 className="print-legend">Monitor</h2>
+            </div>
             <div className="monitor-controls">
+              <div className="clip-strip">
+                <div className="clip-list" ref={clipListRef}>
+                  {activeClips.map((clip, cIdx) => (
+                    <TactileButton customLayout
+                      key={cIdx}
+                      type="button"
+                      data-testid={`clip-pill-${cIdx}`}
+                      aria-label={`切换到片段 ${cIdx + 1} (${clip.start}–${clip.end})`}
+                      title={`片段 ${cIdx + 1} · ${clip.start}–${clip.end}`}
+                      active={cIdx === activeClipIdx}
+                      aria-pressed={cIdx === activeClipIdx}
+                      className={cIdx === activeClipIdx ? 'clip-pill active' : 'clip-pill'}
+                      onClick={() => switchTrimClip(cIdx)}
+                    >
+                      <Film size={13} strokeWidth={2} aria-hidden="true" />
+                      <span className="mono">{cIdx + 1}</span>
+                    </TactileButton>
+                  ))}
+                </div>
+                <IconKey icon="plus" label="新增截取片段" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
+                {activeClips.length > 1 && (
+                  <IconKey
+                    icon="trash"
+                    label="删除当前片段"
+                    variant="danger"
+                    size="xs"
+                    data-testid="del-clip-btn"
+                    onClick={() => removeTrimClip(activeClipIdx)}
+                  />
+                )}
+              </div>
+              <span className="monitor-controls-divider" aria-hidden="true" />
               <TactileButton
                 className="icon-key"
-                aria-label={showEffect ? 'Source Preview' : 'FX Preview'}
+                aria-label={showEffect ? '切回原素材预览' : '切换到 FX 特效预览'}
+                title={showEffect ? '切回原素材预览' : '切换到 FX 特效实时预览'}
                 data-testid="monitor-fx-btn"
                 active={showEffect}
                 aria-pressed={showEffect}
@@ -268,6 +320,46 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
             currentTime={<MonitorPlaybackTime />}
             duration={trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}
             label={`${showEffect ? 'FX' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
+            telemetry={<MonitorBeatReadout />}
+            zoomReset={tapeZoom ? (
+              <button
+                type="button"
+                className="monitor-zoom-reset mono"
+                data-testid="track-tape-zoom-reset"
+                data-control-tooltip="点击恢复 1× 全曲视图（滚轮缩放，Shift+滚轮平移）"
+                onClick={tapeZoom.reset}
+              >
+                <span>{tapeZoom.factor.toFixed(1)}x</span>
+                <RotateCcw size={10} strokeWidth={2} aria-hidden="true" />
+              </button>
+            ) : undefined}
+            draftBanner={fxDraft ? (
+              <span className="monitor-draft-banner" data-testid="monitor-draft-banner">
+                <span className="monitor-draft-badge">PREVIEW · UNSAVED</span>
+                <button
+                  type="button"
+                  className="monitor-draft-btn apply"
+                  data-testid="monitor-draft-apply"
+                  aria-label="应用 FX 预览改动"
+                  data-control-tooltip="应用当前 FX 预览改动"
+                  disabled={applyingDraft || isSaving}
+                  onClick={() => void handleApplyFxDraft()}
+                >
+                  <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="monitor-draft-btn discard"
+                  data-testid="monitor-draft-discard"
+                  aria-label="放弃 FX 预览改动"
+                  data-control-tooltip="放弃当前 FX 预览改动"
+                  disabled={applyingDraft || isSaving}
+                  onClick={() => onFxDraftChange(null)}
+                >
+                  <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              </span>
+            ) : undefined}
             meter={showEffect ? <MixMeterStrip mixStore={effectMixStore} /> : <MeterStrip />}
             onTogglePlayback={togglePlayback}
           >
@@ -321,39 +413,7 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
           </MonitorScreen>
           <TapeScrubber
             previewTransport={showEffect ? { playing: effectPlaying, toggle: togglePlayback, seek: seekEffect, currentTime: sourcePosition } : undefined}
-            clips={(
-              <div className="clip-strip">
-                <div className="clip-list" ref={clipListRef}>
-                  {activeClips.map((clip, cIdx) => (
-                    <TactileButton customLayout
-                      key={cIdx}
-                      type="button"
-                      data-testid={`clip-pill-${cIdx}`}
-                      aria-label={`切换到片段 ${cIdx + 1} (${clip.start}–${clip.end})`}
-                      title={`片段 ${cIdx + 1} · ${clip.start}–${clip.end}`}
-                      active={cIdx === activeClipIdx}
-                      aria-pressed={cIdx === activeClipIdx}
-                      className={cIdx === activeClipIdx ? 'clip-pill active' : 'clip-pill'}
-                      onClick={() => switchTrimClip(cIdx)}
-                    >
-                      <Film size={13} strokeWidth={2} aria-hidden="true" />
-                      <span className="mono">{cIdx + 1}</span>
-                    </TactileButton>
-                  ))}
-                </div>
-                <IconKey icon="plus" label="Add clip" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
-                {activeClips.length > 1 && (
-                  <IconKey
-                    icon="trash"
-                    label="Delete clip"
-                    variant="danger"
-                    size="xs"
-                    data-testid="del-clip-btn"
-                    onClick={() => removeTrimClip(activeClipIdx)}
-                  />
-                )}
-              </div>
-            )}
+            onZoomChange={setTapeZoom}
           />
         </section>
 
@@ -364,10 +424,11 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
             value={activeTab}
             onChange={setActiveTab}
             options={[
-              { value: 'trim', label: 'Lyrics & Copy', testId: 'tab-trim' },
-              { value: 'overlays', label: 'Overlays', testId: 'tab-overlays' },
-              { value: 'stage', label: 'FX', testId: 'tab-stage' },
-              { value: 'source', label: 'Source', testId: 'tab-source' },
+              { value: 'source', label: 'Source', icon: 'folder', tooltip: '素材与曲目来源', testId: 'tab-source' },
+              { value: 'trim', label: 'Lyrics & Copy', icon: 'file-text', tooltip: '歌词与推荐文案', testId: 'tab-trim' },
+              { value: 'stage', label: 'Stage & FX', icon: 'sparkles', tooltip: '画面舞台与 FX 特效', testId: 'tab-stage' },
+              { value: 'cue', label: 'Entry & Cue', icon: 'arrow-left-right', tooltip: '入场转场与衔接', testId: 'tab-cue' },
+              { value: 'overlays', label: 'Overlays', icon: 'layers', tooltip: '叠加素材与背景模糊', testId: 'tab-overlays' },
             ]}
           />
           <div className="song-inspector track-inspector" ref={inspectorRef}>
@@ -387,6 +448,13 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
               <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} onPointerApply={focusMonitor}
                 onModifierApply={() => { if (!showEffect) openEffectPreview(); }}
                 fxDraft={fxDraft} onFxDraftChange={onFxDraftChange} onSequencePreview={onSequencePreview} />
+            ) : activeTab === 'cue' ? (
+              <CueView
+                draft={stagePreset.draft}
+                onDraftChange={browseStagePreset}
+                onPointerApply={focusMonitor}
+                onSequencePreview={onSequencePreview}
+              />
             ) : (
               <div
                 ref={lyricsCopyRef}

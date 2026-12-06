@@ -30,6 +30,7 @@ __pycache__/
 *$py.class
 *.env
 .venv
+.venv-beats
 env/
 venv/
 ENV/

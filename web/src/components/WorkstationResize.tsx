@@ -30,8 +30,8 @@ export function WorkstationResize() {
   }, []);
 
   return (
-    <button ref={grip} type="button" className="workstation-resize" aria-label="Resize workstation"
-      title="Drag to resize. Double-click to reset."
+    <button ref={grip} type="button" className="workstation-resize" aria-label="调整工作台尺寸"
+      data-control-tooltip="拖拽调整工作台大小，双击复位"
       onPointerDown={event => {
         const node = shell();
         if (!node || event.button !== 0) return;

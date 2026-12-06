@@ -1,4 +1,5 @@
 import { useEditorSave } from '../state/editorSave';
+import { shortcutLabel, useShortcuts } from '../state/shortcuts';
 import { isPublicDemo } from '../api/publicDemo';
 import { ConsoleDrawer } from './ConsoleDrawer';
 import { useEffect, useRef, useState } from 'react';
@@ -9,15 +10,24 @@ import { TactileButton } from './ui/TactileButton';
 import { useWorkstationMove } from './useWorkstationMove';
 
 export function Topbar() {
-  const { flush } = useEditorSave();
+  const { hasDrafts, flush, save } = useEditorSave();
+  const { binding } = useShortcuts();
   const status = useStudioStatus();
   const {
+    dirty,
+    saveState,
     isSaving,
     openingStudio,
     openRemotionStudio,
     renderRemotionVideo,
     cancelRemotionRender,
   } = useStudioStore();
+  const hasUnsaved = dirty || hasDrafts;
+  const saveLedClass = saveState === 'error'
+    ? 'te-led red'
+    : hasUnsaved
+      ? 'te-led amber'
+      : 'te-led off';
 
   const [studioUrl, setStudioUrl] = useState<string>();
   const studioDialog = useRef<HTMLDialogElement>(null);
@@ -37,7 +47,7 @@ export function Topbar() {
           aria-label="MRV–02 workstation position"
           aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home"
           tabIndex={0}
-          title="Drag to move. Double-click to center."
+          title="拖动移动工作台，双击居中复位"
           {...workstationHandle}
         >
           <span className="brand-name"><span className="brand-letters">MRV</span><span>–</span>02</span>
@@ -47,9 +57,25 @@ export function Topbar() {
       </div>
 
       <div className="topbar-right" role="group" aria-label="Output">
+        <TactileButton
+          className={hasUnsaved ? 'topbar-save-key is-dirty' : 'topbar-save-key'}
+          data-testid="topbar-save-btn"
+          aria-label={isSaving ? '正在保存修改' : hasUnsaved ? '保存未保存的修改' : '保存修改'}
+          aria-busy={isSaving}
+          disabled={isPublicDemo || isSaving}
+          title={isPublicDemo
+            ? '需要连接本地 MRV-02 服务'
+            : `保存当前修改 (${shortcutLabel(binding('save'))})`}
+          onClick={() => void save()}
+        >
+          <span className={saveLedClass} data-testid="topbar-dirty-led" aria-hidden="true" />
+          <Icon name="save" size={14} />
+          <span>SAVE</span>
+        </TactileButton>
+
         <IconKey
           icon={openingStudio ? 'clock' : 'play'}
-          label={openingStudio ? 'Starting Studio' : 'Open Remotion Studio'}
+          label={openingStudio ? '正在启动 Remotion Studio…' : '在 Remotion Studio 中预览时间轴'}
           readout="Studio"
           variant="dark"
           className="studio-key"
@@ -68,9 +94,9 @@ export function Topbar() {
             variant="accent"
             className="output-key"
             data-testid="export-btn"
-            aria-label="Export MP4"
+            aria-label="导出 MP4 成片"
             disabled={isPublicDemo || status.is_downloading || isSaving}
-            title={isPublicDemo ? 'Requires the local MRV-02 server' : 'Export MP4'}
+            title={isPublicDemo ? '需要连接本地 MRV-02 服务' : '渲染并导出 MP4 成片'}
             onClick={() => { flush(); void renderRemotionVideo(); }}
           >
             <Icon name="download" size={16} /> MP4
@@ -78,7 +104,7 @@ export function Topbar() {
         ) : (
           <IconKey
             icon="stop"
-            label="Cancel export"
+            label="停止当前渲染导出"
             className="output-key render-stop-key"
             variant="danger"
             data-testid="cancel-render-btn"
@@ -90,7 +116,7 @@ export function Topbar() {
       <dialog className="studio-dialog" ref={studioDialog} onClose={() => setStudioUrl(undefined)} aria-labelledby="studio-dialog-title">
         <div className="studio-dialog-head">
           <strong id="studio-dialog-title">Remotion Studio</strong>
-          <TactileButton onClick={() => studioDialog.current?.close()}>Back to Workstation</TactileButton>
+          <TactileButton title="关闭 Studio 并返回工作台" onClick={() => studioDialog.current?.close()}>WORKSTATION</TactileButton>
         </div>
         {studioUrl && <iframe title="Remotion Studio" src={studioUrl} allow="fullscreen" />}
       </dialog>

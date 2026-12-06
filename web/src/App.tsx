@@ -20,7 +20,8 @@ import { TrackRack } from './components/TrackRack';
 import { IconKey } from './components/ui/IconKey';
 import { Toast } from './components/ui/Toast';
 import { ControlTooltip } from './components/ui/ControlTooltip';
-import { StudioProvider, useStudioStatus, useStudioStore } from './state/useStudioStore';
+import { StudioProvider, useHistoryState, useStudioStatus, useStudioStore } from './state/useStudioStore';
+import { useUnifiedHistory } from './state/useCompanionHistory';
 import { formatEstimatedExportSize, formatSongDuration } from './utils/time';
 import { EmptyStateView } from './views/EmptyStateView';
 import { IntroGlobalView } from './views/IntroGlobalView';
@@ -96,6 +97,10 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     dismissToast,
     retrySave,
     savePlaylist,
+    undo: playlistUndo,
+    redo: playlistRedo,
+    beginHistoryTransaction,
+    commitHistoryTransaction,
 
     stepTrack,
     showNeteaseModal,
@@ -103,40 +108,132 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     showNeteaseAudioModal,
   } = useStudioStore();
 
+  const historyState = useHistoryState();
+  const fxDraftsRef = useRef(fxDrafts);
+  fxDraftsRef.current = fxDrafts;
+  const hudDraftsRef = useRef(hudDrafts);
+  hudDraftsRef.current = hudDrafts;
+
+  const {
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    recordDraftChange,
+    pruneDraftHistory,
+    beginDraftTransaction,
+    commitDraftTransaction,
+  } = useUnifiedHistory({
+    historyState,
+    playlistUndo,
+    playlistRedo,
+    fxDrafts,
+    hudDrafts,
+    setFxDrafts,
+    setHudDrafts,
+  });
+
+  // Group continuous pointer drags on sliders/knobs into a single undo transaction (press -> release).
+  useEffect(() => {
+    let activeDrag = false;
+    const endDrag = () => {
+      if (!activeDrag) return;
+      activeDrag = false;
+      commitDraftTransaction();
+      commitHistoryTransaction();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 || activeDrag) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest('[role="slider"], input[type="range"]')) return;
+      activeDrag = true;
+      beginDraftTransaction();
+      beginHistoryTransaction();
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerup', endDrag, true);
+    window.addEventListener('pointercancel', endDrag, true);
+    return () => {
+      endDrag();
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('pointercancel', endDrag, true);
+    };
+  }, [beginDraftTransaction, beginHistoryTransaction, commitDraftTransaction, commitHistoryTransaction]);
+
   const songs = playlist.songs || [];
   const sequenceEdit = fullEdit && songs.length > 0;
   const stagePreset = useStagePresetDraft(fxSelection);
   const editingTrack = activeView === 'song' && activeSong;
   const fxTarget = fxSelection?.clip ?? fxSelection?.song;
   const fxDraft = fxTarget ? fxDrafts.get(fxTarget)?.preset ?? null : null;
-  const setFxDraft = useCallback((preset: FxPreset | null, target = fxTarget) => {
+  const setFxDraft = useCallback((
+    preset: FxPreset | null,
+    target = fxTarget,
+    options?: { applied?: boolean; coalesceKey?: string },
+  ) => {
     if (!target) return;
-    setFxDrafts(current => {
-      const selection = current.get(target)?.selection ?? (target === fxTarget ? fxSelection : null);
-      if ((!preset && !current.has(target)) || (preset && !selection)) return current;
-      const next = new Map(current);
-      if (preset && selection) next.set(target, { selection, preset });
-      else next.delete(target);
-      return next;
-    });
-  }, [fxSelection, fxTarget]);
+    const current = fxDraftsRef.current;
+    const selection = current.get(target)?.selection ?? (target === fxTarget ? fxSelection : null);
+    if ((!preset && !current.has(target)) || (preset && !selection)) {
+      if (options?.applied) pruneDraftHistory('fx:');
+      return;
+    }
+    const next = new Map(current);
+    if (preset && selection) next.set(target, { selection, preset });
+    else next.delete(target);
+    fxDraftsRef.current = next;
+    setFxDrafts(next);
+    if (options?.applied) {
+      pruneDraftHistory('fx:');
+    } else {
+      const key = options?.coalesceKey ? `fx:${String(target)}:${options.coalesceKey}` : undefined;
+      recordDraftChange(current, hudDraftsRef.current, next, hudDraftsRef.current, key);
+    }
+  }, [fxSelection, fxTarget, pruneDraftHistory, recordDraftChange]);
   const globalHudDraft = hudDrafts.get(null) ?? null;
   const songHudDraft = activeSongToken ? hudDrafts.get(activeSongToken) ?? null : null;
   const hudDraftKey = hudScope === 'song' && activeSongToken ? activeSongToken : null;
   const hudDraft = hudDrafts.get(hudDraftKey) ?? null;
-  const setHudDraft = (draft: HudDraft | null) => setHudDrafts(current => {
+  const setHudDraft = useCallback((
+    draft: HudDraft | null,
+    options?: { applied?: boolean; coalesceKey?: string },
+  ) => {
+    const current = hudDraftsRef.current;
     const next = new Map(current);
-    if (draft) next.set(draft.songToken, draft);
-    else if (current.get(hudDraftKey) === hudDraft) next.delete(hudDraftKey);
-    return next;
-  });
+    if (draft) {
+      next.set(draft.songToken, draft);
+    } else if (current.has(hudDraftKey)) {
+      next.delete(hudDraftKey);
+    } else {
+      if (options?.applied) pruneDraftHistory('hud:');
+      return;
+    }
+    hudDraftsRef.current = next;
+    setHudDrafts(next);
+    if (options?.applied) {
+      pruneDraftHistory('hud:');
+    } else {
+      const key = options?.coalesceKey ? `hud:${hudDraftKey ? 'song' : 'global'}:${options.coalesceKey}` : undefined;
+      recordDraftChange(fxDraftsRef.current, current, fxDraftsRef.current, next, key);
+    }
+  }, [hudDraftKey, pruneDraftHistory, recordDraftChange]);
   const flushEditorDrafts = useCallback(() => {
     if (!fxDrafts.size && !hudDrafts.size && !stagePreset.edits.length) return;
     commitEditorDrafts({ fx: [...fxDrafts.values()], hud: [...hudDrafts.values()], stage: stagePreset.edits });
-    setFxDrafts(current => new Map([...current].filter(([key, value]) => fxDrafts.get(key) !== value)));
-    setHudDrafts(current => new Map([...current].filter(([key, value]) => hudDrafts.get(key) !== value)));
+    setFxDrafts(current => {
+      const next = new Map([...current].filter(([key, value]) => fxDrafts.get(key) !== value));
+      fxDraftsRef.current = next;
+      return next;
+    });
+    setHudDrafts(current => {
+      const next = new Map([...current].filter(([key, value]) => hudDrafts.get(key) !== value));
+      hudDraftsRef.current = next;
+      return next;
+    });
+    pruneDraftHistory();
     stagePreset.clearSaved(stagePreset.edits);
-  }, [commitEditorDrafts, fxDrafts, hudDrafts, stagePreset.clearSaved, stagePreset.edits]);
+  }, [commitEditorDrafts, fxDrafts, hudDrafts, pruneDraftHistory, stagePreset.clearSaved, stagePreset.edits]);
   const saveEditor = useCallback((options?: { silent?: boolean; successMessage?: string }) => {
     flushEditorDrafts();
     return savePlaylist(options);
@@ -145,12 +242,16 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   useShortcutActions(!hydrated ? {} : {
     save: () => void saveEditor(editingTrack && activeTab === 'trim'
       ? { successMessage: '定剪分段、文案与歌词偏移已保存' } : undefined),
+    undo: canUndo ? undo : undefined,
+    redo: canRedo ? redo : undefined,
     mode: songs.length ? () => setFullEdit(next => !next) : undefined,
     trackBack: () => stepTrack(-1),
     trackNext: () => stepTrack(1),
-    lyricsTab: editingTrack && !sequenceEdit ? () => setActiveTab('trim') : undefined,
     sourceTab: editingTrack && !sequenceEdit ? () => setActiveTab('source') : undefined,
+    lyricsTab: editingTrack && !sequenceEdit ? () => setActiveTab('trim') : undefined,
     fxTab: editingTrack && !sequenceEdit ? () => setActiveTab('stage') : undefined,
+    cueTab: editingTrack && !sequenceEdit ? () => setActiveTab('cue') : undefined,
+    overlaysTab: editingTrack && !sequenceEdit ? () => setActiveTab('overlays') : undefined,
   });
 
   const modalOpen = showNeteaseModal || showBiliModal || showNeteaseAudioModal;
@@ -167,7 +268,11 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     hasDrafts,
     flush: flushEditorDrafts,
     save: saveEditor,
-  }), [hasDrafts, flushEditorDrafts, saveEditor]);
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+  }), [hasDrafts, flushEditorDrafts, saveEditor, canUndo, canRedo, undo, redo]);
 
   if (!hydrated) {
     return (
@@ -198,7 +303,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
                   </span>
                   <div className="deck-title-wrap">
                     <div className="deck-title" data-testid="deck-title" title={editingTrack ? activeSong.title : undefined}>
-                      {editingTrack ? activeSong.title || '未命名曲目' : '开场白 & 全局转场'}
+                      {editingTrack ? activeSong.title || '未命名曲目' : '开场与全局'}
                     </div>
                     {editingTrack && (
                       <div className="deck-sub" title={activeSong.artist || undefined}>
@@ -323,7 +428,7 @@ function WorkbenchPreferences() {
       <IconKey
         size="xs"
         icon={theme === 'light' ? 'moon' : 'sun'}
-        label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+        label={theme === 'light' ? '切换到深色主题' : '切换到浅色主题'}
         data-testid="theme-toggle"
         onClick={toggleTheme}
       />
@@ -370,13 +475,16 @@ export function App() {
     const onFullscreen = () => {
       if (document.fullscreenElement) setView('flat');
     };
+    const onOpenFxCompanion = () => setCompanionVisible(true);
+    window.addEventListener('mrv:open-fx-companion', onOpenFxCompanion);
     query.addEventListener('change', onResize);
     document.addEventListener('fullscreenchange', onFullscreen);
     return () => {
+      window.removeEventListener('mrv:open-fx-companion', onOpenFxCompanion);
       query.removeEventListener('change', onResize);
       document.removeEventListener('fullscreenchange', onFullscreen);
     };
-  }, []);
+  }, [setCompanionVisible]);
 
   return (
     <StudioProvider>
@@ -402,7 +510,8 @@ export function App() {
                       type="button"
                       className="workbench-top-btn"
                       data-testid="hud-companion-toggle"
-                      aria-label={hudOpen ? 'Close HUD Companion' : 'Open HUD Companion'}
+                      aria-label={hudOpen ? '关闭 HUD 样式面板' : '打开 HUD 样式面板'}
+                      data-control-tooltip={hudOpen ? '关闭 HUD 样式面板' : '打开 HUD 样式面板'}
                       aria-pressed={hudOpen}
                       onClick={() => setHudVisible(!hudOpen)}
                     >
@@ -412,7 +521,8 @@ export function App() {
                       type="button"
                       className="workbench-top-btn"
                       data-testid="fx-companion-toggle"
-                      aria-label={companionOpen ? 'Close FX Companion' : 'Open FX Companion'}
+                      aria-label={companionOpen ? '关闭 FX 特效副机' : '打开 FX 特效副机'}
+                      data-control-tooltip={companionOpen ? '关闭 FX 特效副机' : '打开 FX 特效副机'}
                       aria-pressed={companionOpen}
                       onClick={() => setCompanionVisible(!companionOpen)}
                     >
@@ -426,6 +536,7 @@ export function App() {
                     className="workstation-view-switch"
                     data-testid="workstation-view-switch"
                     aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'}
+                    data-control-tooltip={view === 'flat' ? '切换到 3D 工作台视角' : '返回 2D 平面视角'}
                     aria-pressed={view === 'projected'}
                     onClick={() => {
                       setError(false);
@@ -440,9 +551,11 @@ export function App() {
                     className="workstation-front"
                     type="button"
                     data-testid="workstation-front"
+                    aria-label="重置到正面视角"
+                    data-control-tooltip="重置 3D 视角到正面"
                     onClick={() => reset3dRef.current()}
                   >
-                    正面
+                    FRONT
                   </button>
                 )}
               </div>

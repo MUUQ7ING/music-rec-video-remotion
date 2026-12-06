@@ -89,7 +89,10 @@ export function MusicSearch({ song, onBound, autoFocus = false }: { song: SongIt
     <div className="music-search" data-testid="music-search">
       <Segmented<MusicSearchProvider>
         value={provider}
-        options={[{ value: 'netease', label: '网易云音乐' }, { value: 'qq_music', label: 'QQ 音乐' }]}
+        options={[
+          { value: 'netease', label: 'NETEASE', tooltip: '在网易云音乐中搜索' },
+          { value: 'qq_music', label: 'QQ', tooltip: '在 QQ 音乐中搜索' },
+        ]}
         onChange={next => {
           if (binding || next === provider) return;
           request.current?.abort();
@@ -110,9 +113,14 @@ export function MusicSearch({ song, onBound, autoFocus = false }: { song: SongIt
           maxLength={160}
           onChange={event => setQuery(event.target.value)}
         />
-        <TactileButton size="xs" type="submit" disabled={loading || binding || !keyword.trim()}>
-          <Icon name={musicUrl ? 'link' : 'search'} size={16} />
-          {musicUrl ? '解析链接' : '搜索'}
+        <TactileButton
+          size="xs"
+          type="submit"
+          aria-label={musicUrl ? '解析音乐链接' : '搜索歌曲'}
+          title={musicUrl ? '解析该音乐链接并绑定曲目' : '按关键词搜索歌曲'}
+          disabled={loading || binding || !keyword.trim()}
+        >
+          <Icon name={musicUrl ? 'link' : 'search'} size={15} />
         </TactileButton>
       </form>
       {loading && <p className="netease-search-message" role="status">正在搜索…</p>}

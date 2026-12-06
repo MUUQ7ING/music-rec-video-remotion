@@ -83,6 +83,7 @@ export interface VisualParams {
   stage_scroll_speed?: number | null;
   amplitude?: number | null;
   beat_strength?: number | null;
+  beat_mode?: number | null;
   beat_decay?: number | null;
   beat_accent?: number | null;
   beat_lead?: number | null;

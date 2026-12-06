@@ -1,9 +1,7 @@
-import { LyricSource } from '../components/LyricSource';
-import { useEditorSave } from '../state/editorSave';
 import { CandidatePicker } from '../components/CandidatePicker';
 import { Icon } from '../components/ui/Icon';
 import { IconKey } from '../components/ui/IconKey';
-import { TrackDeleteKey, TrackDetailsFields } from '../components/TrackDetailsFields';
+import { TrackDeleteKey, TrackMetaFields } from '../components/TrackDetailsFields';
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { MusicSearch } from '../components/MusicSearch';
 import { PanelLegend } from '../components/ui/PanelLegend';
@@ -35,7 +33,6 @@ function readStoredMvQuality() {
 }
 
 export function SourceMatrixView() {
-  const { save } = useEditorSave();
   const {
     playlist,
     activeIdx,
@@ -57,7 +54,6 @@ export function SourceMatrixView() {
     downloadNeteaseAudioSingle,
     refetchLyrics,
     loadingLyrics,
-    dirty,
     isSaving,
     neteaseAudioCfg,
     notify,
@@ -192,9 +188,6 @@ export function SourceMatrixView() {
         testId="source-track-panel"
         right={
           <>
-            {musicBound && dirty && (
-              <IconKey icon="save" label="保存修改" variant="accent" size="xs" disabled={isSaving} onClick={() => void save()} />
-            )}
             {musicBound && (
               <>
                 <IconKey
@@ -229,103 +222,124 @@ export function SourceMatrixView() {
           </>
         }
       >
-        {musicBound && !rebinding ? (
-          <TrackDetailsFields testId="source-track-details" />
-        ) : (
-          <MusicSearch
-            key={trackScope}
-            song={activeSong}
-            autoFocus={rebinding}
-            onBound={() => setRebindScope(scope => scope === trackScope ? undefined : scope)}
-          />
-        )}
+        <div className="panel-stack">
+          {(!musicBound || rebinding) && (
+            <MusicSearch
+              key={trackScope}
+              song={activeSong}
+              autoFocus={rebinding}
+              onBound={() => setRebindScope(scope => scope === trackScope ? undefined : scope)}
+            />
+          )}
+          <TrackMetaFields testId="source-track-details" />
+        </div>
       </Bay>
       <Bay
         title={<PanelLegend label="输入来源" legend="Input Source" />}
+        right={
+          activeSourceMode === 'video_url' ? (
+            <span className="mono source-status-badge">
+              {showCandidateGallery
+                ? `${activeCandidates.length} RESULTS`
+                : activeSong.youtube_url
+                  ? sourceCanPlayVideo ? '已绑定' : '已绑定 · 待下载'
+                  : sourceCanPlayVideo
+                    ? 'CACHED'
+                    : 'STANDBY'}
+            </span>
+          ) : activeSourceMode === 'local' ? (
+            <span className="mono telemetry-path panel-head-path">
+              {activeSong.file_path || 'UNBOUND'}
+            </span>
+          ) : (
+            <span className="mono source-status-badge">
+              {coverVideoReady ? 'READY' : '待合成'}
+            </span>
+          )
+        }
         className="source-routing"
         testId="source-routing"
+        flush
       >
-        <Segmented
-          className="source-mode-seg"
-          value={activeSourceMode}
-          onChange={(m) => setSourceMode(m)}
-          options={[
-            {
-              value: 'video_url',
-              label: 'Video URL',
-              testId: 'source-mode-video_url',
-            },
-            {
-              value: 'netease_cover',
-              label: 'Cover Video',
-              testId: 'source-mode-netease_cover',
-            },
-            {
-              value: 'local',
-              label: 'Local File',
-              testId: 'source-mode-local',
-            },
-          ]}
-        />
-      </Bay>
-      <div className={activeSourceMode === 'netease_cover' ? 'source-grid source-grid-cover' : 'source-grid'}>
-        {activeSourceMode !== 'netease_cover' && (
-          <section className="panel-box cand-bay" data-testid="cand-bay">
+        <div className="source-routing-bar">
+          <Segmented
+            className="source-mode-seg"
+            value={activeSourceMode}
+            onChange={(m) => setSourceMode(m)}
+            options={[
+              {
+                value: 'video_url',
+                label: 'Video URL',
+                icon: 'main-video',
+                tooltip: '在线视频链接 (MV)',
+                testId: 'source-mode-video_url',
+              },
+              {
+                value: 'netease_cover',
+                label: 'Cover Video',
+                icon: 'image',
+                tooltip: '1080P 封面舞台视频',
+                testId: 'source-mode-netease_cover',
+              },
+              {
+                value: 'local',
+                label: 'Local File',
+                icon: 'upload',
+                tooltip: '本地视频文件',
+                testId: 'source-mode-local',
+              },
+            ]}
+          />
+          {activeSourceMode === 'video_url' && (
+            <Segmented
+              className="source-platform-seg"
+              value={activePlatform}
+              onChange={setPlatform}
+              options={[
+                { value: 'all', label: 'ALL', icon: 'globe', tooltip: '全站搜索（B站 + YouTube）' },
+                { value: 'bilibili', label: 'BILI', tooltip: '仅搜索 Bilibili' },
+                { value: 'youtube', label: 'YT', tooltip: '仅搜索 YouTube' },
+              ]}
+            />
+          )}
+        </div>
+        {activeSourceMode !== 'netease_cover' ? (
+          <div className="cand-bay source-mode-body" data-testid="cand-bay">
             {activeSourceMode === 'video_url' ? (
               <>
-                <div className="panel-head">
-                  <PanelLegend label="候选视频" legend="Candidate Preview" />
-                  <span className="mono">
-                    {showCandidateGallery
-                      ? `${activeCandidates.length} RESULTS`
-                      : activeSong.youtube_url
-                        ? sourceCanPlayVideo ? '已绑定' : '已绑定 · 待下载'
-                        : sourceCanPlayVideo
-                          ? 'CACHED'
-                          : 'STANDBY'}
-                  </span>
-                </div>
                 <div className="cand-toolbar">
-                  <input
-                    type="text"
-                    className="te-input"
-                    style={{ flex: '1 1 180px', minWidth: 140 }}
-                    data-testid="cand-search-input"
-                    value={customQuery}
-                    onChange={(e) => setCustomQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void submitCandidateInput();
-                      }
-                    }}
-                    aria-label="视频检索关键词或链接"
-                    placeholder="输入关键词或粘贴 B 站 / YouTube 链接"
-                  />
-                  <Segmented
-                    value={activePlatform}
-                    onChange={setPlatform}
-                    options={[
-                      { value: 'all', label: 'ALL' },
-                      { value: 'bilibili', label: 'BILI' },
-                      { value: 'youtube', label: 'YT' },
-                    ]}
-                  />
-                  <select
-                    className="te-select mv-quality-select"
-                    data-testid="mv-quality-select"
-                    aria-label="下载分辨率"
-                    title="选择 MV 下载分辨率"
-                    value={mvQuality}
-                    onChange={(e) => selectMvQuality(e.target.value)}
-                  >
-                    {MV_QUALITY_OPTIONS.map(option => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
+                  <div className="cand-search-row">
+                    <input
+                      type="text"
+                      className="te-input"
+                      data-testid="cand-search-input"
+                      value={customQuery}
+                      onChange={(e) => setCustomQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void submitCandidateInput();
+                        }
+                      }}
+                      aria-label="视频检索关键词或链接"
+                      placeholder="输入关键词或粘贴 B 站 / YouTube 链接"
+                    />
+                    <select
+                      className="te-select mv-quality-select"
+                      data-testid="mv-quality-select"
+                      aria-label="下载分辨率"
+                      title="选择 MV 下载分辨率"
+                      value={mvQuality}
+                      onChange={(e) => selectMvQuality(e.target.value)}
+                    >
+                      {MV_QUALITY_OPTIONS.map(option => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="cand-actions" data-testid="candidate-toolbar-actions">
                     <IconKey
-                      size="sm"
+                      size="xs"
                       icon={videoUrl ? 'download' : 'search'}
                       label={videoUrl ? '下载链接视频' : '检索'}
                       disabled={candidateActionDisabled}
@@ -333,7 +347,7 @@ export function SourceMatrixView() {
                       onClick={() => void submitCandidateInput()}
                     />
                     <IconKey
-                      size="sm"
+                      size="xs"
                       icon="save"
                       label={videoUrl ? '仅保存链接' : '保存链接'}
                       data-testid="cand-save-btn"
@@ -341,7 +355,7 @@ export function SourceMatrixView() {
                       onClick={() => { if (urlToSave) void saveCandidateLink(urlToSave); }}
                     />
                     <IconKey
-                      size="sm"
+                      size="xs"
                       icon={showCandidateGallery ? 'main-video' : 'video-candidates'}
                       label={showCandidateGallery ? '返回主视频' : '更换候选'}
                       data-testid="cand-switch-btn"
@@ -359,7 +373,8 @@ export function SourceMatrixView() {
                           <IconKey
                             icon={stagePlaying ? 'pause' : 'play'}
                             label={stagePlaying ? '暂停预览' : '播放预览'}
-                            size="sm"
+                            size="xs"
+                            className="cand-action-group-end"
                             onClick={toggleStagePlay}
                           />
                         ) : null}
@@ -367,7 +382,8 @@ export function SourceMatrixView() {
                           <IconKey
                             icon="download"
                             label={sourceCanPlayVideo ? '重新下载视频' : '下载视频'}
-                            size="sm"
+                            size="xs"
+                            className={!sourceCanPlayVideo ? 'cand-action-group-end' : undefined}
                             data-testid="cand-redownload-btn"
                             onClick={() => void downloadSingle(activeIdx, undefined, mvQuality)}
                           />
@@ -377,7 +393,7 @@ export function SourceMatrixView() {
                             href={originalVideoUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="te-btn te-btn-sm icon-key candidate-link"
+                            className="te-btn te-btn-xs icon-key candidate-link"
                             aria-label="打开原视频"
                             data-control-tooltip="打开原视频 · 右键复制链接"
                             onContextMenu={event => {
@@ -501,14 +517,7 @@ export function SourceMatrixView() {
                 )}
               </>
             ) : (
-              <>
-                <div className="panel-head">
-                  <PanelLegend label="本地视频" legend="Local Video Stage" />
-                  <span className="mono telemetry-path panel-head-path">
-                    {activeSong.file_path || 'UNBOUND'}
-                  </span>
-                </div>
-                <div className="stage-focus">
+              <div className="stage-focus">
                   <input
                     ref={localUploadRef}
                     type="file"
@@ -545,14 +554,20 @@ export function SourceMatrixView() {
                         <TactileButton
                           variant="dark"
                           size="sm"
+                          title={stagePlaying ? '暂停视频试看' : '预览本地视频'}
                           onClick={() => toggleStagePlay()}
                         >
                           <Icon name={stagePlaying ? 'pause' : 'play'} size={16} />
                           {stagePlaying ? 'PAUSE' : 'PREVIEW'}
                         </TactileButton>
-                        <TactileButton size="sm" disabled={uploadingLocal} onClick={() => localUploadRef.current?.click()}>
+                        <TactileButton
+                          size="sm"
+                          disabled={uploadingLocal}
+                          title={uploadingLocal ? '正在上传视频…' : '选择本地视频替换当前素材'}
+                          onClick={() => localUploadRef.current?.click()}
+                        >
                           <Icon name="upload" size={16} />
-                          {uploadingLocal ? '上传中…' : '更换视频'}
+                          {uploadingLocal ? 'UPLOADING…' : 'REPLACE'}
                         </TactileButton>
                       </div>
                     </>
@@ -575,36 +590,23 @@ export function SourceMatrixView() {
                     </TactileButton>
                   )}
                 </div>
-              </>
             )}
-          </section>
-        )}
-
-        <div className="source-bay panel-stack" data-testid="source-bay">
-          {activeSourceMode === 'netease_cover' && !coverVideoReady && (
-            <Bay title={<PanelLegend label="素材操作" legend="Source Actions" />}>
-              <TactileButton
-                variant="accent"
-                onClick={() => downloadNeteaseAudioSingle(activeIdx, 'video', neteaseAudioCfg.default_quality || 'flac')}
-              >
-                合成 1080P 封面视频
-              </TactileButton>
-            </Bay>
-          )}
-
-          {(!musicBound || rebinding) && (
-            <details className="panel-box track-details-drawer">
-              <summary className="panel-head">
-                <PanelLegend label="曲目资料" legend="Track Details" />
-              </summary>
-              <div className="panel-content">
-                <TrackDetailsFields testId="source-track-details-fallback" />
-              </div>
-            </details>
-          )}
-
-          <LyricSource />
-          <Bay title={<PanelLegend label="素材状态" legend="Media Status" />} testId="source-media-status">
+          </div>
+        ) : !coverVideoReady ? (
+          <div className="source-mode-body source-cover-action">
+            <TactileButton
+              variant="accent"
+              title="下载网易云原曲并合成 1080P 封面舞台视频"
+              onClick={() => downloadNeteaseAudioSingle(activeIdx, 'video', neteaseAudioCfg.default_quality || 'flac')}
+            >
+              <Icon name="image" size={15} />
+              1080P COVER
+            </TactileButton>
+          </div>
+        ) : null}
+      </Bay>
+      <div className="source-bay panel-stack" data-testid="source-bay">
+        <Bay title={<PanelLegend label="素材状态" legend="Media Status" />} testId="source-media-status">
             <div className="telemetry-list">
               <div className="telemetry-row">
                 <span className={activeSong.has_audio ? 'te-led green' : 'te-led off'} />
@@ -638,15 +640,15 @@ export function SourceMatrixView() {
               <div className="empty-card-actions">
                 <TactileButton
                   size="sm"
+                  title="自动下载当前曲目的音频与歌词"
                   onClick={downloadMusic}
                 >
                   <Icon name="download" size={16} />
-                  下载音频和歌词
+                  AUDIO + LRC
                 </TactileButton>
               </div>
-            )}
-          </Bay>
-        </div>
+          )}
+        </Bay>
       </div>
     </div>
   );

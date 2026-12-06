@@ -22,7 +22,9 @@
   "transition": {
     "video_style": "cross_dissolve",
     "video_duration": 0.6,
-    "audio_duration": 0.8
+    "audio_duration": 0.8,
+    "bass_swap": false,
+    "sfx": "none"
   },
   "hud_style": {
     "layout": "wide_bar",
@@ -65,7 +67,7 @@
       "youtube_url": "",
       "media_source": "netease_cover",
       "start": "0:00.0",
-      "end": "0:47.8",
+      "end": "0:47.21",
       "clips": [],
       "file_path": "raw/yax03_17_yo_silly_EDM_artist_from_Japan_vs__the_World--aa0a9fbf306d_cover.mp4",
       "media_by_source": {
@@ -92,14 +94,29 @@
         "cover_y": 0.0,
         "cover_scale": 100.0,
         "bg_blur": 100.0,
+        "bg_brightness": 38.0,
+        "bg_source": 0.0,
         "lyrics_x": 0.0,
         "lyrics_y": 0.0,
         "lyrics_scale": 100.0,
+        "stage_cover_tilt": 16.0,
+        "stage_motion": 100.0,
+        "stage_bg_brightness": 34.0,
+        "stage_lyrics_tilt": 16.0,
+        "stage_row_height": 122.0,
+        "stage_context_opacity": 100.0,
+        "stage_scroll_speed": 100.0,
         "amplitude": 100.0,
         "beat_strength": 100.0,
+        "beat_mode": 0.0,
+        "beat_decay": 180.0,
+        "beat_accent": 100.0,
+        "beat_lead": 0.0,
         "float_intensity": 100.0,
         "glitch_intensity": 100.0,
         "glitch_sensitivity": 100.0,
+        "glitch_style": 0.0,
+        "glitch_band_y": 74.0,
         "crt_intensity": 100.0,
         "particle_density": 100.0,
         "particle_speed": 100.0,
@@ -109,11 +126,20 @@
         "vinyl_speed": 100.0,
         "vu_columns": 28.0,
         "ribbon_speed": 100.0,
-        "terrain_speed": 100.0
+        "terrain_speed": 100.0,
+        "wave_style": 0.0
       },
       "lyrics_path": "lyrics/yax03_17_yo_silly_EDM_artist_from_Japan_vs__the_World--aa0a9fbf306d.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/ef17bbf3d799519689f8637fc70cb9c6.json",
+      "bpm": 100.12,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#078bfe",
+        "primary": "#dbe6ec",
+        "accent": "#82bff4"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -130,8 +156,8 @@
       "netease_id": "488647682",
       "youtube_url": "https://www.youtube.com/watch?v=omAHYc_XJW4",
       "media_source": "video_url",
-      "start": "2:17.4",
-      "end": "2:51.6",
+      "start": "2:17.623",
+      "end": "2:51.77",
       "clips": [],
       "file_path": "raw/Phantom_Sage_Our_Lives_Past--fba5733f1a26.mp4",
       "media_by_source": {
@@ -187,6 +213,14 @@
       "lyrics_path": "lyrics/Phantom_Sage_Our_Lives_Past--281df5cfeeb7.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/36cd0a116f785122ac5a168703de7757.json",
+      "bpm": 84.96,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#70776e",
+        "primary": "#dadfd2",
+        "accent": "#b0bbaa"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -203,8 +237,8 @@
       "netease_id": "3446011807",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:51.0",
-      "end": "1:29.2",
+      "start": "0:51.27",
+      "end": "1:29.42",
       "clips": [],
       "file_path": "raw/shXdow____Melissa_Lamm_This_Feeling__feat__Melissa_Lamm_--0ae314727a5c_cover.mp4",
       "media_by_source": {
@@ -223,23 +257,38 @@
       "transition_style": "blur_slide",
       "visual_effect": "mv",
       "visual_modifiers": [
-        "waveform_aura",
         "beat_pulse",
-        "float_3d"
+        "float_3d",
+        "waveform_aura"
       ],
       "visual_params": {
         "cover_x": 0.0,
         "cover_y": 0.0,
         "cover_scale": 100.0,
         "bg_blur": 100.0,
+        "bg_brightness": 38.0,
+        "bg_source": 0.0,
         "lyrics_x": 0.0,
         "lyrics_y": 0.0,
         "lyrics_scale": 100.0,
+        "stage_cover_tilt": 16.0,
+        "stage_motion": 100.0,
+        "stage_bg_brightness": 34.0,
+        "stage_lyrics_tilt": 16.0,
+        "stage_row_height": 122.0,
+        "stage_context_opacity": 100.0,
+        "stage_scroll_speed": 100.0,
         "amplitude": 37.0,
         "beat_strength": 100.0,
+        "beat_mode": 0.0,
+        "beat_decay": 180.0,
+        "beat_accent": 100.0,
+        "beat_lead": 0.0,
         "float_intensity": 100.0,
         "glitch_intensity": 100.0,
         "glitch_sensitivity": 100.0,
+        "glitch_style": 0.0,
+        "glitch_band_y": 74.0,
         "crt_intensity": 100.0,
         "particle_density": 100.0,
         "particle_speed": 100.0,
@@ -249,11 +298,20 @@
         "vinyl_speed": 100.0,
         "vu_columns": 28.0,
         "ribbon_speed": 100.0,
-        "terrain_speed": 100.0
+        "terrain_speed": 100.0,
+        "wave_style": 0.0
       },
       "lyrics_path": "lyrics/shXdow____Melissa_Lamm_This_Feeling__feat__Melissa_Lamm_--0ae314727a5c.json",
       "lyrics_offset": -0.6,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/740b527ebbf8538e8d43fe5a7e3e3fa1.json",
+      "bpm": 154.18,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#121013",
+        "primary": "#cc949b",
+        "accent": "#b97d98"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -270,8 +328,8 @@
       "netease_id": "3422985863",
       "youtube_url": "https://www.youtube.com/watch?v=HU1EdQKQV3M",
       "media_source": "video_url",
-      "start": "0:45.7",
-      "end": "1:30.3",
+      "start": "0:46.622",
+      "end": "1:31.362",
       "clips": [],
       "file_path": "raw/Ninajirachi___Madeon_iPod_Touch__Madeon_Remix_--1a4f83c20453.mp4",
       "media_by_source": {
@@ -358,6 +416,14 @@
       "lyrics_path": "lyrics/Ninajirachi___Madeon_iPod_Touch__Madeon_Remix_--0f65ba2d2fa6.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/c7341d09ab7a5d6c9396b63c04b7e072.json",
+      "bpm": 129.96,
+      "beat_shift": 0.5,
+      "palette": {
+        "bg": "#2a2e34",
+        "primary": "#3c3f44",
+        "accent": "#e8d2d6"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -374,8 +440,8 @@
       "netease_id": "2684449022",
       "youtube_url": "https://www.youtube.com/watch?v=3FhVzMDtReE",
       "media_source": "video_url",
-      "start": "0:36.3",
-      "end": "1:09.4",
+      "start": "0:36.22",
+      "end": "1:09.2",
       "clips": [],
       "file_path": "raw/NOTD_Crash--20a89c14c04e.mp4",
       "media_by_source": {
@@ -398,6 +464,14 @@
       "lyrics_path": "lyrics/NOTD_Crash--71371157b2bb.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/82623663b1295cb497d408d0a02e4822.json",
+      "bpm": 131.99,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#585ea8",
+        "primary": "#c9d8e2",
+        "accent": "#487dcd"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -414,8 +488,8 @@
       "netease_id": "2725789239",
       "youtube_url": "https://www.youtube.com/watch?v=4AwcYuXGZco",
       "media_source": "video_url",
-      "start": "3:05.9",
-      "end": "3:35.5",
+      "start": "3:05.66",
+      "end": "3:35.199",
       "clips": [],
       "file_path": "raw/San_Holo___Amanda_Joy_IYKYK--368639a1927e.mp4",
       "media_by_source": {
@@ -438,6 +512,14 @@
       "lyrics_path": "lyrics/San_Holo___Amanda_Joy_IYKYK--cf9956fa84c2.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/7bd9b38a8c45564e8edf1b1a97de0fe3.json",
+      "bpm": 75.11,
+      "beat_shift": 0.5,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#f6fbfb",
+        "accent": "#010005"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -454,8 +536,8 @@
       "netease_id": "1943279893",
       "youtube_url": "https://www.youtube.com/watch?v=c_QK2U8Zb1g",
       "media_source": "video_url",
-      "start": "2:50.6",
-      "end": "3:27.8",
+      "start": "2:51.74",
+      "end": "3:27.07",
       "clips": [],
       "file_path": "raw/Grum___Natalie_Shay_Don_t_Look_Down__Extended_Mix_--dd13e35d5515.mp4",
       "media_by_source": {
@@ -478,6 +560,14 @@
       "lyrics_path": "lyrics/Grum___Natalie_Shay_Don_t_Look_Down__Extended_Mix_--74154260ddd9.json",
       "lyrics_offset": -119.9,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/298b457f75405446bc9fbf3b71f46b37.json",
+      "bpm": 128.01,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#151e1b",
+        "primary": "#1f2420",
+        "accent": "#978977"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -494,8 +584,8 @@
       "netease_id": "28841026",
       "youtube_url": "https://www.youtube.com/watch?v=oefaj1TMlyY",
       "media_source": "video_url",
-      "start": "2:41.6",
-      "end": "3:12.1",
+      "start": "2:41.83",
+      "end": "3:12.06",
       "clips": [],
       "file_path": "raw/Lemâitre_All_I_Need--35042235ef73.mp4",
       "media_by_source": {
@@ -515,7 +605,8 @@
       "transition_style": "blur_slide",
       "visual_effect": "cover",
       "visual_modifiers": [
-        "radial_spectrum"
+        "radial_spectrum",
+        "beat_pulse"
       ],
       "visual_params": {
         "cover_x": 0.0,
@@ -534,25 +625,36 @@
         "stage_row_height": 122.0,
         "stage_context_opacity": 100.0,
         "stage_scroll_speed": 100.0,
-        "amplitude": 100.0,
+        "amplitude": 129.0,
         "beat_strength": 100.0,
         "float_intensity": 100.0,
         "glitch_intensity": 100.0,
         "glitch_sensitivity": 100.0,
+        "glitch_style": 0.0,
+        "glitch_band_y": 74.0,
         "crt_intensity": 100.0,
         "particle_density": 100.0,
         "particle_speed": 100.0,
         "grid_size": 48.0,
         "grid_opacity": 20.0,
-        "glow_intensity": 38.0,
+        "glow_intensity": 91.0,
         "vinyl_speed": 100.0,
         "vu_columns": 28.0,
         "ribbon_speed": 100.0,
-        "terrain_speed": 100.0
+        "terrain_speed": 100.0,
+        "wave_style": 0.0
       },
       "lyrics_path": "lyrics/Lemâitre_All_I_Need--fdd2f4a2ae98.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/0b7264b65feb565288180f2d486c2efe.json",
+      "bpm": 89.01,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#afa5a1",
+        "primary": "#faf9f8",
+        "accent": "#bfb5b0"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -569,8 +671,8 @@
       "netease_id": "3319635204",
       "youtube_url": "https://www.youtube.com/watch?v=Z9yToZvYF_Y",
       "media_source": "video_url",
-      "start": "2:25.3",
-      "end": "2:55.3",
+      "start": "2:25.62",
+      "end": "2:55.58",
       "clips": [],
       "file_path": "raw/Elephante___Daye___shXdow__Nothing_To_You--9d74c6965c20.mp4",
       "media_by_source": {
@@ -626,6 +728,14 @@
       "lyrics_path": "lyrics/Elephante___Daye___shXdow__Nothing_To_You--3ce7e1e7b46e.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/d60733dc4218549e8166611da309d3c8.json",
+      "bpm": 140.73,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#130c39",
+        "primary": "#dcb18b",
+        "accent": "#321d58"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -642,8 +752,8 @@
       "netease_id": "3414447264",
       "youtube_url": "https://www.youtube.com/watch?v=1LCaJXE7OHk",
       "media_source": "video_url",
-      "start": "1:01.3",
-      "end": "1:43.0",
+      "start": "1:01.9",
+      "end": "1:43.2",
       "clips": [],
       "file_path": "raw/Guy_Coolid_I_Really_Want_to_Stay_At_Your_House__Guy_Coolid_Remix_--2b78c2164e95.mp4",
       "media_by_source": {
@@ -661,11 +771,58 @@
       "reason_mode": "auto",
       "reason_timings": [],
       "transition_style": "curtain_split",
-      "visual_effect": "auto",
+      "visual_effect": "mv",
       "visual_modifiers": [],
+      "visual_params": {
+        "cover_x": 0.0,
+        "cover_y": 0.0,
+        "cover_scale": 100.0,
+        "bg_blur": 100.0,
+        "bg_brightness": 38.0,
+        "bg_source": 0.0,
+        "lyrics_x": 0.0,
+        "lyrics_y": 0.0,
+        "lyrics_scale": 100.0,
+        "stage_cover_tilt": 16.0,
+        "stage_motion": 100.0,
+        "stage_bg_brightness": 34.0,
+        "stage_lyrics_tilt": 16.0,
+        "stage_row_height": 122.0,
+        "stage_context_opacity": 100.0,
+        "stage_scroll_speed": 100.0,
+        "amplitude": 100.0,
+        "beat_strength": 100.0,
+        "beat_decay": 180.0,
+        "beat_accent": 100.0,
+        "beat_lead": 0.0,
+        "float_intensity": 100.0,
+        "glitch_intensity": 100.0,
+        "glitch_sensitivity": 100.0,
+        "glitch_style": 0.0,
+        "glitch_band_y": 74.0,
+        "crt_intensity": 100.0,
+        "particle_density": 100.0,
+        "particle_speed": 100.0,
+        "grid_size": 48.0,
+        "grid_opacity": 20.0,
+        "glow_intensity": 100.0,
+        "vinyl_speed": 100.0,
+        "vu_columns": 28.0,
+        "ribbon_speed": 100.0,
+        "terrain_speed": 100.0,
+        "wave_style": 0.0
+      },
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/3841c7268c8d5743b4473a8e127533a8.json",
+      "bpm": 127.97,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#713936",
+        "primary": "#b87b77",
+        "accent": "#a64336"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -682,8 +839,8 @@
       "netease_id": "1347227962",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "2:20.6",
-      "end": "3:05.9",
+      "start": "2:20.8",
+      "end": "3:05.62",
       "clips": [],
       "file_path": "raw/Dabin___Conor_Byrne_Rings___Roses--c6060bdd7d07_cover.mp4",
       "media_by_source": {
@@ -699,7 +856,7 @@
       "reason": "@咩鸽：看完Dabin演出弹了这首的吉他之后就爱上了\n特别浪漫一首歌 ",
       "reason_mode": "auto",
       "reason_timings": [],
-      "transition_style": "inherit",
+      "transition_style": "light_leak",
       "visual_effect": "mv",
       "visual_modifiers": [
         "float_3d",
@@ -712,14 +869,25 @@
         "cover_y": 0.0,
         "cover_scale": 100.0,
         "bg_blur": 100.0,
+        "bg_brightness": 38.0,
+        "bg_source": 0.0,
         "lyrics_x": 0.0,
         "lyrics_y": 0.0,
         "lyrics_scale": 106.0,
+        "stage_cover_tilt": 16.0,
+        "stage_motion": 100.0,
+        "stage_bg_brightness": 34.0,
+        "stage_lyrics_tilt": 16.0,
+        "stage_row_height": 122.0,
+        "stage_context_opacity": 100.0,
+        "stage_scroll_speed": 100.0,
         "amplitude": 100.0,
         "beat_strength": 100.0,
         "float_intensity": 100.0,
-        "glitch_intensity": 100.0,
+        "glitch_intensity": 31.0,
         "glitch_sensitivity": 100.0,
+        "glitch_style": 0.0,
+        "glitch_band_y": 74.0,
         "crt_intensity": 100.0,
         "particle_density": 100.0,
         "particle_speed": 100.0,
@@ -729,11 +897,20 @@
         "vinyl_speed": 100.0,
         "vu_columns": 28.0,
         "ribbon_speed": 100.0,
-        "terrain_speed": 100.0
+        "terrain_speed": 100.0,
+        "wave_style": 0.0
       },
       "lyrics_path": "lyrics/Dabin___Conor_Byrne_Rings___Roses--4affe0cc9b03.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/d73a40aa1a8557c182a2c8a6ddb3793b.json",
+      "bpm": 149.23,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#2a2424",
+        "primary": "#323029",
+        "accent": "#928d80"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -750,8 +927,8 @@
       "netease_id": "2637968698",
       "youtube_url": "https://www.youtube.com/watch?v=VUYyV0_Mkwo",
       "media_source": "video_url",
-      "start": "0:45.6",
-      "end": "1:30.0",
+      "start": "0:46.34",
+      "end": "1:30.12",
       "clips": [],
       "file_path": "raw/Lawrence_Hart_NoMoreLuv4u--21b16d1376a1.mp4",
       "media_by_source": {
@@ -768,12 +945,20 @@
       "reason": "@◢Ambient Techno◤： 非常有律动感的UK Garage",
       "reason_mode": "auto",
       "reason_timings": [],
-      "transition_style": "flip",
+      "transition_style": "light_leak",
       "visual_effect": "auto",
       "visual_modifiers": [],
       "lyrics_path": "lyrics/Lawrence_Hart_NoMoreLuv4u--7712f1d82127.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/1e3de3eed1ac5baf9c970952efc4ef4a.json",
+      "bpm": 141.01,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#214653",
+        "primary": "#6291a1",
+        "accent": "#336c84"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -790,8 +975,8 @@
       "netease_id": "1984237464",
       "youtube_url": "https://www.youtube.com/watch?v=Ik7Z78L9I38",
       "media_source": "video_url",
-      "start": "4:30.5",
-      "end": "5:10.5",
+      "start": "4:30.04",
+      "end": "5:09.83",
       "clips": [],
       "file_path": "raw/Vintage___Morelli_Crossroads__Extended_Mix_--25966a7783bd.mp4",
       "media_by_source": {
@@ -808,16 +993,63 @@
       "reason": "@99杜杜汤汤格格魔魔major👑： 我: 抗渗开播了 测谎仪:👇🤓👆",
       "reason_mode": "auto",
       "reason_timings": [],
-      "transition_style": "light_leak_neon",
-      "visual_effect": "auto",
+      "transition_style": "light_leak",
+      "visual_effect": "mv",
       "visual_modifiers": [],
+      "visual_params": {
+        "cover_x": 0.0,
+        "cover_y": 0.0,
+        "cover_scale": 100.0,
+        "bg_blur": 100.0,
+        "bg_brightness": 38.0,
+        "bg_source": 0.0,
+        "lyrics_x": 0.0,
+        "lyrics_y": 0.0,
+        "lyrics_scale": 100.0,
+        "stage_cover_tilt": 16.0,
+        "stage_motion": 100.0,
+        "stage_bg_brightness": 34.0,
+        "stage_lyrics_tilt": 16.0,
+        "stage_row_height": 122.0,
+        "stage_context_opacity": 100.0,
+        "stage_scroll_speed": 100.0,
+        "amplitude": 100.0,
+        "beat_strength": 100.0,
+        "beat_decay": 180.0,
+        "beat_accent": 100.0,
+        "beat_lead": 0.0,
+        "float_intensity": 100.0,
+        "glitch_intensity": 100.0,
+        "glitch_sensitivity": 100.0,
+        "glitch_style": 0.0,
+        "glitch_band_y": 74.0,
+        "crt_intensity": 100.0,
+        "particle_density": 100.0,
+        "particle_speed": 100.0,
+        "grid_size": 48.0,
+        "grid_opacity": 20.0,
+        "glow_intensity": 100.0,
+        "vinyl_speed": 100.0,
+        "vu_columns": 28.0,
+        "ribbon_speed": 100.0,
+        "terrain_speed": 100.0,
+        "wave_style": 0.0
+      },
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/aafff1679600553b83381f8cac7a97d1.json",
+      "bpm": 127.95,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#474d41",
+        "primary": "#9aa083",
+        "accent": "#747547"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
-        "reason": false,
+        "reason": true,
         "bottom": false
       },
       "template": "annual"
@@ -830,8 +1062,8 @@
       "netease_id": "22657306",
       "youtube_url": "https://www.youtube.com/watch?v=mDOM9lIFLLo",
       "media_source": "netease_cover",
-      "start": "1:03.3",
-      "end": "2:05.5",
+      "start": "1:03.59",
+      "end": "2:06.08",
       "clips": [],
       "file_path": "raw/CAPSULE_dreamin_dreamin--b06cf1dc6a52_cover.mp4",
       "media_by_source": {
@@ -893,6 +1125,14 @@
       "lyrics_path": "lyrics/CAPSULE_dreamin_dreamin--b06cf1dc6a52.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/b10e1f65d37651ba829b461e733109ad.json",
+      "bpm": 127.91,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#979695",
+        "primary": "#c5c5c4",
+        "accent": "#dcdcda"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -909,8 +1149,8 @@
       "netease_id": "1820935940",
       "youtube_url": "https://www.youtube.com/watch?v=73vpzW3X2hs",
       "media_source": "video_url",
-      "start": "0:57.6",
-      "end": "1:30.8",
+      "start": "0:56.6",
+      "end": "1:31.3",
       "clips": [],
       "file_path": "raw/Rob_Gasser___Christian_Hayward___Miss_Lina_Telescope--d3e0d1f5d59e.mp4",
       "media_by_source": {
@@ -933,6 +1173,14 @@
       "lyrics_path": "lyrics/Rob_Gasser___Christian_Hayward___Miss_Lina_Telescope--dc74b7b01e3b.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/491a1476ed2d5ce5915069cfcefd326d.json",
+      "bpm": 84.53,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#03010c",
+        "primary": "#0a081a",
+        "accent": "#0b020d"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -949,8 +1197,8 @@
       "netease_id": "3329550173",
       "youtube_url": "https://www.youtube.com/watch?v=j-tyy4Wm8MU",
       "media_source": "video_url",
-      "start": "3:08.6",
-      "end": "3:42.7",
+      "start": "3:07.92",
+      "end": "3:43.06",
       "clips": [],
       "file_path": "raw/Giroux_one_thing_was_missing--93f77579301b.mp4",
       "media_by_source": {
@@ -1000,6 +1248,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/dd394c91d0315e8cbb8f889f16974db1.json",
+      "bpm": 125.16,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#0f2021",
+        "primary": "#dca2a2",
+        "accent": "#c57778"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1016,8 +1272,8 @@
       "netease_id": "1470190457",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:39.5",
-      "end": "2:02.0",
+      "start": "1:40.532",
+      "end": "2:02.63",
       "clips": [],
       "file_path": "raw/1905___Former_City_Records_Recorddeals--4777452ee9b3_cover.mp4",
       "media_by_source": {
@@ -1072,6 +1328,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/860b6ba408045cf7a0736dff39ebdbe9.json",
+      "bpm": 67.0,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#100e10",
+        "primary": "#bfbdbf",
+        "accent": "#b9b8ba"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1088,19 +1352,19 @@
       "netease_id": "3344623675",
       "youtube_url": "https://www.youtube.com/watch?v=hrLqwCEY5ks",
       "media_source": "video_url",
-      "start": "3:51.9",
-      "end": "4:40.6",
+      "start": "3:51.82",
+      "end": "4:40.55",
       "clips": [
         {
-          "start": "3:51.9",
-          "end": "4:40.6",
+          "start": "3:51.82",
+          "end": "4:40.55",
           "reason": "@YYYYYYYYY： 不戳的full flavor（？，Dnb/J-Core/其他串客的Hardcore和bass\n...反正就是啥都丢进去了\n很合自己speedcore/ccb的胃口的了说是",
           "reason_mode": "auto",
           "reason_timings": []
         },
         {
-          "start": "1:16.7",
-          "end": "1:34.2",
+          "start": "1:16.4",
+          "end": "1:35.66",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": []
@@ -1158,6 +1422,14 @@
       "lyrics_path": "lyrics/takehirotei_SEISHUN___NO_HACKING--116d1f64dd66.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/a19bc46e14205787bd8d1e7e1ed960f3.json",
+      "bpm": 178.69,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#00010a",
+        "primary": "#93869b",
+        "accent": "#491537"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1174,8 +1446,8 @@
       "netease_id": "3450889639",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:40.1",
-      "end": "1:11.9",
+      "start": "0:40.98",
+      "end": "1:12.42",
       "clips": [],
       "file_path": "raw/ryzer____slump_calling_out--bde4b6d0f272_cover.mp4",
       "media_by_source": {
@@ -1238,6 +1510,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/d681e6ebd2555bbc9670dc435ce26612.json",
+      "bpm": 140.56,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#18232b",
+        "primary": "#22233e",
+        "accent": "#412482"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1254,8 +1534,8 @@
       "netease_id": "28959312",
       "youtube_url": "https://www.bilibili.com/video/BV1Vq421A7wn",
       "media_source": "video_url",
-      "start": "0:45.3",
-      "end": "1:25.3",
+      "start": "0:45.1",
+      "end": "1:25.22",
       "clips": [],
       "file_path": "raw/DJ_Noriken_It_s_So_Buggy__Ajadowe_--ea3f36937877.mp4",
       "media_by_source": {
@@ -1306,6 +1586,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/a4f72c6b4267524490a9ce7e1893bee6.json",
+      "bpm": 170.14,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#232c46",
+        "primary": "#3f4040",
+        "accent": "#519cc5"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1322,8 +1610,8 @@
       "netease_id": "1850036725",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "2:00.7",
-      "end": "2:32.4",
+      "start": "2:00.78",
+      "end": "2:31.6",
       "clips": [],
       "file_path": "raw/Smokey_Bubblin__B_Poison--bae44af0c2ce_cover.mp4",
       "media_by_source": {
@@ -1378,6 +1666,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/9c85de450bd0559fbadcb79f3e9e942c.json",
+      "bpm": 127.09,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#847b81",
+        "primary": "#b5a4a9",
+        "accent": "#cd8486"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1394,8 +1690,8 @@
       "netease_id": "3413496955",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:40.1",
-      "end": "1:08.7",
+      "start": "0:40.92",
+      "end": "1:08.98",
       "clips": [],
       "file_path": "raw/Odd_Language_MOTIONS--b8ebe71f25ac_cover.mp4",
       "media_by_source": {
@@ -1451,6 +1747,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/a9410f5893475e08a5fd4af8ee6b674b.json",
+      "bpm": 142.38,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#161312",
+        "primary": "#5a443f",
+        "accent": "#cf4e3e"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1467,8 +1771,8 @@
       "netease_id": "2753023919",
       "youtube_url": "https://www.bilibili.com/video/BV1UUz5BWE1b",
       "media_source": "netease_cover",
-      "start": "2:00.7",
-      "end": "2:51.0",
+      "start": "2:02.58",
+      "end": "2:51.18",
       "clips": [],
       "file_path": "raw/Assertive___重音テト_Still_Chasing__feat__Kasane_Teto_--a5fbe4d28204_cover.mp4",
       "media_by_source": {
@@ -1560,6 +1864,14 @@
       "lyrics_path": "lyrics/Assertive___重音テト_Still_Chasing__feat__Kasane_Teto_--a5fbe4d28204.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/5690af00cdd85a1292f66ae7ee58bad5.json",
+      "bpm": 169.86,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#5a3a43",
+        "primary": "#dd9c9c",
+        "accent": "#a66a68"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1576,8 +1888,8 @@
       "netease_id": "1497127899",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:37.8",
-      "end": "1:03.9",
+      "start": "0:38.18",
+      "end": "1:04.38",
       "clips": [],
       "file_path": "raw/Hxllkid_More_Evil--26fb94416f63_cover.mp4",
       "media_by_source": {
@@ -1638,6 +1950,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/2d3a21cffdc55da4b437457899f4ec1c.json",
+      "bpm": 150.36,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#0b0909",
+        "primary": "#1b0e0e",
+        "accent": "#880909"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1654,8 +1974,8 @@
       "netease_id": "3375576955",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "3:08.5",
-      "end": "3:46.2",
+      "start": "3:07.72",
+      "end": "3:45.64",
       "clips": [],
       "file_path": "raw/Naked_Flames_Water_Level_Rising--b996123bc664_cover.mp4",
       "media_by_source": {
@@ -1712,6 +2032,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/173cb9fc3c8058b699a2ea3f7873c563.json",
+      "bpm": 136.28,
+      "beat_shift": 0.5,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#303030",
+        "accent": "#c9c9c9"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1728,19 +2056,19 @@
       "netease_id": "3424483244",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:28.4",
-      "end": "1:02.2",
+      "start": "0:29.242",
+      "end": "1:01.812",
       "clips": [
         {
-          "start": "0:28.4",
-          "end": "1:02.2",
+          "start": "0:29.242",
+          "end": "1:01.812",
           "reason": "@雲遊漁の夢： 这几个月最喜欢的一首Dubstep 2，感情旋律都很到位，daisuki",
           "reason_mode": "auto",
           "reason_timings": []
         },
         {
-          "start": "2:41.2",
-          "end": "3:04.4",
+          "start": "2:41.182",
+          "end": "3:03.642",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": []
@@ -1832,6 +2160,14 @@
       "lyrics_path": "lyrics/xue_oyo--ea07ca6d191f.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/0cfa39364c185cdd94a30464fbe56724.json",
+      "bpm": 141.53,
+      "beat_shift": 0.5,
+      "palette": {
+        "bg": "#010b4b",
+        "primary": "#071057",
+        "accent": "#072a86"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1848,8 +2184,8 @@
       "netease_id": "2065581",
       "youtube_url": "https://www.youtube.com/watch?v=C-dvTjK_07c",
       "media_source": "video_url",
-      "start": "0:52.4",
-      "end": "1:32.1",
+      "start": "0:52.12",
+      "end": "1:32.74",
       "clips": [],
       "file_path": "raw/Usher___Pitbull_DJ_Got_Us_Fallin__In_Love--ba39dd5ab3ae.mp4",
       "media_by_source": {
@@ -1872,6 +2208,14 @@
       "lyrics_path": "lyrics/Usher___Pitbull_DJ_Got_Us_Fallin__In_Love--310f42f2887d.json",
       "lyrics_offset": 20.3,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/af472faaf9505e59b26cd4a9dd17b278.json",
+      "bpm": 119.94,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000509",
+        "primary": "#151a19",
+        "accent": "#232d2d"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -1888,12 +2232,12 @@
       "netease_id": "3349462822",
       "youtube_url": "https://www.youtube.com/watch?v=iquAZt5IElo",
       "media_source": "netease_cover",
-      "start": "0:45",
-      "end": "1:30",
+      "start": "0:45.14",
+      "end": "1:30.93",
       "clips": [
         {
-          "start": "0:45",
-          "end": "1:30",
+          "start": "0:45.14",
+          "end": "1:30.93",
           "reason": "@不说外号：",
           "reason_mode": "auto",
           "reason_timings": [],
@@ -1940,8 +2284,8 @@
           }
         },
         {
-          "start": "3:38.4",
-          "end": "3:55.1",
+          "start": "3:39.1",
+          "end": "3:54.72",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": [],
@@ -2041,6 +2385,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/ba6b7ec6fcf156f3b8c75cde3b420b1d.json",
+      "bpm": 127.0,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#100f2b",
+        "primary": "#eee4ef",
+        "accent": "#28234c"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2057,8 +2409,8 @@
       "netease_id": "715906",
       "youtube_url": "https://www.youtube.com/watch?v=XwIge2N1u5U",
       "media_source": "video_url",
-      "start": "0:45.0",
-      "end": "1:24.6",
+      "start": "0:45.76",
+      "end": "1:25.3",
       "clips": [],
       "file_path": "raw/MYTK_Sakuyahime--af3541f2751d.mp4",
       "media_by_source": {
@@ -2145,6 +2497,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/dce5f06ce36457f7802f7676d26c4e42.json",
+      "bpm": 147.94,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#0a0508",
+        "primary": "#2b2637",
+        "accent": "#2c1721"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2161,19 +2521,19 @@
       "netease_id": "3322047055",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:56.5",
-      "end": "1:14.5",
+      "start": "0:56.36",
+      "end": "1:14.45",
       "clips": [
         {
-          "start": "0:56.5",
-          "end": "1:14.5",
+          "start": "0:56.36",
+          "end": "1:14.45",
           "reason": "@ilythii：",
           "reason_mode": "auto",
           "reason_timings": []
         },
         {
-          "start": "1:30.3",
-          "end": "1:47.9",
+          "start": "1:29.94",
+          "end": "1:48.08",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": [],
@@ -2243,6 +2603,14 @@
       "lyrics_path": "lyrics/2z2___clef___卫柏Neon_exist__EXIST___clef___Neon_s_version_--ff47dbbd802a.json",
       "lyrics_offset": -0.4,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/684708ff6f8b5af38a3c5bdce92d8f08.json",
+      "bpm": 136.05,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#cb2347",
+        "primary": "#f5d3d8",
+        "accent": "#ca2448"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2259,8 +2627,8 @@
       "netease_id": "3414763289",
       "youtube_url": "https://www.youtube.com/watch?v=qj43MfnUw3o",
       "media_source": "video_url",
-      "start": "2:50.2",
-      "end": "3:15.2",
+      "start": "2:49.96",
+      "end": "3:14.94",
       "clips": [],
       "file_path": "raw/LATIN_MAFIA___Fred_again___Alvafro--049f25236530.mp4",
       "media_by_source": {
@@ -2283,6 +2651,14 @@
       "lyrics_path": "lyrics/LATIN_MAFIA___Fred_again___Alvafro--a9a341b5b1b9.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/157da4997160576c97fed9ae6954dce2.json",
+      "bpm": 138.27,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#282122",
+        "accent": "#53453f"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2299,8 +2675,8 @@
       "netease_id": "3417067325",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:08.9",
-      "end": "2:32.8",
+      "start": "1:08.14",
+      "end": "2:33.12",
       "clips": [],
       "file_path": "raw/PHONO_RECORDS___李昊天VastSky_玫瑰星云--966cd1796163_cover.mp4",
       "media_by_source": {
@@ -2362,6 +2738,14 @@
       "lyrics_path": "lyrics/PHONO_RECORDS___李昊天VastSky_玫瑰星云--966cd1796163.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/2796d4a00e5955d28ec403f6014f564e.json",
+      "bpm": 85.71,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#a8638b",
+        "accent": "#003199"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2378,8 +2762,8 @@
       "netease_id": "2747794302",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "5:30.3",
-      "end": "6:18.2",
+      "start": "5:30.62",
+      "end": "6:18.4",
       "clips": [],
       "file_path": "raw/Daniel_Kandi_Breathe--1a8f36612789_cover.mp4",
       "media_by_source": {
@@ -2441,6 +2825,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/df2f5538b2b15a1bb85e20b8d05abe87.json",
+      "bpm": 137.39,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#050506",
+        "primary": "#0d0c1f",
+        "accent": "#09071d"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2457,19 +2849,24 @@
       "netease_id": "3373083021",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "3:01.1",
-      "end": "3:28.3",
+      "start": "3:01.08",
+      "end": "3:29.13",
       "clips": [
         {
-          "start": "3:01.1",
-          "end": "3:28.3",
+          "start": "3:01.08",
+          "end": "3:29.13",
           "reason": "@FindingLight： 飞",
           "reason_mode": "auto",
-          "reason_timings": []
+          "reason_timings": [],
+          "visual_modifiers": [
+            "vinyl_sleeve",
+            "beat_pulse",
+            "background_particles"
+          ]
         },
         {
-          "start": "4:36.4",
-          "end": "5:06.0",
+          "start": "4:37.0",
+          "end": "5:05.12",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": [],
@@ -2541,6 +2938,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/dfc033305c775be4b4fc216ac3a3a260.json",
+      "bpm": 139.12,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#151d35",
+        "primary": "#626057",
+        "accent": "#3b372c"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2557,8 +2962,8 @@
       "netease_id": "3445695137",
       "youtube_url": "https://www.youtube.com/watch?v=BoulWzXVL4Q",
       "media_source": "video_url",
-      "start": "1:41.8",
-      "end": "2:12.6",
+      "start": "1:41.4",
+      "end": "2:13.37",
       "clips": [],
       "file_path": "raw/Carly_Rae_Jepsen_Versailles--f565553ea48e.mp4",
       "media_by_source": {
@@ -2581,6 +2986,14 @@
       "lyrics_path": "lyrics/Carly_Rae_Jepsen_Versailles--999528fc6b8e.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/37ec52dc773c51f591e9f6626bb7bdcc.json",
+      "bpm": 129.62,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#06060a",
+        "accent": "#2c161e"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2597,19 +3010,20 @@
       "netease_id": "1930402966",
       "youtube_url": "https://www.youtube.com/watch?v=snO5X0d0ibQ",
       "media_source": "video_url",
-      "start": "1:02.5",
-      "end": "1:30.0",
+      "start": "1:02.55",
+      "end": "1:30.41",
       "clips": [
         {
-          "start": "1:02.5",
-          "end": "1:30.0",
+          "start": "1:02.55",
+          "end": "1:30.41",
           "reason": "@Arcious： 你赢了，你的flow小众又巨神，你的音色前卫又科技，听的我裤裆湿润，听得我爱心眼眸，非常好bass音乐，爱来自使徒Disciple",
           "reason_mode": "auto",
-          "reason_timings": []
+          "reason_timings": [],
+          "visual_modifiers": []
         },
         {
-          "start": "2:13.7",
-          "end": "2:29.7",
+          "start": "2:12.94",
+          "end": "2:30.0",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": []
@@ -2667,10 +3081,18 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/ad3241ca4dfc5cf78c5faa8dfe712115.json",
+      "bpm": 139.9,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#32191d",
+        "primary": "#a08a94",
+        "accent": "#8c5062"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
-        "reason": false,
+        "reason": true,
         "bottom": false
       },
       "template": "annual"
@@ -2683,8 +3105,8 @@
       "netease_id": "3436492612",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:30.3",
-      "end": "0:59.8",
+      "start": "0:29.56",
+      "end": "0:59.59",
       "clips": [],
       "file_path": "raw/亞洲女孩Asian_girl___maksomnoi___GG_Lobster_蛇吻_GG_Lobster_RM_--93d6f69dbe08_cover.mp4",
       "media_by_source": {
@@ -2739,6 +3161,14 @@
       "lyrics_path": "lyrics/亞洲女孩Asian_girl___maksomnoi___GG_Lobster_蛇吻_GG_Lobster_RM_--93d6f69dbe08.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/cae96c2ee73a551ba297e434aa8994d7.json",
+      "bpm": 145.99,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#140f0f",
+        "primary": "#a86e66",
+        "accent": "#65362e"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2755,8 +3185,8 @@
       "netease_id": "2121863965",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "4:49.3",
-      "end": "5:22.1",
+      "start": "4:50.63",
+      "end": "5:21.9",
       "clips": [],
       "file_path": "raw/Assertive___HYPERLOCK___矢野妃菜喜_Lost_Shine__Assertive___HYPERLOCK_Hardcore_Bootleg_--8d6034ca4794_cover.mp4",
       "media_by_source": {
@@ -2814,6 +3244,14 @@
       "lyrics_path": "lyrics/Assertive___HYPERLOCK___矢野妃菜喜_Lost_Shine__Assertive___HYPERLOCK_Hardcore_Bootleg_--8d6034ca4794.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/85d98c3650de5a8bb0305015c794cd5f.json",
+      "bpm": 85.03,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#141517",
+        "primary": "#172129",
+        "accent": "#1f2c36"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2830,8 +3268,8 @@
       "netease_id": "2754933149",
       "youtube_url": "https://www.youtube.com/watch?v=0o6AA919g1s",
       "media_source": "video_url",
-      "start": "5:12.0",
-      "end": "5:46.7",
+      "start": "5:10.96",
+      "end": "5:46.18",
       "clips": [],
       "file_path": "raw/AIKA___UNI_Dissonance__feat__UNI_--284d59be8daa.mp4",
       "media_by_source": {
@@ -2887,6 +3325,14 @@
       "lyrics_path": "lyrics/AIKA___UNI_Dissonance__feat__UNI_--49663abd0246.json",
       "lyrics_offset": -9.6,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/d783279982ee5526bbccdfbb89759b6c.json",
+      "bpm": 185.5,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#111111",
+        "primary": "#58565a",
+        "accent": "#a8a4ab"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -2903,12 +3349,12 @@
       "netease_id": "3446285344",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:05.5",
-      "end": "1:22.9",
+      "start": "1:05.64",
+      "end": "1:22.33",
       "clips": [
         {
-          "start": "1:05.5",
-          "end": "1:22.9",
+          "start": "1:05.64",
+          "end": "1:22.33",
           "reason": "@群主是我的爱人：",
           "reason_mode": "auto",
           "reason_timings": [],
@@ -2951,8 +3397,8 @@
           }
         },
         {
-          "start": "2:31.6",
-          "end": "2:49.9",
+          "start": "2:32.28",
+          "end": "2:49.78",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": [],
@@ -3063,6 +3509,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/2548994e2b01565fada954b02cfac4b2.json",
+      "bpm": 160.09,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#2c2323",
+        "accent": "#8153b7"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3079,8 +3533,8 @@
       "netease_id": "1419383928",
       "youtube_url": "https://www.youtube.com/watch?v=vN10yiA46YM",
       "media_source": "video_url",
-      "start": "2:22.2",
-      "end": "3:28.3",
+      "start": "2:21.88",
+      "end": "3:28.34",
       "clips": [],
       "file_path": "raw/Bendel___acloudyskye_Interlace--bfaf2189e37a.mp4",
       "media_by_source": {
@@ -3138,6 +3592,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/dfad2582cec1585fa2324d604cfb03b7.json",
+      "bpm": 149.92,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000103",
+        "primary": "#0a0814",
+        "accent": "#010106"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3154,19 +3616,19 @@
       "netease_id": "3412589737",
       "youtube_url": "https://www.youtube.com/watch?v=V4d2IgwoG2g",
       "media_source": "video_url",
-      "start": "0:57.7",
-      "end": "1:15.6",
+      "start": "0:57.62",
+      "end": "1:15.63",
       "clips": [
         {
-          "start": "0:57.7",
-          "end": "1:15.6",
+          "start": "0:57.62",
+          "end": "1:15.63",
           "reason": "@Miraculousenl：",
           "reason_mode": "auto",
           "reason_timings": []
         },
         {
-          "start": "1:58.7",
-          "end": "2:31.1",
+          "start": "1:59.62",
+          "end": "2:30.63",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": []
@@ -3193,6 +3655,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/ac4b239127f250b5abc0751329fbbd8b.json",
+      "bpm": 108.27,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#11110e",
+        "primary": "#725d57",
+        "accent": "#917859"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3209,8 +3679,8 @@
       "netease_id": "1916962367",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:04.9",
-      "end": "2:11.9",
+      "start": "1:04.25",
+      "end": "2:12.02",
       "clips": [],
       "file_path": "raw/Boxplot_Always_Here__My_Dear--7d6611d05669_cover.mp4",
       "media_by_source": {
@@ -3298,6 +3768,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/4919a8f0acbf5979938d4240400783a7.json",
+      "bpm": 174.98,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#18242f",
+        "primary": "#1b2733",
+        "accent": "#192530"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3314,8 +3792,8 @@
       "netease_id": "3375978094",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "0:34.5",
-      "end": "1:18.7",
+      "start": "0:34.96",
+      "end": "1:18.22",
       "clips": [],
       "file_path": "raw/Blossom_Good_Vibrations--919ff9a1da16_cover.mp4",
       "media_by_source": {
@@ -3372,6 +3850,14 @@
       "lyrics_path": "lyrics/Blossom_Good_Vibrations--919ff9a1da16.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/9eb12117f448567a8a5b55780677ae4d.json",
+      "bpm": 174.07,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#0a1515",
+        "primary": "#111815",
+        "accent": "#cd9c63"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3388,8 +3874,8 @@
       "netease_id": "3336859486",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:41.9",
-      "end": "2:16.7",
+      "start": "1:41.36",
+      "end": "2:16.08",
       "clips": [],
       "file_path": "raw/三Z-STUDIO___HOYO-MiX_昔丘遗梦--7034ce2547ee_cover.mp4",
       "media_by_source": {
@@ -3446,6 +3932,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/a878fdd9b3b0555d820833232b6d2e71.json",
+      "bpm": 170.02,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#3d3333",
+        "primary": "#bd8d6b",
+        "accent": "#ab5b25"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3462,8 +3956,8 @@
       "netease_id": "3438848556",
       "youtube_url": "https://www.bilibili.com/video/BV1hXbN6VEKV",
       "media_source": "video_url",
-      "start": "0:40.1",
-      "end": "1:17.1",
+      "start": "0:39.96",
+      "end": "1:17.14",
       "clips": [],
       "file_path": "raw/活跃黑江乐__邦友的酒_DJ版__梦的结唱halo--62a17e82046e.mp4",
       "media_by_source": {
@@ -3560,10 +4054,18 @@
       "lyrics_path": "lyrics/活跃黑江乐__邦友的酒_DJ版__梦的结唱halo--c64ab2b07a42.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/0922293718f75b19b900fc46ce5246b0.json",
+      "bpm": 130.01,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#201e1f",
+        "primary": "#957171",
+        "accent": "#c72325"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": true,
-        "reason": true,
+        "reason": false,
         "bottom": false
       },
       "template": "annual"
@@ -3576,8 +4078,8 @@
       "netease_id": "3351957512",
       "youtube_url": "https://www.youtube.com/watch?v=McTY05Gy-Po",
       "media_source": "video_url",
-      "start": "0:49.1",
-      "end": "1:18.6",
+      "start": "0:48.86",
+      "end": "1:17.54",
       "clips": [],
       "file_path": "raw/Goalkeeper_Pass_the_Blame--44b15e6354c7.mp4",
       "media_by_source": {
@@ -3603,6 +4105,14 @@
       "lyrics_path": "lyrics/local/Goalkeeper_Pass_the_Blame--4abf83944a1b.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/89f5c5d3df055228a53353228a0d9290.json",
+      "bpm": 211.83,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#020202",
+        "primary": "#27100a",
+        "accent": "#4b2c1c"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3619,8 +4129,8 @@
       "netease_id": "27590553",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:45.1",
-      "end": "2:19.1",
+      "start": "1:45.98",
+      "end": "2:19.28",
       "clips": [],
       "file_path": "raw/Simon_Viklund_Razormind--dc6ecebe0b97_cover.mp4",
       "media_by_source": {
@@ -3678,6 +4188,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/a519292aecc75d4c88a4410c2aa6bf41.json",
+      "bpm": 131.99,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#030303",
+        "accent": "#070808"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3694,8 +4212,8 @@
       "netease_id": "2018903759",
       "youtube_url": "https://www.youtube.com/watch?v=MygVU0VVdL8",
       "media_source": "video_url",
-      "start": "0:02.9",
-      "end": "0:36.0",
+      "start": "0:02.84",
+      "end": "0:36.78",
       "clips": [],
       "file_path": "raw/Clark_Dismissive--6c0e458b8f1d.mp4",
       "media_by_source": {
@@ -3718,6 +4236,14 @@
       "lyrics_path": "lyrics/Clark_Dismissive--9538305c98b9.json",
       "lyrics_offset": -7.9,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/ebe6aaf35f8f5c8f9cf9b1c36314a7af.json",
+      "bpm": 178.29,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#414d6a",
+        "accent": "#00002a"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3734,8 +4260,8 @@
       "netease_id": "1321603413",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "3:34.7",
-      "end": "3:55.9",
+      "start": "3:34.02",
+      "end": "3:55.96",
       "clips": [],
       "file_path": "raw/初音ミク___Sakuramodki_Synergy-Style--fb2c64c9f770_cover.mp4",
       "media_by_source": {
@@ -3796,6 +4322,14 @@
       "lyrics_path": "lyrics/初音ミク___Sakuramodki_Synergy-Style--fb2c64c9f770.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/5b29018718565d8ca7deadbb3588a5d6.json",
+      "bpm": 180.0,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#8598b9",
+        "primary": "#adc1ce",
+        "accent": "#a4b0c8"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3812,8 +4346,8 @@
       "netease_id": "2021053387",
       "youtube_url": "https://www.youtube.com/watch?v=hxgcz_6GKX0",
       "media_source": "video_url",
-      "start": "2:03.6",
-      "end": "2:35.4",
+      "start": "2:03.92",
+      "end": "2:35.02",
       "clips": [],
       "file_path": "raw/Caroline_Polachek_Welcome_To_My_Island--3fcee61add93.mp4",
       "media_by_source": {
@@ -3836,6 +4370,14 @@
       "lyrics_path": "lyrics/Caroline_Polachek_Welcome_To_My_Island--2542bfa84afd.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/a8ec911984855960ac1f9b9ae83ea999.json",
+      "bpm": 117.87,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#3d3026",
+        "accent": "#320909"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3852,8 +4394,8 @@
       "netease_id": "3407463801",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:05.1",
-      "end": "1:32.6",
+      "start": "1:05.96",
+      "end": "1:33.04",
       "clips": [],
       "file_path": "raw/raiwinnn__pop_music--02e6855d8d4d_cover.mp4",
       "media_by_source": {
@@ -3908,6 +4450,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/c8db5f765bda5c50acefbcda7e16447f.json",
+      "bpm": 144.98,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#1a1f2a",
+        "primary": "#3e3c46",
+        "accent": "#3d5ba2"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -3924,8 +4474,8 @@
       "netease_id": "3453801980",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:09.8",
-      "end": "1:30.7",
+      "start": "1:08.84",
+      "end": "1:30.66",
       "clips": [],
       "file_path": "raw/TSAR_alex--7a97e533f43e_cover.mp4",
       "media_by_source": {
@@ -3988,6 +4538,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/1237e47ab5b652aeab3111b4c8b43df4.json",
+      "bpm": 101.9,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#142540",
+        "primary": "#80718e",
+        "accent": "#444261"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4004,19 +4562,19 @@
       "netease_id": "3465724491",
       "youtube_url": "https://www.youtube.com/watch?v=h4e40N3We-U",
       "media_source": "video_url",
-      "start": "0:45",
-      "end": "1:30",
+      "start": "0:45.5",
+      "end": "1:29.77",
       "clips": [
         {
-          "start": "0:45",
-          "end": "1:30",
+          "start": "0:45.5",
+          "end": "1:29.77",
           "reason": "@INSNAP： ！？trancecore？！\n！？metal trance？！",
           "reason_mode": "auto",
           "reason_timings": []
         },
         {
-          "start": "2:03.3",
-          "end": "2:32.5",
+          "start": "2:03.26",
+          "end": "2:32.9",
           "reason": "",
           "reason_mode": "auto",
           "reason_timings": []
@@ -4043,6 +4601,14 @@
       "lyrics_path": "lyrics/Northlane_Evian--96517622209b.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/459f5914a9d95c82bb87c2301e382a42.json",
+      "bpm": 140.57,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#070d11",
+        "primary": "#96abb5",
+        "accent": "#111f28"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4059,8 +4625,8 @@
       "netease_id": "2624095353",
       "youtube_url": "https://www.youtube.com/watch?v=f5UFvkBaa_s",
       "media_source": "video_url",
-      "start": "1:40.6",
-      "end": "2:19.7",
+      "start": "1:41.26",
+      "end": "2:19.34",
       "clips": [],
       "file_path": "raw/miocene_memorial_garden_IF_YOU_RE_WITH_ME--2a35925478f2.mp4",
       "media_by_source": {
@@ -4083,6 +4649,14 @@
       "lyrics_path": "lyrics/miocene_memorial_garden_IF_YOU_RE_WITH_ME--3584d00237c0.json",
       "lyrics_offset": 1.4,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/b28540fec1135df68fef5fdd36c4c9c1.json",
+      "bpm": 160.1,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#020a2a",
+        "primary": "#1f3d5a",
+        "accent": "#051a55"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4099,8 +4673,8 @@
       "netease_id": "2747869802",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:06.3",
-      "end": "1:42.0",
+      "start": "1:07.2",
+      "end": "1:42.29",
       "clips": [],
       "file_path": "raw/onumi_please_hurt_me--53b172cb593f_cover.mp4",
       "media_by_source": {
@@ -4158,6 +4732,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/1a328476d5715923b97d2d0b76a23853.json",
+      "bpm": 115.01,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#999999",
+        "primary": "#cccccc",
+        "accent": "#ffffff"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4174,8 +4756,8 @@
       "netease_id": "3372760595",
       "youtube_url": "https://www.youtube.com/watch?v=7fapb6CMju4",
       "media_source": "video_url",
-      "start": "0:45.0",
-      "end": "1:09.0",
+      "start": "0:44.23",
+      "end": "1:09.36",
       "clips": [],
       "file_path": "raw/Frizk___Snuffles_I_Never_Feel_Alone--1fe442c569d2.mp4",
       "media_by_source": {
@@ -4238,6 +4820,14 @@
       "lyrics_path": "lyrics/Frizk___Snuffles_I_Never_Feel_Alone--b47c6c91782a.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/9e586daaf9975ac89395761c65bbe48c.json",
+      "bpm": 129.99,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#738ea6",
+        "accent": "#2ed89f"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4254,8 +4844,8 @@
       "netease_id": "22436253",
       "youtube_url": "https://www.youtube.com/watch?v=M2VBmHOYpV8",
       "media_source": "video_url",
-      "start": "1:36.1",
-      "end": "2:15.6",
+      "start": "1:36.42",
+      "end": "2:16.34",
       "clips": [],
       "file_path": "raw/Depeche_Mode_Policy_Of_Truth--22e37b2d6f8a.mp4",
       "media_by_source": {
@@ -4309,6 +4899,14 @@
       "lyrics_path": "lyrics/Depeche_Mode_Policy_Of_Truth--0355b9f73620.json",
       "lyrics_offset": -4.3,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/7143ca345ca550d683d2a2225eb4f9f1.json",
+      "bpm": 114.26,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#949492",
+        "accent": "#010000"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4325,8 +4923,8 @@
       "netease_id": "354500",
       "youtube_url": "https://www.youtube.com/watch?v=5fTrPL5b4Lg",
       "media_source": "video_url",
-      "start": "1:35.1",
-      "end": "2:05.7",
+      "start": "1:35.8",
+      "end": "2:06.34",
       "clips": [],
       "file_path": "raw/F_I_R__千年之恋--a47a60cb705b.mp4",
       "media_by_source": {
@@ -4377,6 +4975,14 @@
       "lyrics_path": "lyrics/F_I_R__千年之恋--b154069f502a.json",
       "lyrics_offset": 27.7,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/1d18fa4210b85a49bb2593a3fffaa4b4.json",
+      "bpm": 71.53,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#c4ac89",
+        "accent": "#492a0e"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4393,8 +4999,8 @@
       "netease_id": "22498872",
       "youtube_url": "https://www.youtube.com/watch?v=aygY5OqMuKE",
       "media_source": "video_url",
-      "start": "1:40.6",
-      "end": "2:23.7",
+      "start": "1:40.22",
+      "end": "2:22.93",
       "clips": [],
       "file_path": "raw/LCD_Soundsystem_All_My_Friends--ac50c37d5caa.mp4",
       "media_by_source": {
@@ -4417,6 +5023,14 @@
       "lyrics_path": "lyrics/LCD_Soundsystem_All_My_Friends--cb34844400f6.json",
       "lyrics_offset": -180.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/458f6b0dbc9557d19d7c789e72800fcc.json",
+      "bpm": 142.59,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#000000",
+        "primary": "#0b050c",
+        "accent": "#030001"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4433,8 +5047,8 @@
       "netease_id": "2753155944",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "4:54.2",
-      "end": "5:26.1",
+      "start": "4:54.25",
+      "end": "5:26.24",
       "clips": [],
       "file_path": "raw/Flore_Laurentienne_Navigation_VII--5e2e481d0246_cover.mp4",
       "media_by_source": {
@@ -4489,6 +5103,14 @@
       "lyrics_path": "",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/68580bfd9cd75ad5bc600768c46e3b35.json",
+      "bpm": 83.22,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#baba77",
+        "primary": "#fbf8f1",
+        "accent": "#fbf8ef"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4505,8 +5127,8 @@
       "netease_id": "3433819688",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "1:35.6",
-      "end": "2:13.8",
+      "start": "1:35.92",
+      "end": "2:13.76",
       "clips": [],
       "file_path": "raw/Smany_明け方の街_あなたと--eccadaea8230_cover.mp4",
       "media_by_source": {
@@ -4589,6 +5211,14 @@
       "lyrics_path": "lyrics/local/Smany_明け方の街_あなたと--bdef83337a11.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/5ac5868a5e0a551aa3a4e0f5cc4ef1bc.json",
+      "bpm": 120.83,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#101010",
+        "primary": "#a2a2a2",
+        "accent": "#a6a6a6"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4605,8 +5235,8 @@
       "netease_id": "3368817522",
       "youtube_url": "",
       "media_source": "netease_cover",
-      "start": "3:34.8",
-      "end": "4:33.3",
+      "start": "3:34.4",
+      "end": "4:32.06",
       "clips": [],
       "file_path": "raw/東京酒吐座_Wisteria--c937cb6d1cd0_cover.mp4",
       "media_by_source": {
@@ -4664,6 +5294,14 @@
       "lyrics_path": "lyrics/東京酒吐座_Wisteria--c937cb6d1cd0.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/851aa319e5755ad9a7267dc1acb0f5c0.json",
+      "bpm": 88.42,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#020202",
+        "primary": "#363636",
+        "accent": "#c7c7c7"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
@@ -4680,12 +5318,12 @@
       "netease_id": "3431381932",
       "youtube_url": "https://www.youtube.com/watch?v=4XYBcQzlNjM",
       "media_source": "video_url",
-      "start": "0:56.7",
-      "end": "1:28.6",
+      "start": "0:57.74",
+      "end": "1:28.53",
       "clips": [
         {
-          "start": "0:56.7",
-          "end": "1:28.6",
+          "start": "0:57.74",
+          "end": "1:28.53",
           "reason": "@I shall become the god of thunderous： 大爹\n鸿蒙tv之华为美的哪吒急急盘麻了\n牛逼啊地球",
           "reason_mode": "auto",
           "reason_timings": [
@@ -4693,7 +5331,7 @@
           ]
         },
         {
-          "start": "2:22.6",
+          "start": "2:23.36",
           "end": "2:57.7",
           "reason": "@Jpppp_：这也太爽\n\n@Jpppp_：然后注意到这次推歌就快要结束了\n我们下期再见（？）\n ",
           "reason_mode": "auto",
@@ -4725,10 +5363,18 @@
       "lyrics_path": "lyrics/Boxplot___Terquoise___AIRPORTS_Abode--ee8751385712.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/60531fc087d9520588ee8799f1689f16.json",
+      "bpm": 86.98,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#263641",
+        "primary": "#7ac9da",
+        "accent": "#7fdeef"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,
-        "reason": true,
+        "reason": false,
         "bottom": false
       },
       "template": "annual"
@@ -4741,12 +5387,12 @@
       "netease_id": "36990266",
       "youtube_url": "https://www.youtube.com/watch?v=60ItHLz5WEA",
       "media_source": "video_url",
-      "start": "0:31.6",
-      "end": "1:16.8",
+      "start": "0:31.4",
+      "end": "1:16.81",
       "clips": [
         {
-          "start": "0:31.6",
-          "end": "1:16.8",
+          "start": "0:31.4",
+          "end": "1:16.81",
           "reason": "@千言万语，感谢现役： 你在哪？亚特兰蒂斯。在海下面，在海下面。 ",
           "reason_mode": "auto",
           "reason_timings": [
@@ -4912,7 +5558,7 @@
           ]
         },
         {
-          "start": "3:04.7",
+          "start": "3:04.6",
           "end": "3:28.9",
           "reason": "",
           "reason_mode": "auto",
@@ -5034,11 +5680,17 @@
         "text": "",
         "wake_style": "none"
       },
-      "audio_fade_in": 0.5,
-      "audio_fade_out": 0.8,
       "lyrics_path": "lyrics/Alan_Walker_Faded--c7ca92528fdc.json",
       "lyrics_offset": 0.0,
       "lyrics_enabled": true,
+      "beat_path": "processed/beats/b4b6b855a8b75dcc987b8fe7f8a203f0.json",
+      "bpm": 90.01,
+      "beat_shift": 0.0,
+      "palette": {
+        "bg": "#050505",
+        "primary": "#282929",
+        "accent": "#929087"
+      },
       "shadow_boost": "auto",
       "detected_bright": {
         "index": false,

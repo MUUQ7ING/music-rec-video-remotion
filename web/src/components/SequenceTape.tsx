@@ -1,6 +1,6 @@
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Check, Magnet } from 'lucide-react';
 import { editingRatio } from './workstation3d/coordinates';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { getBeats, loadPreviewWaveform, type PreviewWaveform } from '../api/client';
 import type { BeatMap } from '../types/studio';
@@ -87,17 +87,53 @@ function getJunctionCompatibilityWarning(
   return reasons.length > 0 ? reasons.join(' · ') : null;
 }
 
+function getSegmentVisualSpan(segments: TapeSegment[], index: number): { start: number; end: number } {
+  const seg = segments[index];
+  const prev = index > 0 ? segments[index - 1] : null;
+  const start = prev && prev.blackAfterFrames === 0 && prev.revealFrame !== null
+    ? prev.revealFrame
+    : seg.start;
+  const end = seg.blackAfterFrames === 0 && seg.revealFrame !== null
+    ? seg.revealFrame
+    : seg.next;
+  return { start, end: Math.max(start, end) };
+}
+
+function nearestBeatOffsetMs(targetSec: number, beatMap: BeatMap | null | undefined): {
+  downbeatMs: number | null;
+  beatMs: number | null;
+} {
+  if (!beatMap) return { downbeatMs: null, beatMs: null };
+  const findNearest = (list: number[] | undefined): number | null => {
+    if (!Array.isArray(list) || list.length === 0) return null;
+    let bestDiff = Infinity;
+    for (const t of list) {
+      if (!Number.isFinite(t)) continue;
+      const diff = targetSec - t;
+      if (Math.abs(diff) < Math.abs(bestDiff)) bestDiff = diff;
+    }
+    return Number.isFinite(bestDiff) ? Math.round(bestDiff * 1000) : null;
+  };
+  return {
+    downbeatMs: findNearest(beatMap.downbeats),
+    beatMs: findNearest(beatMap.beats),
+  };
+}
+
 function useSequenceBeatMaps(segments: TapeSegment[]): Map<number, BeatMap | null> {
-  const { mediaVersion, mediaSyncPending } = useStudioStore();
+  const { mediaVersion, mediaSyncPending, beatVersion } = useStudioStore();
   const targets = useMemo(() => {
     const seen = new Map<number, string>();
     for (const { songIndex, song } of segments) {
       if (seen.has(songIndex)) continue;
       if (song.has_beat === false && !song.beat_path) continue;
-      seen.set(songIndex, `${mediaVersion}:${songIndex}:${song.beat_path || ''}`);
+      seen.set(
+        songIndex,
+        `${mediaVersion}:${beatVersion}:${songIndex}:${song.beat_path || ''}:${song.bpm ?? ''}:${song.beat_shift || 0}`,
+      );
     }
     return JSON.stringify([...seen]);
-  }, [mediaVersion, segments]);
+  }, [beatVersion, mediaVersion, segments]);
 
   const [beatMaps, setBeatMaps] = useState<Map<number, BeatMap | null>>(() => new Map());
 
@@ -140,8 +176,13 @@ function useSequenceBeatMaps(segments: TapeSegment[]): Map<number, BeatMap | nul
   return beatMaps;
 }
 
-function SequenceWaveform({ segments, fps, firstFrame, endFrame }: {
-  segments: TapeSegment[]; fps: number; firstFrame: number; endFrame: number;
+function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showBeatLines }: {
+  segments: TapeSegment[];
+  fps: number;
+  firstFrame: number;
+  endFrame: number;
+  beatMaps: Map<number, BeatMap | null>;
+  showBeatLines: boolean;
 }) {
   const { mediaVersion, mediaSyncPending } = useStudioStore();
   const sources = useMemo(() => {
@@ -187,10 +228,12 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame }: {
   const current = !mediaSyncPending && result?.key === requestKey ? result : undefined;
   const spans = useMemo(() => {
     const visible: WaveformSpan[] = [];
-    for (const segment of segments) {
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i];
       const waveform = current?.waveforms.get(segment.songIndex);
-      const start = Math.max(firstFrame, segment.start);
-      const end = Math.min(endFrame, segment.next);
+      const visSpan = getSegmentVisualSpan(segments, i);
+      const start = Math.max(firstFrame, visSpan.start);
+      const end = Math.min(endFrame, visSpan.end);
       if (!waveform || end <= start) continue;
       const sourceFrame = Math.max(0, Math.round(parseSec(segment.clip.start) * fps));
       visible.push({
@@ -203,40 +246,140 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame }: {
     return visible;
   }, [current, fps, firstFrame, endFrame, segments]);
 
+  const viewDuration = (endFrame - firstFrame) / fps;
+  const sequenceBeatMap = useMemo<BeatMap | null>(() => {
+    if (!showBeatLines || viewDuration <= 0) return null;
+    const beats: number[] = [];
+    const downbeats: number[] = [];
+    let bpmSum = 0;
+    let bpmCount = 0;
+    const edgeTol = 0.018; // keep beats sitting right on the revealFrame boundary
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i];
+      const bm = beatMaps.get(segment.songIndex);
+      if (!bm) continue;
+      const visSpan = getSegmentVisualSpan(segments, i);
+      const start = Math.max(firstFrame, visSpan.start);
+      const end = Math.min(endFrame, visSpan.end);
+      if (end <= start) continue;
+      const clipSourceStart = parseSec(segment.clip.start);
+      const segSrcLo = clipSourceStart + (start - segment.start) / fps;
+      const segSrcHi = clipSourceStart + (end - segment.start) / fps;
+      const seqOffset = (start - firstFrame) / fps - segSrcLo;
+      if (bm.bpm > 0) {
+        bpmSum += bm.bpm;
+        bpmCount += 1;
+      }
+      for (const t of bm.beats || []) {
+        if (t >= segSrcLo - edgeTol && t <= segSrcHi + edgeTol) {
+          const seqT = t + seqOffset;
+          if (seqT >= 0 && seqT <= viewDuration) beats.push(seqT);
+        }
+      }
+      for (const t of bm.downbeats || []) {
+        if (t >= segSrcLo - edgeTol && t <= segSrcHi + edgeTol) {
+          const seqT = t + seqOffset;
+          if (seqT >= 0 && seqT <= viewDuration) downbeats.push(seqT);
+        }
+      }
+    }
+    if (!beats.length && !downbeats.length) return null;
+    return {
+      version: 1,
+      source: '',
+      source_mtime_ns: 0,
+      source_size: 0,
+      duration: viewDuration,
+      bpm: bpmCount > 0 ? bpmSum / bpmCount : 120,
+      bpm_confidence: 1,
+      beats,
+      downbeats,
+      beats_per_bar: 4,
+      strength: [],
+      phrases: [],
+      bar_energy: [],
+      drops: [],
+      breaks: [],
+      highlights: [],
+      key: null,
+    };
+  }, [beatMaps, endFrame, firstFrame, fps, segments, showBeatLines, viewDuration]);
+
   return <TapeWaveformDisplay
     spans={spans}
-    duration={(endFrame - firstFrame) / fps}
+    duration={viewDuration}
     loading={sources !== '[]' && current?.loading !== false}
     testId="sequence-tape-waveform"
+    beatMap={sequenceBeatMap}
+    showBeatLines={showBeatLines}
   />;
 }
 
-export function SequenceTape({ segments, fps, frames, positionStore, selectedIndex, zoomed, onSeek }: {
+export function SequenceTape({ segments, fps, frames, positionStore, selectedIndex, focusClipRequest, onSeek, onZoomChange }: {
   segments: TapeSegment[];
   fps: number;
   frames: number;
   positionStore: ReturnType<typeof createExternalStore<number>>;
   selectedIndex: number;
-  zoomed: boolean;
+  focusClipRequest: number;
   onSeek: (frame: number) => void;
+  onZoomChange?: (zoom: { factor: number; reset: () => void } | null) => void;
 }) {
   const position = useSyncExternalStore(positionStore.subscribe, positionStore.getSnapshot);
-  const { alignSegmentJunction, alignAllJunctions } = useStudioStore();
+  const { alignSegmentJunction } = useStudioStore();
   const beatMaps = useSequenceBeatMaps(segments);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const projectedDrag = useRef<number | null>(null);
+  const lastFocusRequest = useRef(focusClipRequest);
+  const lastSelectedIndex = useRef(selectedIndex);
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
   const [viewWindow, setViewWindow] = useState<{ start: number; end: number } | null>(null);
   const [aligning, setAligning] = useState(false);
   const selected = segments[selectedIndex];
-  const zoomClip = zoomed ? selected : undefined;
 
+  // Preserve zoom window when total frames shifts slightly (e.g. after clicking 对拍);
+  // only clamp to [0, frames] instead of kicking the user back to 1x full view.
   useEffect(() => {
-    setViewWindow(null);
-  }, [zoomed, frames]);
+    setViewWindow(prev => {
+      if (!prev || frames <= 0) return null;
+      const span = Math.min(frames, Math.max(1, prev.end - prev.start));
+      if (span >= frames * 0.995) return null;
+      const start = Math.max(0, Math.min(frames - span, prev.start));
+      return { start, end: start + span };
+    });
+  }, [frames]);
 
-  const baseFirst = zoomClip?.start ?? 0;
-  const baseEnd = zoomClip?.next ?? frames;
+  // Momentary Clip Zoom button: expand active clip in TAPE (or restore full view if already focused on it)
+  useLayoutEffect(() => {
+    if (focusClipRequest === lastFocusRequest.current) return;
+    lastFocusRequest.current = focusClipRequest;
+    if (!selected) return;
+    setViewWindow(prev => {
+      const alreadyFocused =
+        prev !== null &&
+        Math.abs(prev.start - selected.start) <= 2 &&
+        Math.abs(prev.end - selected.next) <= 2;
+      if (alreadyFocused) return null;
+      return { start: selected.start, end: selected.next };
+    });
+  }, [focusClipRequest, selected]);
+
+  // Auto-follow active clip ONLY when switching to a track outside the current zoomed viewport
+  // (never hijack/stretch the viewport when clicking/scrubbing within visible segments on the tape)
+  useLayoutEffect(() => {
+    if (selectedIndex === lastSelectedIndex.current) return;
+    lastSelectedIndex.current = selectedIndex;
+    if (!selected) return;
+    setViewWindow(prev => {
+      if (!prev) return null;
+      const visibleInWindow = selected.next > prev.start && selected.start < prev.end;
+      if (visibleInWindow) return prev;
+      return { start: selected.start, end: selected.next };
+    });
+  }, [selectedIndex, selected]);
+
+  const baseFirst = 0;
+  const baseEnd = frames;
   const firstFrame = viewWindow ? Math.max(baseFirst, Math.min(baseEnd - 1, Math.round(viewWindow.start))) : baseFirst;
   const endFrame = viewWindow ? Math.max(firstFrame + 1, Math.min(baseEnd, Math.round(viewWindow.end))) : baseEnd;
   const maxFrame = Math.max(firstFrame, endFrame - 1);
@@ -290,28 +433,66 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
   };
 
   const visibleJunctions = useMemo(() => {
-    const items: Array<{ index: number; frame: number; label: string; warning: string | null }> = [];
+    const items: Array<{
+      index: number;
+      frame: number;
+      transStart: number;
+      transEnd: number;
+      label: string;
+      warning: string | null;
+      aligned: boolean | null;
+      offsetSummary: string | null;
+    }> = [];
     for (let i = 0; i < segments.length - 1; i++) {
       const segA = segments[i];
       const segB = segments[i + 1];
       if (!segA || !segB || segA.blackAfterFrames > 0) continue;
       const junctionFrame = segA.revealFrame ?? segA.next;
-      if (junctionFrame < firstFrame || junctionFrame > endFrame) continue;
-      const warning = getJunctionCompatibilityWarning(
-        segA,
-        segB,
-        beatMaps.get(segA.songIndex),
-        beatMaps.get(segB.songIndex),
-      );
+      let transStart = segA.next;
+      let transEnd = segA.next;
+      if (segA.transitionAfterFrames > 0) {
+        transStart = segA.next;
+        transEnd = segA.next + segA.transitionAfterFrames;
+      } else if (segA.overlayAfterFrames > 0) {
+        transStart = segA.next - Math.floor(segA.overlayAfterFrames / 2);
+        transEnd = segA.next + Math.ceil(segA.overlayAfterFrames / 2);
+      }
+      if (transEnd < firstFrame || transStart > endFrame) continue;
+      const bmA = beatMaps.get(segA.songIndex);
+      const bmB = beatMaps.get(segB.songIndex);
+      const srcA = parseSec(segA.clip.start) + (junctionFrame - segA.start) / fps;
+      const srcB = parseSec(segB.clip.start) + (junctionFrame - segB.start) / fps;
+      const offA = nearestBeatOffsetMs(srcA, bmA);
+      const offB = nearestBeatOffsetMs(srcB, bmB);
+      const errA = offA.downbeatMs ?? offA.beatMs;
+      const errB = offB.downbeatMs ?? offB.beatMs;
+      const aligned =
+        errA !== null && errB !== null
+          ? Math.abs(errA) <= 35 && Math.abs(errB) <= 35
+          : errA !== null
+            ? Math.abs(errA) <= 35
+            : errB !== null
+              ? Math.abs(errB) <= 35
+              : null;
+      const fmtMs = (ms: number) => `${ms >= 0 ? '+' : ''}${ms}ms`;
+      const offsetSummary =
+        errA !== null || errB !== null
+          ? `强拍偏差 A:${errA !== null ? fmtMs(errA) : '—'} / B:${errB !== null ? fmtMs(errB) : '—'}`
+          : null;
+      const warning = getJunctionCompatibilityWarning(segA, segB, bmA, bmB);
       items.push({
         index: i,
         frame: junctionFrame,
+        transStart,
+        transEnd,
         label: `${segA.song.title} → ${segB.song.title}`,
         warning,
+        aligned,
+        offsetSummary,
       });
     }
     return items;
-  }, [beatMaps, endFrame, firstFrame, segments]);
+  }, [beatMaps, endFrame, firstFrame, fps, segments]);
 
   const energyArcItems = useMemo(() => {
     const items: Array<{
@@ -326,7 +507,6 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     let hasAnyMeta = false;
     for (let index = 0; index < segments.length; index++) {
       const segment = segments[index];
-      if (zoomClip && index !== selectedIndex) continue;
       const visStart = Math.max(firstFrame, segment.start);
       const visEnd = Math.min(endFrame, segment.next);
       if (visEnd <= visStart) continue;
@@ -350,7 +530,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
       });
     }
     return hasAnyMeta ? items : [];
-  }, [beatMaps, endFrame, firstFrame, segments, selectedIndex, zoomClip]);
+  }, [beatMaps, endFrame, firstFrame, segments, selectedIndex]);
 
   const handleAlignOne = async (index: number) => {
     if (aligning) return;
@@ -362,71 +542,18 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     }
   };
 
-  const handleAlignAll = async () => {
-    if (aligning) return;
-    setAligning(true);
-    try {
-      await alignAllJunctions();
-    } finally {
-      setAligning(false);
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
+  useLayoutEffect(() => {
+    if (wheelZoom > 1.05) {
+      onZoomChangeRef.current?.({ factor: wheelZoom, reset: () => setViewWindow(null) });
+    } else {
+      onZoomChangeRef.current?.(null);
     }
-  };
+  }, [wheelZoom]);
 
   return (
     <>
-      <div className="tape-readout mono print-legend" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span>TAPE</span>
-        {wheelZoom > 1.05 && (
-          <button
-            type="button"
-            className="mono"
-            data-testid="sequence-tape-zoom-reset"
-            title="点击恢复 1× 全览（滚轮缩放，Shift+滚轮平移）"
-            onClick={() => setViewWindow(null)}
-            style={{
-              padding: '0 5px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              border: '1px solid var(--border-strong)',
-              borderRadius: 3,
-              background: 'transparent',
-              color: 'inherit',
-              fontSize: 10,
-              cursor: 'pointer',
-            }}
-          >
-            <span>{wheelZoom.toFixed(1)}x</span>
-            <RotateCcw size={10} strokeWidth={2} aria-hidden="true" />
-          </button>
-        )}
-        {segments.length > 1 && (
-          <button
-            type="button"
-            className="mono"
-            data-testid="align-all-junctions-btn"
-            title="将所有交接点对齐到前后两首歌的强拍（单次可撤销）"
-            disabled={aligning}
-            onClick={() => void handleAlignAll()}
-            style={{
-              marginLeft: 'auto',
-              padding: '1px 7px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              border: '1px solid var(--border-strong)',
-              borderRadius: 3,
-              background: 'transparent',
-              color: 'inherit',
-              fontSize: 10,
-              cursor: aligning ? 'wait' : 'pointer',
-              opacity: aligning ? 0.6 : 1,
-            }}
-          >
-            全部交接对拍
-          </button>
-        )}
-      </div>
       <div
         ref={trackRef}
         className="scrubber-track sequence-tape-track"
@@ -439,29 +566,54 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
       >
         <div className="sequence-segment-marks" aria-hidden="true">
           {segments.map((segment, index) => {
-            if (zoomClip && index !== selectedIndex) return null;
-            const visStart = Math.max(firstFrame, segment.start);
-            const visEnd = Math.min(endFrame, segment.next);
+            const visSpan = getSegmentVisualSpan(segments, index);
+            const visStart = Math.max(firstFrame, visSpan.start);
+            const visEnd = Math.min(endFrame, visSpan.end);
             if (visEnd <= visStart) return null;
-            const transition = Math.max(segment.transitionAfterFrames, segment.overlayAfterFrames);
-            const transStart = segment.next - transition;
-            const visTrans = transition > 0 ? Math.max(0, visEnd - Math.max(visStart, transStart)) : 0;
             return (
               <span
                 key={`${segment.songIndex}-${segment.clipIndex}`}
                 className="sequence-segment-mark"
                 data-selected={index === selectedIndex}
                 style={{ flexGrow: visEnd - visStart }}
-              >
-                {visTrans > 0 && (
-                  <span className="sequence-transition-mark" style={{ width: `${100 * visTrans / Math.max(1, visEnd - visStart)}%` }} />
+              />
+            );
+          })}
+          {visibleJunctions.map((j) => {
+            const bandStart = Math.max(firstFrame, j.transStart);
+            const bandEnd = Math.min(endFrame, j.transEnd);
+            const showBand = bandEnd > bandStart;
+            const showLine = wheelZoom > 1.05 && j.frame >= firstFrame && j.frame <= endFrame;
+            return (
+              <span key={`jx-${j.index}`} className="sequence-junction-overlay">
+                {showBand && (
+                  <span
+                    className="sequence-transition-band"
+                    style={{
+                      left: percent(bandStart),
+                      width: `${Math.max(0.15, (100 * (bandEnd - bandStart)) / frameRange)}%`,
+                    }}
+                  />
+                )}
+                {showLine && (
+                  <span
+                    className="sequence-reveal-line"
+                    data-aligned={j.aligned === true ? 'true' : j.aligned === false ? 'false' : 'unknown'}
+                    style={{ left: percent(j.frame) }}
+                  />
                 )}
               </span>
             );
           })}
         </div>
-        <SequenceWaveform segments={segments} fps={fps} firstFrame={firstFrame} endFrame={endFrame} />
-        <div className="scrubber-ticks" aria-hidden="true" />
+        <SequenceWaveform
+          segments={segments}
+          fps={fps}
+          firstFrame={firstFrame}
+          endFrame={endFrame}
+          beatMaps={beatMaps}
+          showBeatLines={wheelZoom > 1.05}
+        />
         <div className="scrubber-head" style={{ left: `min(${percent(shownFrame)}, calc(100% - 2px))` }} aria-hidden="true" />
         <input
           className="sequence-scrub"
@@ -497,9 +649,13 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           data-testid="sequence-energy-arc"
           style={{
             display: 'flex',
-            gap: 2,
+            gap: energyArcItems.length > 30 ? 1 : 2,
             height: 20,
             marginTop: 3,
+            width: '100%',
+            maxWidth: '100%',
+            overflow: 'hidden',
+            boxSizing: 'border-box',
           }}
         >
           {energyArcItems.map((item) => (
@@ -514,14 +670,17 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                 minWidth: 0,
                 overflow: 'hidden',
                 borderRadius: 2,
+                boxSizing: 'border-box',
                 border: item.selected
                   ? '1px solid var(--accent, #f59e0b)'
-                  : '1px solid var(--border-subtle, rgba(255,255,255,0.1))',
+                  : energyArcItems.length > 30
+                    ? 'none'
+                    : '1px solid var(--border-subtle, rgba(255,255,255,0.1))',
                 background: 'rgba(128, 128, 128, 0.08)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: '0 4px',
+                padding: energyArcItems.length > 30 ? 0 : '0 4px',
               }}
             >
               {item.energy !== null && (
@@ -558,76 +717,187 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           ))}
         </div>
       )}
-      {visibleJunctions.length > 0 && (
-        <div
-          className="sequence-junction-bar"
-          data-testid="sequence-junction-bar"
-          style={{
-            position: 'relative',
-            height: 20,
-            marginTop: 4,
-          }}
-        >
-          {visibleJunctions.map((j) => (
-            <span
-              key={j.index}
+      {segments.length > 1 && (() => {
+        if (visibleJunctions.length > 0 && visibleJunctions.length <= 5) {
+          return (
+            <div
+              className="sequence-junction-bar"
+              data-testid="sequence-junction-bar"
               style={{
-                position: 'absolute',
-                left: `clamp(18px, ${percent(j.frame)}, calc(100% - 18px))`,
-                top: 0,
-                transform: 'translateX(-50%)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 3,
-                whiteSpace: 'nowrap',
+                position: 'relative',
+                height: 22,
+                marginTop: 4,
               }}
             >
-              <button
-                type="button"
-                className="mono"
-                data-testid={`align-junction-btn-${j.index}`}
-                title={`交接 ${j.index + 1} 对拍：${j.label}`}
-                disabled={aligning}
-                onClick={() => void handleAlignOne(j.index)}
-                style={{
-                  padding: '1px 5px',
-                  border: '1px solid var(--border-strong)',
-                  borderRadius: 3,
-                  background: 'var(--panel-bg, transparent)',
-                  color: 'inherit',
-                  fontSize: 10,
-                  lineHeight: '14px',
-                  whiteSpace: 'nowrap',
-                  cursor: aligning ? 'wait' : 'pointer',
-                  opacity: aligning ? 0.6 : 0.9,
-                }}
-              >
-                对拍
-              </button>
-              {j.warning && (
+              {visibleJunctions.map((j) => (
                 <span
-                  data-testid={`junction-compat-warn-${j.index}`}
-                  title={`交接提示（仅供参考）：${j.warning}`}
+                  key={j.index}
                   style={{
+                    position: 'absolute',
+                    left: `clamp(22px, ${percent(j.frame)}, calc(100% - 22px))`,
+                    top: 0,
+                    transform: 'translateX(-50%)',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '1px 3px',
-                    borderRadius: 3,
-                    border: '1px solid rgba(234, 179, 8, 0.65)',
-                    background: 'rgba(234, 179, 8, 0.16)',
-                    color: '#eab308',
-                    fontSize: 10,
-                    lineHeight: '14px',
+                    gap: 3,
+                    whiteSpace: 'nowrap',
                   }}
                 >
-                  <AlertTriangle size={10} strokeWidth={2.2} aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="mono"
+                    data-testid={`align-junction-btn-${j.index}`}
+                    data-aligned={j.aligned === true ? 'true' : 'false'}
+                    aria-label={`交接 ${j.index + 1} 对拍`}
+                    data-control-tooltip={`交接 ${j.index + 1} ${j.aligned === true ? '已对拍' : '点击对拍'}：${j.label}${j.offsetSummary ? ` · ${j.offsetSummary}` : ''}`}
+                    disabled={aligning}
+                    onClick={() => void handleAlignOne(j.index)}
+                    style={{
+                      padding: '1px 5px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                      border: j.aligned === true
+                        ? '1px solid rgba(74, 222, 128, 0.7)'
+                        : '1px solid var(--border-strong)',
+                      borderRadius: 3,
+                      background: j.aligned === true
+                        ? 'rgba(74, 222, 128, 0.14)'
+                        : 'var(--panel-bg, transparent)',
+                      color: j.aligned === true ? '#22c55e' : 'inherit',
+                      fontSize: 10,
+                      lineHeight: '14px',
+                      whiteSpace: 'nowrap',
+                      cursor: aligning ? 'wait' : 'pointer',
+                      opacity: aligning ? 0.6 : 0.95,
+                    }}
+                  >
+                    {j.aligned === true
+                      ? <Check size={10} strokeWidth={2.4} aria-hidden="true" />
+                      : <Magnet size={10} strokeWidth={2.2} aria-hidden="true" />}
+                  </button>
+                  {j.warning && (
+                    <span
+                      data-testid={`junction-compat-warn-${j.index}`}
+                      data-control-tooltip={`交接提示（仅供参考）：${j.warning}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '1px 3px',
+                        borderRadius: 3,
+                        border: '1px solid rgba(234, 179, 8, 0.65)',
+                        background: 'rgba(234, 179, 8, 0.16)',
+                        color: '#eab308',
+                        fontSize: 10,
+                        lineHeight: '14px',
+                      }}
+                    >
+                      <AlertTriangle size={10} strokeWidth={2.2} aria-hidden="true" />
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-          ))}
-        </div>
-      )}
+              ))}
+            </div>
+          );
+        }
+        const incoming = selectedIndex > 0 ? visibleJunctions.find((j) => j.index === selectedIndex - 1) : undefined;
+        const outgoing = selectedIndex >= 0 ? visibleJunctions.find((j) => j.index === selectedIndex) : undefined;
+        const focused = [
+          incoming ? { role: 'IN', roleZh: '入点', item: incoming } : null,
+          outgoing ? { role: 'OUT', roleZh: '出点', item: outgoing } : null,
+        ].filter((x): x is { role: string; roleZh: string; item: (typeof visibleJunctions)[number] } => x !== null);
+        return (
+          <div
+            className="sequence-junction-bar sequence-junction-compact mono"
+            data-testid="sequence-junction-bar"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              marginTop: 4,
+              height: 22,
+              flexWrap: 'nowrap',
+              overflow: 'hidden',
+            }}
+          >
+            {focused.map(({ role, roleZh, item: j }) => (
+              <span
+                key={j.index}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                }}
+              >
+                <button
+                  type="button"
+                  className="mono"
+                  data-testid={`align-junction-btn-${j.index}`}
+                  data-aligned={j.aligned === true ? 'true' : 'false'}
+                  aria-label={`${roleZh}对拍`}
+                  data-control-tooltip={`${roleZh}交接 ${j.index + 1} ${j.aligned === true ? '已对拍' : '点击对拍'}：${j.label}${j.offsetSummary ? ` · ${j.offsetSummary}` : ''}`}
+                  disabled={aligning}
+                  onClick={() => void handleAlignOne(j.index)}
+                  style={{
+                    padding: '1px 6px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 3,
+                    border: j.aligned === true
+                      ? '1px solid rgba(74, 222, 128, 0.7)'
+                      : '1px solid var(--border-strong)',
+                    borderRadius: 3,
+                    background: j.aligned === true
+                      ? 'rgba(74, 222, 128, 0.14)'
+                      : 'var(--panel-bg, transparent)',
+                    color: j.aligned === true ? '#22c55e' : 'inherit',
+                    fontSize: 10,
+                    lineHeight: '14px',
+                    whiteSpace: 'nowrap',
+                    cursor: aligning ? 'wait' : 'pointer',
+                    opacity: aligning ? 0.6 : 0.95,
+                    flexShrink: 0,
+                  }}
+                >
+                  {j.aligned === true
+                    ? <Check size={10} strokeWidth={2.4} aria-hidden="true" />
+                    : <Magnet size={10} strokeWidth={2.2} aria-hidden="true" />}
+                  <span>{role}</span>
+                </button>
+                {j.warning && (
+                  <span
+                    data-testid={`junction-compat-warn-${j.index}`}
+                    data-control-tooltip={`交接提示（仅供参考）：${j.warning}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                      padding: '1px 5px',
+                      borderRadius: 3,
+                      border: '1px solid rgba(234, 179, 8, 0.55)',
+                      background: 'rgba(234, 179, 8, 0.14)',
+                      color: '#ca8a04',
+                      fontSize: 10,
+                      lineHeight: '14px',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      maxWidth: 165,
+                    }}
+                  >
+                    <AlertTriangle size={10} strokeWidth={2.2} aria-hidden="true" style={{ flexShrink: 0 }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.warning}</span>
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+        );
+      })()}
     </>
   );
 }

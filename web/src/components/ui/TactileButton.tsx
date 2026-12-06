@@ -52,8 +52,8 @@ export function TactileButton({
   if (className) classes.push(className);
 
   const rackTitle = className.split(/\s+/).includes('rack-item') ? rest.title : undefined;
-  const tooltip = !rackTitle && rest.role !== 'switch' && !hasTextLabel(children)
-    ? rest.title ?? rest['aria-label']
+  const tooltip = !rackTitle && rest.role !== 'switch'
+    ? (rest.title ?? (!hasTextLabel(children) ? rest['aria-label'] : undefined))
     : undefined;
 
   return (

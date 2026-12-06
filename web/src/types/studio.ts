@@ -191,7 +191,7 @@ export interface NeteaseAudioConfig {
 
 export type SaveState = 'saved' | 'dirty' | 'error';
 export type ActiveView = 'song' | 'intro';
-export type WorkspaceTab = 'trim' | 'overlays' | 'stage' | 'source';
+export type WorkspaceTab = 'source' | 'trim' | 'stage' | 'cue' | 'overlays';
 export type RackFilter = 'all' | 'missing';
 export type ThemeMode = 'light' | 'dark';
 
@@ -204,8 +204,7 @@ export interface ToastState {
 
 export const TRANSITION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'cross_dissolve', label: '交叉叠化 (Fade)' },
-  { value: 'light_leak', label: '电影暖金漏光 (Light Leak)' },
-  { value: 'light_leak_neon', label: '赛博霓虹漏光 (Neon Leak)' },
+  { value: 'light_leak', label: '主色漏光 (Light Leak)' },
   { value: 'whip_pan', label: '高速甩镜横移 (Whip Pan)' },
   { value: 'curtain_split', label: '电影帷幕拉开 (Curtain)' },
   { value: 'blur_slide', label: '动态模糊滑入 (Blur Slide)' },

@@ -12,6 +12,8 @@ import { SequenceMix, type MixReading } from './SequenceMix';
 import { SequenceTape } from './SequenceTape';
 import { MixMeterStrip } from './MeterStrip';
 import { MonitorScreen } from './MonitorScreen';
+import { MonitorBeatReadout } from './RhythmStrip';
+import { Magnet, RotateCcw } from 'lucide-react';
 import { MonitorFullscreenKey } from './MonitorFullscreenKey';
 import { IconKey } from './ui/IconKey';
 import { fmtSec, parseSec } from '../utils/time';
@@ -21,6 +23,7 @@ import type { PlaylistConfig } from '../../../remotion/src/types';
 import type { SongItem } from '../types/studio';
 import { useStudioStore } from '../state/useStudioStore';
 import { IntroGlobalView } from '../views/IntroGlobalView';
+import { CueView } from '../views/CueView';
 import { StageFxView } from '../views/StageFxView';
 import { Bay } from './ui/Bay';
 import { PanelLegend } from './ui/PanelLegend';
@@ -51,16 +54,18 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   onPlaybackChange?: (playing: boolean) => void;
   onSourceTimeChange?: (seconds: number) => void;
 }) {
-  const { playlist, activeSong, activeClip, activeClipIdx, activeClips, activeIdx, activeView, selectSong, switchTrimClip, trimLoopPlaying, setClipReasonTiming, rackFilter, setRackFilter } = useStudioStore();
+  const { playlist, activeSong, activeClip, activeClipIdx, activeClips, activeIdx, activeView, selectSong, switchTrimClip, trimLoopPlaying, setClipReasonTiming, rackFilter, setRackFilter, alignAllJunctions } = useStudioStore();
+  const [aligningAll, setAligningAll] = useState(false);
+  const [sequenceZoom, setSequenceZoom] = useState<{ factor: number; reset: () => void } | null>(null);
   const localPlayer = useRef<PlayerRef>(null);
   const player = transportRef ?? localPlayer;
   const [positionStore] = useState(() => createExternalStore(0));
   const [playingSegmentIdx, setPlayingSegmentIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [sequenceLoop, setSequenceLoop] = useState(false);
-  const [clipZoom, setClipZoom] = useState(false);
+  const [focusClipRequest, setFocusClipRequest] = useState(0);
   const [mixStore] = useState(() => createExternalStore<MixReading | null>(null));
-  const [inspectorTab, setInspectorTab] = useState<'clip' | 'effects'>('clip');
+  const [inspectorTab, setInspectorTab] = useState<'clip' | 'stage' | 'cue'>('clip');
   const inspectorRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -189,7 +194,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     jumpIn: chosen ? () => seekSequence(chosen.start) : undefined,
     jumpOut: chosen ? () => seekSequence(chosen.next - 1) : undefined,
     loop: () => setSequenceLoop(value => !value),
-    zoom: activeView === 'song' && chosen ? () => setClipZoom(value => !value) : undefined,
+    zoom: activeView === 'song' && chosen ? () => setFocusClipRequest(n => n + 1) : undefined,
   });
 
   useLayoutEffect(() => {
@@ -221,10 +226,10 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     if (!instance || !onSourceTimeChange) return;
     const sync = () => onSourceTimeChange(sourceStart + instance.getCurrentFrame() / fps);
     sync();
-    instance.addEventListener('timeupdate', sync);
+    instance.addEventListener('frameupdate', sync);
     instance.addEventListener('seeked', sync);
     return () => {
-      instance.removeEventListener('timeupdate', sync);
+      instance.removeEventListener('frameupdate', sync);
       instance.removeEventListener('seeked', sync);
     };
   }, [player, onSourceTimeChange, sourceStart, fps, activeIdx, activeClipIdx,
@@ -308,12 +313,52 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       <div className="sequence-monitor">
         <div className="monitor-module-header">
           <h2 className="print-legend">Monitor</h2>
-          <MonitorFullscreenKey target=".sequence-monitor" />
+          <div className="monitor-controls">
+            {segments.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="beat-pill-trigger mono"
+                  data-testid="align-all-junctions-btn"
+                  aria-label="全部交接对拍"
+                  data-control-tooltip="将所有交接点对齐到前后两首歌的强拍（单次可撤销）"
+                  disabled={aligningAll}
+                  onClick={async () => {
+                    if (aligningAll) return;
+                    setAligningAll(true);
+                    try {
+                      await alignAllJunctions();
+                    } finally {
+                      setAligningAll(false);
+                    }
+                  }}
+                >
+                  <Magnet size={11} strokeWidth={2} aria-hidden="true" />
+                  <span>SYNC ALL</span>
+                </button>
+                <span className="monitor-controls-divider" aria-hidden="true" />
+              </>
+            )}
+            <MonitorFullscreenKey target=".sequence-monitor" />
+          </div>
         </div>
         <MonitorScreen
           currentTime={<SequenceTimecode positionStore={positionStore} fps={fps} />}
           duration={fmtSec(frames / fps)}
           label={activeView === 'song' && chosen ? `SEQUENCE · Clip ${selectedSegmentIndex + 1}/${segments.length}` : 'SEQUENCE'}
+          telemetry={activeView === 'song' ? <MonitorBeatReadout /> : undefined}
+          zoomReset={sequenceZoom ? (
+            <button
+              type="button"
+              className="monitor-zoom-reset mono"
+              data-testid="sequence-tape-zoom-reset"
+              data-control-tooltip="点击恢复 1× 全览（滚轮缩放，Shift+滚轮平移）"
+              onClick={sequenceZoom.reset}
+            >
+              <span>{sequenceZoom.factor.toFixed(1)}x</span>
+              <RotateCcw size={10} strokeWidth={2} aria-hidden="true" />
+            </button>
+          ) : undefined}
           aspectRatio={width / height}
           meter={<MixMeterStrip mixStore={mixStore} />}
           onTogglePlayback={() => player.current?.toggle()}
@@ -327,21 +372,22 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
             frames={frames}
             positionStore={positionStore}
             selectedIndex={activeView === 'song' ? selectedSegmentIndex : -1}
-            zoomed={clipZoom}
+            focusClipRequest={focusClipRequest}
             onSeek={seekSequence}
+            onZoomChange={setSequenceZoom}
           />
           <div className="transport-row">
             <div className="transport-btns">
               <IconKey
                 icon={playing ? 'pause' : 'play'}
-                label={playing ? 'Pause' : 'Play'}
+                label={playing ? '暂停序列播放' : '播放完整序列'}
                 data-testid="transport-play"
                 onClick={event => player.current?.toggle(event)}
               />
               <IconKey
                 icon="repeat"
                 data-testid="transport-loop"
-                label="Loop sequence"
+                label={sequenceLoop ? '关闭序列循环' : '开启序列循环'}
                 active={sequenceLoop}
                 aria-pressed={sequenceLoop}
                 onClick={() => setSequenceLoop(!sequenceLoop)}
@@ -350,22 +396,21 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
             <div className="transport-btns sequence-clip-transport" role="group" aria-label="Clip navigation">
               <IconKey
                 icon="jump-in"
-                label="Previous clip"
+                label="跳到上一个片段"
                 disabled={!previousSegment}
                 onClick={seekPrevious}
               />
               <IconKey
                 icon="jump-out"
-                label="Next clip"
+                label="跳到下一个片段"
                 disabled={!nextSegment}
                 onClick={seekNext}
               />
               {activeView === 'song' && chosen && (
                 <IconKey
-                  icon={clipZoom ? 'zoom-out' : 'zoom-in'}
-                  label="Clip Zoom"
-                  aria-pressed={clipZoom}
-                  onClick={() => setClipZoom(!clipZoom)}
+                  icon="zoom-in"
+                  label="放大聚焦当前选中片段"
+                  onClick={() => setFocusClipRequest(n => n + 1)}
                 />
               )}
             </div>
@@ -376,20 +421,21 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       <div className="full-inspector" data-testid="sequence-review-inspector">
         <ColumnDivider side="sequence" />
         {activeView === 'song' && (
-          <Segmented
+          <Segmented<'clip' | 'stage' | 'cue'>
             className="sequence-inspector-tabs"
             value={inspectorTab}
             onChange={setInspectorTab}
             options={[
-              { value: 'clip', label: 'Clip & Copy' },
-              { value: 'effects', label: 'FX & Cue' },
+              { value: 'clip', label: 'Clip & Copy', icon: 'file-text', testId: 'sequence-tab-clip', tooltip: '片段与推荐文案' },
+              { value: 'stage', label: 'Stage & FX', icon: 'sparkles', testId: 'sequence-tab-stage', tooltip: '舞台与特效' },
+              { value: 'cue', label: 'Entry & Cue', icon: 'arrow-left-right', testId: 'sequence-tab-cue', tooltip: '入场转场与衔接' },
             ]}
           />
         )}
         <div className="song-inspector" ref={inspectorRef}>
           {activeView === 'intro' ? (
             <IntroGlobalView embedded onPreview={frame => player.current?.seekTo(frame)} />
-          ) : inspectorTab === 'effects' ? (
+          ) : inspectorTab === 'stage' ? (
             <StageFxView
               embedded
               draft={draft}
@@ -400,6 +446,15 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
               }}
               fxDraft={fxDraft}
               onFxDraftChange={onFxDraftChange}
+            />
+          ) : inspectorTab === 'cue' ? (
+            <CueView
+              draft={draft}
+              onDraftChange={stagePreset?.onDraftChange}
+              onSequencePreview={frame => {
+                player.current?.pause();
+                player.current?.seekTo(frame);
+              }}
             />
           ) : chosen ? (
             <div className="sequence-clip-editor">
@@ -415,7 +470,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                     onChange={event => switchTrimClip(Number(event.target.value))}
                   >
                     {activeClips.map((clip, index) => (
-                      <option key={index} value={index}>Clip {index + 1} · {clip.start}–{clip.end}</option>
+                      <option key={index} value={index}>#{index + 1} · {fmtSec(parseSec(clip.start))}–{fmtSec(parseSec(clip.end))}</option>
                     ))}
                   </select>
                 )}

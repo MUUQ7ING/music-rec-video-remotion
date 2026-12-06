@@ -58,7 +58,8 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   const { fps, width, height } = useVideoConfig();
   const beatMap = useBeatMap();
   const t = frame / fps;
-  const hasBeatMap = Boolean(beatMap && beatMap.beats.length > 0);
+  const useBeatGrid = Math.round(params.beat_mode ?? 0) === 1;
+  const hasBeatMap = Boolean(useBeatGrid && beatMap && beatMap.beats.length > 0);
 
   let beat: number;
   let bgScale: number;

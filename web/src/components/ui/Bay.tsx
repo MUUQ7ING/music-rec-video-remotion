@@ -26,7 +26,7 @@ export function Bay({
     >
       <div className="panel-head">
         <div className="panel-head-group">
-          <span>{title}</span>
+          {typeof title === 'string' ? <span className="print-legend">{title}</span> : <span>{title}</span>}
           {aux}
         </div>
         {right ? <div className="panel-head-group">{right}</div> : null}

@@ -1,1 +1,0 @@
-var e=/\.(flac|ape|wma|alac)(\?.*)?$/i;function t(t){let n=t?.trim();return!(!n||e.test(n))}export{t};

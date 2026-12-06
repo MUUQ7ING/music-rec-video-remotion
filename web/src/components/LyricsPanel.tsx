@@ -1,13 +1,16 @@
+import { RefreshCw, WandSparkles } from 'lucide-react';
 import { useShortcutActions } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { fmtSec } from '../utils/time';
+import { LyricSourceActions } from './LyricSource';
 import { RotaryKnob } from './ui/RotaryKnob';
 import { TactileButton } from './ui/TactileButton';
 import { useWheelSteps } from './ui/useWheelSteps';
 import { revealInScroller } from './workstation3d/coordinates';
+import './lyrics-panel.css';
 
 const VISIBLE_LYRICS = 4;
 
@@ -20,6 +23,8 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
     nudgeLyricsOffset,
     resetLyricsOffset,
     alignLyricToCurrent,
+    syncLyricsToMv,
+    syncingLyricsMv,
   } = useStudioStore();
   const trimCurrentSec = usePlaybackTime();
 
@@ -66,6 +71,10 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
     <section className="panel-box lyrics-col" aria-label="Lyrics" data-testid="lyrics-panel">
       <div className="panel-head lyrics-head">
         <PanelLegend label="歌词" legend="Lyrics" printLegend />
+        <div className="lyrics-head-actions" data-testid="lyrics-source-actions">
+          <span className="lyrics-source-label">来源</span>
+          <LyricSourceActions />
+        </div>
       </div>
       <div ref={viewportRef} className="lyrics-scroll">
         {loadingLyrics ? (
@@ -106,7 +115,7 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
                 {showAlign && (
                   <IconKey
                     icon="align"
-                    label="Align highlighted lyric to playhead"
+                    label="将高亮歌词对齐到当前播放位置"
                     data-testid="lyrics-align-btn"
                     size="xs"
                     onClick={event => {
@@ -120,50 +129,68 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
           })
         )}
       </div>
-      <div className="lyric-offset-bay">
-        <PanelLegend label="偏移" legend="Offset" printLegend />
-        <div className="lyrics-toolbar">
-          <span className="lyrics-offset-val" data-testid="lyrics-offset-readout">{offsetStr}</span>
-          <RotaryKnob
-            compact
-            hideValue
-            label="Lyrics offset"
-            tone="green"
-            min={-Math.max(5, Math.ceil(Math.abs(offset)))}
-            max={Math.max(5, Math.ceil(Math.abs(offset)))}
-            step={0.1}
-            unit="s"
-            value={offset}
-            defaultValue={0}
-            onChange={value => nudgeLyricsOffset(value - offset)}
-          />
-          <TactileButton
-            size="xs"
-            data-testid="lyrics-offset-minus"
-            aria-label="Lyrics earlier 0.2s"
-            title="-0.2s"
-            onClick={() => nudgeLyricsOffset(-0.2)}
-          >
-            −
-          </TactileButton>
-          <TactileButton
-            size="xs"
-            data-testid="lyrics-offset-plus"
-            aria-label="Lyrics later 0.2s"
-            title="+0.2s"
-            onClick={() => nudgeLyricsOffset(0.2)}
-          >
-            +
-          </TactileButton>
-          <TactileButton
-            size="xs"
-            data-testid="lyrics-offset-reset"
-            aria-label="Reset lyrics offset"
-            title="Reset (0s)"
-            onClick={() => resetLyricsOffset()}
-          >
-            0
-          </TactileButton>
+      <div className="lyrics-foot">
+        <div className="lyric-offset-bay">
+          <PanelLegend label="偏移" legend="Offset" printLegend />
+          <div className="lyrics-toolbar">
+            <span className="lyrics-offset-val" data-testid="lyrics-offset-readout">{offsetStr}</span>
+            <RotaryKnob
+              compact
+              hideValue
+              label="Lyrics offset"
+              tone="green"
+              min={-Math.max(5, Math.ceil(Math.abs(offset)))}
+              max={Math.max(5, Math.ceil(Math.abs(offset)))}
+              step={0.1}
+              unit="s"
+              value={offset}
+              defaultValue={0}
+              onChange={value => nudgeLyricsOffset(value - offset)}
+            />
+            <TactileButton
+              size="xs"
+              data-testid="lyrics-offset-minus"
+              aria-label="歌词提前 0.2 秒"
+              title="歌词提前 0.2 秒 (-0.2s)"
+              onClick={() => nudgeLyricsOffset(-0.2)}
+            >
+              −
+            </TactileButton>
+            <TactileButton
+              size="xs"
+              data-testid="lyrics-offset-plus"
+              aria-label="歌词延后 0.2 秒"
+              title="歌词延后 0.2 秒 (+0.2s)"
+              onClick={() => nudgeLyricsOffset(0.2)}
+            >
+              +
+            </TactileButton>
+            <TactileButton
+              size="xs"
+              data-testid="lyrics-offset-reset"
+              aria-label="重置歌词偏移为 0 秒"
+              title="重置歌词偏移为 0 秒"
+              onClick={() => resetLyricsOffset()}
+            >
+              0
+            </TactileButton>
+            {lyricsLines.length > 0 && (
+              <TactileButton
+                size="xs"
+                data-testid="lyrics-sync-mv-btn"
+                aria-label={syncingLyricsMv ? 'MV 歌词自动对齐中' : 'MV 歌词自动对齐'}
+                title={syncingLyricsMv ? '对齐中…' : '自动对齐 MV 与歌词（DTW 音轨比对）'}
+                disabled={syncingLyricsMv || loadingLyrics}
+                onClick={() => void syncLyricsToMv()}
+              >
+                {syncingLyricsMv ? (
+                  <RefreshCw size={12} strokeWidth={2} className="beat-spin" aria-hidden="true" />
+                ) : (
+                  <WandSparkles size={12} strokeWidth={2} aria-hidden="true" />
+                )}
+              </TactileButton>
+            )}
+          </div>
         </div>
       </div>
     </section>

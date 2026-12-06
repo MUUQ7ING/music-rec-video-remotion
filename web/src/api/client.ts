@@ -229,6 +229,18 @@ export async function refetchLyricsApi(idx: number): Promise<LyricsResponse> {
   return requestJson<LyricsResponse>(`/api/lyrics/${idx}`, { method: 'POST' });
 }
 
+export interface SyncLyricsMvResponse extends LyricsResponse {
+  mode: 'offset' | 'warp';
+  offset: number;
+  lyrics_offset: number;
+  std: number;
+  audio_path?: string;
+}
+
+export async function syncLyricsToMvApi(idx: number): Promise<SyncLyricsMvResponse> {
+  return requestJson<SyncLyricsMvResponse>(`/api/lyrics/${idx}/sync-mv`, { method: 'POST' });
+}
+
 export function importLocalLyricsApi(projectId: string, songId: string, file: File) {
   const form = new FormData();
   form.append('project_id', projectId);

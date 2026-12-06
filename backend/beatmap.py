@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Callable, Optional
@@ -12,6 +13,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from backend import download as download_mod
+from backend import preprocess as preprocess_mod
 from backend import waveform as waveform_mod
 
 BEATMAP_VERSION = 1
@@ -175,7 +177,10 @@ def _estimate_tempo(
     double_bpm = best_bpm * 2.0
     if double_bpm <= MAX_BPM:
         dbl_ac = _single_ac(double_bpm)
-        if dbl_ac >= 0.85 * base_ac and dbl_ac * _prior_scalar(double_bpm) > base_weighted:
+        # Half-time trap (e.g. 75/87 BPM vs true 150/174 BPM in Dubstep/DnB/Hardstyle):
+        # kick-snare 2-beat cycles make half-time AC stronger, so relax threshold below 95 BPM.
+        dbl_ratio = 0.45 if best_bpm < 92.0 else 0.85
+        if dbl_ac >= dbl_ratio * base_ac and dbl_ac * _prior_scalar(double_bpm) > base_weighted:
             best_bpm = double_bpm
             base_ac = dbl_ac
             base_weighted = dbl_ac * _prior_scalar(double_bpm)
@@ -510,10 +515,11 @@ def _detect_highlights(
     bar_energy: list[float],
     downbeats: list[float],
     phrases: list[float],
+    drops: list[float],
     duration: float,
     bpm: float,
 ) -> list[dict[str, float]]:
-    """Find up to 3 top 8- or 16-bar repeated high-energy sections aligned to phrases/downbeats."""
+    """Find up to 3 top 8- or 16-bar repeated high-energy/drop sections aligned to phrases/downbeats."""
     n_bars = len(downbeats)
     if n_bars < PHRASE_BARS or bar_chroma.shape[0] != n_bars or len(bar_energy) != n_bars:
         return []
@@ -522,6 +528,7 @@ def _detect_highlights(
     ssm = np.clip(bar_chroma @ bar_chroma.T, 0.0, 1.0)
     energy_arr = np.asarray(bar_energy, dtype=np.float64)
     is_phrase = [any(abs(d - p) <= 0.05 for p in phrases) for d in downbeats]
+    is_exact_drop = [any(abs(d - dr) <= 0.12 for dr in drops) for d in downbeats]
 
     lengths = [PHRASE_BARS]
     if n_bars >= PHRASE_BARS * 2:
@@ -542,7 +549,6 @@ def _detect_highlights(
             if rep_matches:
                 rep_matches.sort(key=lambda item: item[0], reverse=True)
                 best_rep = rep_matches[0][0]
-                # Count distinct non-overlapping strong repeats
                 chosen_js: list[int] = []
                 for sim, j in rep_matches:
                     if sim < 0.72:
@@ -553,20 +559,62 @@ def _detect_highlights(
             else:
                 rep_factor = 0.0
 
-            sec_energy = float(np.mean(energy_arr[i : i + length]))
-            phrase_bonus = (0.06 if is_phrase[i] else 0.0) + (
-                0.03 if (i + length < n_bars and is_phrase[i + length]) else 0.0
+            seg_e = energy_arr[i : i + length]
+            sec_energy = float(np.mean(seg_e))
+            # Penalize sections that contain long quiet stretches (e.g. half verse + half chorus)
+            min_half_e = float(min(np.mean(seg_e[: length // 2]), np.mean(seg_e[length // 2 :])))
+            consistency = min_half_e / max(sec_energy, 1e-6)
+
+            # Energy lift relative to the 4 bars immediately preceding this section
+            pre_lo = max(0, i - 4)
+            pre_energy = float(np.mean(energy_arr[pre_lo:i])) if i > pre_lo else sec_energy
+            lift_bonus = 0.18 * max(0.0, sec_energy - pre_energy)
+
+            # Strongly reward starting directly ON a detected Drop downbeat
+            drop_bonus = 0.45 if is_exact_drop[i] else 0.0
+            # Penalize buildup sections that end right before a Drop (or swallow a Drop mid-section)
+            buildup_penalty = 0.0
+            end_bar = i + length
+            if any(is_exact_drop[b] for b in range(max(0, end_bar - 1), min(n_bars, end_bar + 3))):
+                buildup_penalty += 0.28
+            if not is_exact_drop[i] and any(is_exact_drop[b] for b in range(i + 1, min(n_bars, end_bar - 1))):
+                buildup_penalty += 0.22
+
+            phrase_bonus = (0.10 if is_phrase[i] else 0.0) + (
+                0.04 if (end_bar < n_bars and is_phrase[end_bar]) else 0.0
             )
-            score = float(np.clip(sec_energy * (0.35 + 0.65 * rep_factor) + phrase_bonus, 0.0, 1.0))
+            # Prefer full 16-bar choruses/drops on full-length tracks when both halves stay energetic
+            length_bonus = (
+                0.12
+                if (length == PHRASE_BARS * 2 and duration >= 60.0 and sec_energy >= 0.55 and consistency >= 0.72)
+                else 0.0
+            )
 
             start_t = float(downbeats[i])
             end_t = (
-                float(downbeats[i + length])
-                if (i + length) < n_bars
+                float(downbeats[end_bar])
+                if end_bar < n_bars
                 else min(duration, float(downbeats[-1]) + bar_sec_est)
             )
+            # Mildly discourage pure intro / outro fade regions on full-length songs
+            edge_penalty = 0.0
+            if duration >= 75.0:
+                if start_t < duration * 0.08:
+                    edge_penalty += 0.12
+                if end_t > duration * 0.95:
+                    edge_penalty += 0.08
+
+            raw_score = (
+                sec_energy * (0.35 + 0.65 * rep_factor)
+                + lift_bonus
+                + drop_bonus
+                + phrase_bonus
+                + length_bonus
+                - buildup_penalty
+                - edge_penalty
+            )
             if end_t > start_t:
-                candidates.append((score, i, i + length, start_t, end_t))
+                candidates.append((raw_score, i, i + length, start_t, end_t))
 
     candidates.sort(key=lambda item: (-item[0], item[1]))
     selected: list[tuple[float, int, int, float, float]] = []
@@ -578,13 +626,15 @@ def _detect_highlights(
         if len(selected) >= MAX_HIGHLIGHTS:
             break
 
+    max_raw = max((c[0] for c in selected), default=1.0)
+    norm_div = max(1.0, max_raw)
     return [
         {
             "start": round(start_t, 4),
             "end": round(end_t, 4),
-            "score": round(score, 4),
+            "score": round(float(np.clip(raw_score / norm_div, 0.0, 1.0)), 4),
         }
-        for score, _s, _e, start_t, end_t in selected
+        for raw_score, _s, _e, start_t, end_t in selected
     ]
 
 
@@ -629,38 +679,387 @@ def _detect_key(frame_chroma: np.ndarray) -> Optional[dict]:
     }
 
 
+def _find_beat_this_python(base_dir: Path) -> Optional[Path]:
+    """Locate the optional `.venv-beats` Python interpreter for CPJKU/beat_this."""
+    if os.environ.get("MRV_DISABLE_BEAT_THIS") == "1":
+        return None
+    env_py = os.environ.get("BEAT_THIS_PYTHON", "").strip()
+    candidates = []
+    if env_py:
+        candidates.append(Path(env_py))
+    repo_root = Path(__file__).resolve().parent.parent
+    for root in (base_dir, repo_root):
+        candidates.append(root / ".venv-beats" / "bin" / "python")
+        candidates.append(root / ".venv-beats" / "Scripts" / "python.exe")
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _run_beat_this(
+    source_path: Path, base_dir: Path
+) -> Optional[tuple[list[float], list[float], list[dict]]]:
+    """Run CPJKU/beat_this + pychorus via `.venv-beats` worker script."""
+    py = _find_beat_this_python(base_dir)
+    if py is None:
+        return None
+    repo_root = Path(__file__).resolve().parent.parent
+    worker = repo_root / "scripts" / "beat_this_worker.py"
+    if not worker.is_file():
+        return None
+    try:
+        proc = subprocess.run(
+            [str(py), str(worker), str(source_path)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        return None
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict) and not data.get("error"):
+            beats = [float(t) for t in data.get("beats") or [] if math.isfinite(float(t))]
+            downbeats = [float(t) for t in data.get("downbeats") or [] if math.isfinite(float(t))]
+            choruses = [
+                c for c in (data.get("chorus_candidates") or [])
+                if isinstance(c, dict) and "start" in c and "end" in c
+            ]
+            if len(beats) >= 2:
+                return beats, downbeats, choruses
+    return None
+
+
+def _merge_pychorus_highlights(
+    pychorus_candidates: list[dict],
+    base_highlights: list[dict],
+    downbeats: list[float],
+    bar_energy: list[float],
+    drops: list[float],
+    duration: float,
+    bpm: float,
+) -> list[dict]:
+    """Snap pychorus repeating-chorus segments to downbeats and merge with drop/energy highlights."""
+    if not pychorus_candidates:
+        return base_highlights
+
+    db_arr = np.asarray(downbeats, dtype=np.float64) if downbeats else np.array([], dtype=np.float64)
+    bar_sec = (BEATS_PER_BAR * 60.0 / bpm) if bpm > 0 else 2.0
+
+    def _snap_to_downbeat(t: float) -> float:
+        if db_arr.size == 0:
+            return round(max(0.0, min(duration, t)), 4)
+        idx = int(np.argmin(np.abs(db_arr - t)))
+        return round(float(db_arr[idx]), 4)
+
+    def _span_energy(s: float, e: float) -> float:
+        if not bar_energy or db_arr.size == 0:
+            return 0.5
+        vals = [
+            bar_energy[i]
+            for i in range(min(len(bar_energy), db_arr.size))
+            if s - 0.2 <= db_arr[i] < e
+        ]
+        return float(np.mean(vals)) if vals else 0.5
+
+    merged: list[dict] = []
+    for cand in pychorus_candidates:
+        raw_s = float(cand.get("start", 0.0))
+        raw_e = float(cand.get("end", 0.0))
+        raw_sc = float(cand.get("score", 0.7))
+        if not (math.isfinite(raw_s) and math.isfinite(raw_e)) or raw_e <= raw_s:
+            continue
+        s = _snap_to_downbeat(raw_s)
+        # Keep highlight duration musical (15s..35s)
+        target_dur = max(15.0, min(35.0, raw_e - raw_s))
+        e = _snap_to_downbeat(min(duration, s + target_dur))
+        if e - s < 10.0:
+            e = round(min(duration, s + max(15.0, 8.0 * bar_sec)), 4)
+        if e - s < 8.0:
+            continue
+        mean_e = _span_energy(s, e)
+        near_drop = any(abs(d - s) <= max(1.5, bar_sec) for d in drops)
+        score = 0.55 * max(0.0, min(1.0, raw_sc)) + 0.35 * mean_e + (0.20 if near_drop else 0.0)
+        merged.append({"start": round(s, 4), "end": round(e, 4), "score": score})
+
+    for h in base_highlights:
+        merged.append({
+            "start": float(h["start"]),
+            "end": float(h["end"]),
+            "score": float(h.get("score", 0.5)) * 0.85,
+        })
+
+    merged.sort(key=lambda item: (-item["score"], item["start"]))
+    selected: list[dict] = []
+    for item in merged:
+        s, e = item["start"], item["end"]
+        overlaps = False
+        for kept in selected:
+            inter = min(e, kept["end"]) - max(s, kept["start"])
+            if inter > 0 and inter / max(1e-6, min(e - s, kept["end"] - kept["start"])) > 0.45:
+                overlaps = True
+                break
+        if overlaps:
+            continue
+        selected.append(item)
+        if len(selected) >= MAX_HIGHLIGHTS:
+            break
+
+    if not selected:
+        return base_highlights
+    max_sc = max(item["score"] for item in selected) or 1.0
+    return [
+        {
+            "start": round(item["start"], 4),
+            "end": round(item["end"], 4),
+            "score": round(min(1.0, max(0.0, item["score"] / max_sc)), 4),
+        }
+        for item in selected
+    ]
+
+
+def _infer_bpm_from_beats(
+    beats: list[float],
+    clip_start: Optional[float] = None,
+    clip_end: Optional[float] = None,
+) -> tuple[float, float]:
+    """Derive (bpm, confidence) from neural beat timestamps, preferring the selected clip."""
+    if len(beats) < 2:
+        return PRIOR_BPM, 0.0
+    selected = beats
+    if clip_start is not None and clip_end is not None and (clip_end - clip_start) >= 4.0:
+        in_clip = [t for t in beats if clip_start <= t <= clip_end]
+        if len(in_clip) >= 4:
+            selected = in_clip
+    dts = np.diff(np.asarray(selected, dtype=np.float64))
+    valid = dts[(dts >= 0.2) & (dts <= 2.0)]
+    if valid.size == 0:
+        valid = dts[dts > 0.05]
+    if valid.size == 0:
+        return PRIOR_BPM, 0.0
+    # beat_this timestamps are quantized to 50fps (20ms); raw median snaps BPM to
+    # coarse 20ms steps (e.g. 128 BPM -> 0.46s -> 130.43). Trimmed mean around the
+    # median averages out frame quantization while remaining robust to tempo breaks.
+    med = float(np.median(valid))
+    inliers = valid[np.abs(valid - med) <= max(0.06, 0.12 * med)]
+    avg_dt = float(np.mean(inliers)) if inliers.size > 0 else med
+    bpm = round(60.0 / avg_dt, 2)
+    iqr = float(np.percentile(valid, 75) - np.percentile(valid, 25))
+    conf = round(max(0.5, min(0.99, 1.0 - (iqr / max(avg_dt, 1e-6)))), 3)
+    return bpm, conf
+
+
+def _infer_beats_per_bar(beats: list[float], downbeats: list[float]) -> int:
+    if len(downbeats) < 2 or len(beats) < 4:
+        return BEATS_PER_BAR
+    beat_arr = np.asarray(beats, dtype=np.float64)
+    counts = []
+    for i in range(len(downbeats) - 1):
+        c = int(np.sum((beat_arr >= downbeats[i] - 0.05) & (beat_arr < downbeats[i + 1] - 0.05)))
+        if 2 <= c <= 6:
+            counts.append(c)
+    if not counts:
+        return BEATS_PER_BAR
+    med = int(round(float(np.median(counts))))
+    return med if med in (3, 4) else BEATS_PER_BAR
+
+
+def _clean_neural_events(
+    beats: list[float],
+    downbeats: list[float],
+    effective_bpm: float,
+    onset_env: np.ndarray,
+    low_flux: np.ndarray,
+    *,
+    sr: int = SAMPLE_RATE,
+) -> tuple[list[float], list[float]]:
+    """Remove double-triggered peaks from beat_this (dbn=False) using a refractory window.
+
+    When two neural peaks fall within the refractory window (e.g. 100ms apart on a
+    wide kick/swell), keeps the stronger onset peak and snaps downbeats onto beats
+    so no ghost duplicate triangles appear on the waveform.
+    """
+    if not beats or effective_bpm <= 0:
+        return beats, downbeats
+
+    fps_env = sr / HOP_LENGTH
+    n_frames = onset_env.size
+    beat_period = 60.0 / effective_bpm
+
+    def _peak_score(t: float, env: np.ndarray) -> float:
+        f = int(round(t * fps_env - ONSET_LATENCY_FRAMES))
+        lo = max(0, f - 1)
+        hi = min(n_frames, f + 2)
+        return float(np.max(env[lo:hi])) if hi > lo else 0.0
+
+    # 1. Deduplicate beats closer than 0.55 * beat_period (min 0.22s)
+    min_beat_gap = max(0.22, 0.55 * beat_period)
+    sorted_beats = sorted(beats)
+    clean_beats: list[float] = []
+    for t in sorted_beats:
+        if clean_beats and (t - clean_beats[-1]) < min_beat_gap:
+            if _peak_score(t, onset_env) > _peak_score(clean_beats[-1], onset_env):
+                clean_beats[-1] = t
+        else:
+            clean_beats.append(t)
+
+    # 2. Snap downbeats to nearest cleaned beat within 80ms, then deduplicate within 1.5 * beat_period
+    min_bar_gap = max(0.60, 1.5 * beat_period)
+    beat_arr = np.asarray(clean_beats, dtype=np.float64)
+    snapped_dbs: list[float] = []
+    for db in sorted(downbeats):
+        if beat_arr.size > 0:
+            idx = int(np.argmin(np.abs(beat_arr - db)))
+            if abs(float(beat_arr[idx]) - db) <= 0.08:
+                db = float(beat_arr[idx])
+        snapped_dbs.append(db)
+
+    clean_dbs: list[float] = []
+    for db in sorted(snapped_dbs):
+        if clean_dbs and (db - clean_dbs[-1]) < min_bar_gap:
+            if _peak_score(db, low_flux) > _peak_score(clean_dbs[-1], low_flux):
+                clean_dbs[-1] = db
+        else:
+            clean_dbs.append(db)
+
+    return [round(t, 4) for t in clean_beats], [round(t, 4) for t in clean_dbs]
+
+
+def _rescale_neural_beats(
+    beats: list[float],
+    downbeats: list[float],
+    target_bpm: float,
+    neural_bpm: float,
+    duration: float,
+) -> Optional[tuple[list[float], list[float], float]]:
+    """Adapt neural beats/downbeats for 1x, 2x, or 0.5x target BPM.
+
+    Returns (scaled_beats, scaled_downbeats, effective_bpm) when target_bpm matches
+    1x / 2x / 0.5x of neural_bpm, or None if the user specified an unrelated manual BPM.
+    """
+    if neural_bpm <= 0 or target_bpm <= 0 or len(beats) < 2:
+        return None
+    ratio = target_bpm / neural_bpm
+    if abs(ratio - 1.0) <= 0.04:
+        return beats, downbeats, round(neural_bpm, 2)
+    if abs(ratio - 2.0) <= 0.06:
+        doubled: list[float] = []
+        for i, t in enumerate(beats):
+            doubled.append(t)
+            if i + 1 < len(beats):
+                mid = 0.5 * (t + beats[i + 1])
+                if 0.0 <= mid <= duration:
+                    doubled.append(round(mid, 4))
+        return doubled, downbeats, round(neural_bpm * 2.0, 2)
+    if abs(ratio - 0.5) <= 0.06:
+        # Time-aware halving: keep downbeats and enforce min spacing of ~0.72 * new_period
+        new_bpm = round(neural_bpm * 0.5, 2)
+        min_gap = 0.72 * (60.0 / new_bpm)
+        db_set = {round(d, 2) for d in downbeats}
+        halved: list[float] = []
+        for t in sorted(beats):
+            if not halved or (t - halved[-1]) >= min_gap:
+                halved.append(t)
+            elif round(t, 2) in db_set and round(halved[-1], 2) not in db_set:
+                halved[-1] = t
+        return halved, downbeats, new_bpm
+    return None
+
+
 def analyze_samples(
     y: np.ndarray,
     *,
     sr: int = SAMPLE_RATE,
     bpm: Optional[float] = None,
     beat_shift: float = 0.0,
+    clip_start: Optional[float] = None,
+    clip_end: Optional[float] = None,
     source: str = "",
     source_mtime_ns: int = 0,
     source_size: int = 0,
+    precomputed_beats: Optional[list[float]] = None,
+    precomputed_downbeats: Optional[list[float]] = None,
+    precomputed_choruses: Optional[list[dict]] = None,
 ) -> dict:
-    """Run full beat map analysis on mono float32 audio samples."""
+    """Run full beat map analysis on mono float32 audio samples.
+
+    When *precomputed_beats* (e.g. from CPJKU/beat_this) are provided and *bpm* is
+    either None or within 1x/2x/0.5x of the neural tempo, neural beats & downbeats
+    are used directly (with optional 2x/0.5x grid scaling and beat_shift) while
+    downstream energy/drops/highlights/key are computed on top of those exact beats.
+    """
     y_f = np.asarray(y, dtype=np.float32)
     duration = round(float(y_f.size) / sr, 4)
 
     onset_env, low_flux, log_mag, mag = _compute_stft_features(y_f, sr=sr)
 
-    if bpm is not None:
-        effective_bpm = round(float(bpm), 2)
-        bpm_confidence = 1.0
-    else:
-        effective_bpm, bpm_confidence = _estimate_tempo(onset_env, sr=sr)
-
-    beats = _track_beats_dp(onset_env, effective_bpm, sr=sr)
-
-    # Apply beat_shift (in beats, -0.5..0.5)
-    shift = float(beat_shift or 0.0)
-    if shift != 0.0 and beats and effective_bpm > 0:
-        shift_sec = shift * (60.0 / effective_bpm)
-        beats = [round(t + shift_sec, 4) for t in beats if 0.0 <= (t + shift_sec) <= duration]
-
     fps_env = sr / HOP_LENGTH
     n_frames = onset_env.size
+    shift = float(beat_shift or 0.0)
+    beats_per_bar = BEATS_PER_BAR
+    used_neural = False
+
+    if precomputed_beats and len(precomputed_beats) >= 2:
+        raw_beats = [float(t) for t in precomputed_beats if 0.0 <= float(t) <= duration]
+        raw_downbeats = [float(t) for t in (precomputed_downbeats or []) if 0.0 <= float(t) <= duration]
+        neural_bpm, neural_conf = _infer_bpm_from_beats(raw_beats, clip_start, clip_end)
+        if bpm is None:
+            scaled = (raw_beats, raw_downbeats, neural_bpm)
+            bpm_confidence = neural_conf
+        else:
+            scaled = _rescale_neural_beats(raw_beats, raw_downbeats, float(bpm), neural_bpm, duration)
+            bpm_confidence = neural_conf if scaled is not None else 1.0
+        if scaled is not None:
+            used_neural = True
+            s_beats, s_downbeats, effective_bpm = scaled
+            s_beats, s_downbeats = _clean_neural_events(
+                s_beats, s_downbeats, effective_bpm, onset_env, low_flux, sr=sr
+            )
+            shift_sec = shift * (60.0 / effective_bpm) if (shift != 0.0 and effective_bpm > 0) else 0.0
+            beats = [round(t + shift_sec, 4) for t in s_beats if 0.0 <= (t + shift_sec) <= duration]
+            downbeats = [round(t + shift_sec, 4) for t in s_downbeats if 0.0 <= (t + shift_sec) <= duration]
+            if not downbeats:
+                downbeats = _detect_downbeats(beats, low_flux, sr=sr)
+            beats_per_bar = _infer_beats_per_bar(beats, downbeats)
+
+    if not used_neural:
+        tempo_env = onset_env
+        if (
+            bpm is None
+            and clip_start is not None
+            and clip_end is not None
+            and (clip_end - clip_start) >= 4.0
+        ):
+            f_start = max(0, min(n_frames, int(round(max(0.0, clip_start) * fps_env))))
+            f_end = max(f_start, min(n_frames, int(round(min(duration, clip_end) * fps_env))))
+            if (f_end - f_start) >= int(round(4.0 * fps_env)):
+                tempo_env = onset_env[f_start:f_end]
+
+        if bpm is not None:
+            effective_bpm = round(float(bpm), 2)
+            bpm_confidence = 1.0
+        else:
+            effective_bpm, bpm_confidence = _estimate_tempo(tempo_env, sr=sr)
+
+        beats = _track_beats_dp(onset_env, effective_bpm, sr=sr)
+
+        # Apply beat_shift (in beats, -0.5..0.5)
+        if shift != 0.0 and beats and effective_bpm > 0:
+            shift_sec = shift * (60.0 / effective_bpm)
+            beats = [round(t + shift_sec, 4) for t in beats if 0.0 <= (t + shift_sec) <= duration]
+
+        downbeats = _detect_downbeats(beats, low_flux, sr=sr)
+
     raw_strength = np.zeros(len(beats), dtype=np.float64)
     for i, t in enumerate(beats):
         f = int(round(t * fps_env - ONSET_LATENCY_FRAMES))
@@ -670,7 +1069,6 @@ def analyze_samples(
             raw_strength[i] = float(np.max(onset_env[lo:hi]))
     strength = _percentile_normalize(raw_strength)
 
-    downbeats = _detect_downbeats(beats, low_flux, sr=sr)
     bar_energy, drops, breaks, phrases = _compute_bar_stats(
         y_f, downbeats, duration, effective_bpm, log_mag, sr=sr
     )
@@ -679,8 +1077,18 @@ def analyze_samples(
         frame_chroma, beats, downbeats, duration, effective_bpm, sr=sr
     )
     highlights = _detect_highlights(
-        bar_chroma, bar_energy, downbeats, phrases, duration, effective_bpm
+        bar_chroma, bar_energy, downbeats, phrases, drops, duration, effective_bpm
     )
+    if precomputed_choruses:
+        highlights = _merge_pychorus_highlights(
+            precomputed_choruses,
+            highlights,
+            downbeats,
+            bar_energy,
+            drops,
+            duration,
+            effective_bpm,
+        )
     key_info = _detect_key(frame_chroma)
 
     return {
@@ -688,12 +1096,14 @@ def analyze_samples(
         "source": source,
         "source_mtime_ns": source_mtime_ns,
         "source_size": source_size,
+        "clip_start": round(float(clip_start), 3) if clip_start is not None else None,
+        "clip_end": round(float(clip_end), 3) if clip_end is not None else None,
         "duration": duration,
         "bpm": effective_bpm,
         "bpm_confidence": bpm_confidence,
         "beats": beats,
         "downbeats": downbeats,
-        "beats_per_bar": BEATS_PER_BAR,
+        "beats_per_bar": beats_per_bar,
         "strength": strength,
         "phrases": phrases,
         "bar_energy": bar_energy,
@@ -756,6 +1166,8 @@ def load_cached_beatmap(
     source_rel: str,
     source_mtime_ns: int,
     source_size: int,
+    clip_start: Optional[float] = None,
+    clip_end: Optional[float] = None,
 ) -> Optional[dict]:
     if not beat_file.is_file():
         return None
@@ -763,12 +1175,18 @@ def load_cached_beatmap(
         data = json.loads(beat_file.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+    norm_start = round(float(clip_start), 3) if clip_start is not None else None
+    norm_end = round(float(clip_end), 3) if clip_end is not None else None
     if (
         isinstance(data, dict)
         and data.get("version") == BEATMAP_VERSION
         and data.get("source") == source_rel
         and data.get("source_mtime_ns") == source_mtime_ns
         and data.get("source_size") == source_size
+        and "clip_start" in data
+        and "clip_end" in data
+        and data.get("clip_start") == norm_start
+        and data.get("clip_end") == norm_end
     ):
         return data
     return None
@@ -782,6 +1200,7 @@ def analyze_song_beats(
     beat_shift: Optional[float] = None,
     force: bool = False,
     log_fn: Optional[Callable[[str], None]] = None,
+    precomputed_neural: Optional[tuple[list[float], list[float]]] = None,
 ) -> Optional[dict]:
     """Analyze beats for *song*, write `processed/beats/<song_id>.json`, and update `song.beat_path`."""
     resolved = _resolve_song_audio_source(song, base_dir)
@@ -796,12 +1215,25 @@ def analyze_song_beats(
         song.get("beat_shift", 0.0) if isinstance(song, dict) else getattr(song, "beat_shift", 0.0)
     )
 
+    raw_clips = song.get("clips") if isinstance(song, dict) else getattr(song, "clips", None)
+    if raw_clips and len(raw_clips) > 0:
+        first_clip = raw_clips[0]
+        raw_start = first_clip.get("start") if isinstance(first_clip, dict) else getattr(first_clip, "start", None)
+        raw_end = first_clip.get("end") if isinstance(first_clip, dict) else getattr(first_clip, "end", None)
+    else:
+        raw_start = song.get("start") if isinstance(song, dict) else getattr(song, "start", None)
+        raw_end = song.get("end") if isinstance(song, dict) else getattr(song, "end", None)
+    clip_start = preprocess_mod.parse_time_str(raw_start) if raw_start else None
+    clip_end = preprocess_mod.parse_time_str(raw_end) if raw_end else None
+
     if not force:
         cached = load_cached_beatmap(
             out_path,
             source_rel=source_rel,
             source_mtime_ns=stat.st_mtime_ns,
             source_size=stat.st_size,
+            clip_start=clip_start,
+            clip_end=clip_end,
         )
         if cached is not None:
             if isinstance(song, dict):
@@ -815,14 +1247,30 @@ def analyze_song_beats(
             return cached
 
     samples = decode_mono_float(source_path, sample_rate=SAMPLE_RATE)
+
+    neural_beats: Optional[list[float]] = None
+    neural_downbeats: Optional[list[float]] = None
+    neural_choruses: Optional[list[dict]] = None
+    neural = precomputed_neural if precomputed_neural is not None else _run_beat_this(source_path, base_dir)
+    if neural is not None:
+        neural_beats = neural[0]
+        neural_downbeats = neural[1]
+        if len(neural) >= 3:
+            neural_choruses = neural[2]
+
     beatmap = analyze_samples(
         samples,
         sr=SAMPLE_RATE,
         bpm=effective_bpm,
         beat_shift=float(effective_shift or 0.0),
+        clip_start=clip_start,
+        clip_end=clip_end,
         source=source_rel,
         source_mtime_ns=stat.st_mtime_ns,
         source_size=stat.st_size,
+        precomputed_beats=neural_beats,
+        precomputed_downbeats=neural_downbeats,
+        precomputed_choruses=neural_choruses,
     )
     _write_json_atomic(out_path, beatmap)
 

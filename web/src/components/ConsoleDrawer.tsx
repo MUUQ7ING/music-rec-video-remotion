@@ -9,7 +9,7 @@ export function ConsoleToggle() {
   return (
     <IconKey
       icon="list"
-      label="Task logs"
+      label="任务日志与进度"
       className="task-console-key task-key"
       active={showLogs}
       led={busy ? 'accent' : 'green'}
@@ -39,9 +39,9 @@ export function ConsoleDrawer() {
         <strong>Logs</strong>
         <div className="task-console-actions">
           {logs.length > 0 && (
-            <IconKey size="xs" icon="trash" label="Clear logs" data-testid="console-clear-btn" onClick={() => clearLogs()} />
+            <IconKey size="xs" icon="trash" label="清空任务日志" data-testid="console-clear-btn" onClick={() => clearLogs()} />
           )}
-          <IconKey size="xs" icon="close" label="Close logs" onClick={() => setShowLogs(false)} />
+          <IconKey size="xs" icon="close" label="关闭日志抽屉" onClick={() => setShowLogs(false)} />
         </div>
       </div>
       <div className="task-console-screen">

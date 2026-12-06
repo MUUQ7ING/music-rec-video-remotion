@@ -512,6 +512,9 @@ const ColorFloodComponent: React.FC<TransitionPresentationComponentProps<ColorFl
   const isEntering = presentationDirection === 'entering';
 
   if (!isEntering) {
+    if (presentationProgress <= 0.0001) {
+      return <AbsoluteFill>{children}</AbsoluteFill>;
+    }
     // Flood expands 0..0.55 to cover outgoing scene; outgoing fades by 0.58
     const floodRadius = interpolate(presentationProgress, [0, 0.52], [0, 82], {
       easing: whip,
@@ -535,6 +538,10 @@ const ColorFloodComponent: React.FC<TransitionPresentationComponentProps<ColorFl
         />
       </AbsoluteFill>
     );
+  }
+
+  if (presentationProgress >= 0.9999) {
+    return <AbsoluteFill>{children}</AbsoluteFill>;
   }
 
   // Incoming scene reveals from center over 0.50..1.0 as flood recedes
@@ -593,6 +600,9 @@ const CoverMatchComponent: React.FC<TransitionPresentationComponentProps<CoverMa
   const isEntering = presentationDirection === 'entering';
 
   if (!isEntering) {
+    if (presentationProgress <= 0.0001) {
+      return <AbsoluteFill>{children}</AbsoluteFill>;
+    }
     const bgOpacity = interpolate(presentationProgress, [0, 0.45], [1, 0], {
       easing: snap,
       extrapolateLeft: 'clamp',
@@ -603,7 +613,7 @@ const CoverMatchComponent: React.FC<TransitionPresentationComponentProps<CoverMa
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
     });
-    const cardScale = interpolate(presentationProgress, [0, 0.45], [2.4, 1], {
+    const cardScale = interpolate(presentationProgress, [0, 0.45], [1.45, 1], {
       easing: glide,
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
@@ -613,7 +623,7 @@ const CoverMatchComponent: React.FC<TransitionPresentationComponentProps<CoverMa
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
     });
-    const cardOpacity = interpolate(presentationProgress, [0.45, 0.58], [1, 0], {
+    const cardOpacity = interpolate(presentationProgress, [0, 0.14, 0.45, 0.58], [0, 1, 1, 0], {
       easing: snap,
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
@@ -624,35 +634,41 @@ const CoverMatchComponent: React.FC<TransitionPresentationComponentProps<CoverMa
         <AbsoluteFill style={{ opacity: bgOpacity, transform: `scale(${bgScale.toFixed(4)})` }}>
           {children}
         </AbsoluteFill>
-        <AbsoluteFill
-          style={{
-            justifyContent: 'center',
-            alignItems: 'center',
-            opacity: cardOpacity,
-            pointerEvents: 'none',
-          }}
-        >
-          <div
+        {cardOpacity > 0.01 ? (
+          <AbsoluteFill
             style={{
-              width: 440,
-              height: 440,
-              borderRadius: cardRadius,
-              overflow: 'hidden',
-              transform: `scale(${cardScale.toFixed(4)})`,
-              background: `linear-gradient(135deg, #18181b 0%, ${accentColor} 100%)`,
-              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
+              justifyContent: 'center',
+              alignItems: 'center',
+              opacity: cardOpacity,
+              pointerEvents: 'none',
             }}
           >
-            {passedProps.outgoingCoverUrl ? (
-              <Img
-                src={passedProps.outgoingCoverUrl}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-            ) : null}
-          </div>
-        </AbsoluteFill>
+            <div
+              style={{
+                width: 440,
+                height: 440,
+                borderRadius: cardRadius,
+                overflow: 'hidden',
+                transform: `scale(${cardScale.toFixed(4)})`,
+                background: `linear-gradient(135deg, #18181b 0%, ${accentColor} 100%)`,
+                boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              {passedProps.outgoingCoverUrl ? (
+                <Img
+                  src={passedProps.outgoingCoverUrl}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : null}
+            </div>
+          </AbsoluteFill>
+        ) : null}
       </AbsoluteFill>
     );
+  }
+
+  if (presentationProgress >= 0.9999) {
+    return <AbsoluteFill>{children}</AbsoluteFill>;
   }
 
   // Spring morph at center around 0.45..0.65, then expand to full frame 0.6..1.0
@@ -746,6 +762,9 @@ const TitleMaskComponent: React.FC<TransitionPresentationComponentProps<TitleMas
   const displayTitle = rawTitle.length > 16 ? rawTitle.slice(0, 16) : rawTitle;
 
   if (!isEntering) {
+    if (presentationProgress <= 0.0001) {
+      return <AbsoluteFill>{children}</AbsoluteFill>;
+    }
     // Fast exit 0..0.45
     const opacity = interpolate(presentationProgress, [0, 0.45], [1, 0], {
       easing: snap,
@@ -762,6 +781,10 @@ const TitleMaskComponent: React.FC<TransitionPresentationComponentProps<TitleMas
         {children}
       </AbsoluteFill>
     );
+  }
+
+  if (presentationProgress >= 0.9999) {
+    return <AbsoluteFill>{children}</AbsoluteFill>;
   }
 
   // Incoming footage visible inside scaling title letters; reveals cleanly around r ≈ 0.3

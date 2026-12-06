@@ -52,7 +52,8 @@ export const BeatPulseLayer: React.FC<{
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const beatMap = useBeatMap();
-  const hasBeatMap = Boolean(beatMap && beatMap.beats.length > 0);
+  const useBeatGrid = Math.round(params?.beat_mode ?? 0) === 1;
+  const hasBeatMap = Boolean(useBeatGrid && beatMap && beatMap.beats.length > 0);
 
   let scale: number;
   let brightness: number;

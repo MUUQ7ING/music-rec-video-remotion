@@ -1067,11 +1067,11 @@ body,
   position: absolute;
   top: -2px;
   bottom: -2px;
-  width: 12px;
-  margin-left: -6px;
+  width: 9px;
+  margin-left: -9px;
   background: var(--accent);
   border: 1px solid var(--border-ink);
-  border-radius: var(--radius-panel);
+  border-radius: 3px 0 0 3px;
   box-shadow: var(--shadow-control);
   cursor: ew-resize;
   z-index: 4;
@@ -1080,8 +1080,13 @@ body,
   justify-content: center;
   color: #ffffff;
   font-family: var(--font-mono);
-  font-size: var(--type-legend);
+  font-size: 9px;
   font-weight: 700;
+}
+
+.scrubber-handle.out {
+  margin-left: 0;
+  border-radius: 0 3px 3px 0;
 }
 
 .scrubber-head {
@@ -1390,20 +1395,34 @@ body,
 .cand-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 6px 10px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel-alt);
   flex-shrink: 0;
   flex-wrap: wrap;
 }
 
-.cand-toolbar .mv-quality-select {
-  width: 58px;
-  flex: none;
+.cand-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.cand-search-row > .te-input {
+  flex: 1 1 auto;
   min-width: 0;
   height: 28px;
-  padding: 0 4px;
+}
+
+.cand-toolbar .mv-quality-select {
+  width: 82px;
+  flex: none;
+  min-width: 82px;
+  height: 28px;
+  padding: 0 22px 0 8px;
   font-family: var(--font-mono);
   font-size: var(--type-label);
 }
@@ -1438,10 +1457,16 @@ body,
 }
 
 .cand-actions {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  width: 100%;
+  flex: 1 1 100%;
   flex-shrink: 0;
+}
+
+.cand-actions .cand-action-group-end {
+  margin-left: auto;
 }
 
 .stage-focus {
@@ -1449,8 +1474,8 @@ body,
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px;
-  gap: 10px;
+  padding: 8px 10px 10px;
+  gap: 8px;
 }
 
 .stage-screen {

@@ -135,7 +135,7 @@ function MeterDisplay({ left, right, peakLeft = 0, peakRight = 0, signal, clippi
         </span>
       </div>
 
-      <div className="meter-bars" title="Level scale: −60 to +6 dBFS">
+      <div className="meter-bars" data-control-tooltip="电平刻度：−60 至 +6 dBFS">
         {([[left, peakLeft, 'L'], [right, peakRight, 'R']] as const).map(([level, peak, channel]) => (
           <div key={channel} className="meter-ch-row">
             <span className="meter-ch-label">{channel}</span>

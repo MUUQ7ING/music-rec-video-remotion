@@ -7,6 +7,11 @@ interface TapeWaveformProps {
   mediaUrl: string;
   duration: number;
   beatMap?: BeatMap | null;
+  viewStart?: number;
+  viewEnd?: number;
+  /** When set, beat/downbeat lines render only inside this [start, end] clip range (and only when zoomed in). */
+  beatClipRange?: { start: number; end: number } | null;
+  showBeatLines?: boolean;
 }
 
 export interface WaveformSpan {
@@ -16,12 +21,24 @@ export interface WaveformSpan {
   waveform: PreviewWaveform;
 }
 
-export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap }: {
+export function TapeWaveformDisplay({
+  spans,
+  duration,
+  loading,
+  testId,
+  beatMap,
+  beatOffsetSec = 0,
+  beatClipRange = null,
+  showBeatLines = true,
+}: {
   spans: WaveformSpan[];
   duration: number;
   loading: boolean;
   testId: string;
   beatMap?: BeatMap | null;
+  beatOffsetSec?: number;
+  beatClipRange?: { start: number; end: number } | null;
+  showBeatLines?: boolean;
 }) {
   const bounds = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ columns: 0, widthPx: 0 });
@@ -32,7 +49,7 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
     if (!element) return;
     const observer = new ResizeObserver(([entry]) => {
       const widthPx = entry.contentRect.width;
-      setSize({ columns: Math.max(1, Math.floor(widthPx / 3)), widthPx });
+      setSize({ columns: Math.max(1, Math.floor(widthPx / 1.5)), widthPx });
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -42,6 +59,7 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
     if (!columns || duration <= 0 || !spans.length) return null;
     const step = duration / columns;
     const samples = Array.from({ length: columns }, () => ({ min: 1, max: -1, energy: 0, rmsTime: 0 }));
+    let peakMax = 0;
     for (const { start, end, sourceStart, waveform } of spans) {
       const binSize = waveform.bin_seconds;
       if (!(binSize > 0)) continue;
@@ -64,8 +82,16 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
             sample.rmsTime += overlap;
           }
         }
+        if (sample.max >= sample.min) {
+          const absPeak = Math.max(Math.abs(sample.max), Math.abs(sample.min));
+          if (absPeak > peakMax) peakMax = absPeak;
+        }
       }
     }
+
+    // Auto-normalize to visible peak (floor 0.08 so silence doesn't amplify noise)
+    const gain = 18.5 / Math.max(0.08, peakMax);
+    const rmsNormDenom = Math.max(0.08, peakMax);
 
     const peaks: string[] = [];
     const rms: string[] = [];
@@ -76,9 +102,13 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
         gaps.push(`M${x},20V21`);
         return;
       }
-      peaks.push(`M${x},${(20 - sample.max * 17).toFixed(2)}V${(20 - sample.min * 17).toFixed(2)}`);
+      const topY = Math.max(1.2, 20 - sample.max * gain);
+      const botY = Math.min(38.8, 20 - sample.min * gain);
+      peaks.push(`M${x},${topY.toFixed(2)}V${botY.toFixed(2)}`);
       if (sample.rmsTime) {
-        const level = Math.max(0.5, Math.sqrt(sample.energy / sample.rmsTime) * 17);
+        const rawRms = Math.sqrt(sample.energy / sample.rmsTime);
+        const shaped = Math.pow(Math.min(1, rawRms / rmsNormDenom), 1.35);
+        const level = Math.max(0.4, shaped * 17.5);
         rms.push(`M${x},${(20 - level).toFixed(2)}V${(20 + level).toFixed(2)}`);
       }
     });
@@ -90,7 +120,10 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
     const beats = Array.isArray(beatMap.beats) ? beatMap.beats : [];
     const downbeats = Array.isArray(beatMap.downbeats) ? beatMap.downbeats : [];
     const phrases = Array.isArray(beatMap.phrases) ? beatMap.phrases : [];
-    const drops = Array.isArray(beatMap.drops) ? beatMap.drops : [];
+    const highlights = Array.isArray(beatMap.highlights) ? beatMap.highlights : [];
+    const drops = highlights.length > 0
+      ? highlights.map(h => h.start)
+      : (Array.isArray(beatMap.drops) ? beatMap.drops : []);
     if (!beats.length && !downbeats.length && !phrases.length && !drops.length) return null;
 
     const secPerBeat = beatMap.bpm > 0
@@ -99,45 +132,48 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
         ? (beats[beats.length - 1] - beats[0]) / (beats.length - 1)
         : 0;
     const pxPerBeat = secPerBeat > 0 ? (secPerBeat / duration) * widthPx : 0;
-    const showRegularBeats = pxPerBeat >= 4;
+    const pxPerBar = pxPerBeat * (beatMap.beats_per_bar || 4);
+    const clipLo = beatClipRange ? beatClipRange.start : -Infinity;
+    const clipHi = beatClipRange ? beatClipRange.end : Infinity;
+    const drawLines = showBeatLines && pxPerBar >= 8;
+    const showRegularBeats = drawLines && pxPerBeat >= 6;
 
     const downbeatKeys = new Set(downbeats.map(t => Math.round(t * 100)));
+    const beatHalfW = Math.max(1.2, (2.2 / widthPx) * 1000);
+    const downbeatHalfW = Math.max(1.8, (3.4 / widthPx) * 1000);
+
     const regularPaths: string[] = [];
     if (showRegularBeats) {
       for (const t of beats) {
-        if (t < 0 || t > duration) continue;
+        if (t < clipLo || t > clipHi) continue;
+        const rel = t - beatOffsetSec;
+        if (rel < 0 || rel > duration) continue;
         const key = Math.round(t * 100);
         if (downbeatKeys.has(key) || downbeatKeys.has(key - 1) || downbeatKeys.has(key + 1)) continue;
-        const x = ((t / duration) * 1000).toFixed(2);
-        regularPaths.push(`M${x},4V40`);
+        const x = (rel / duration) * 1000;
+        regularPaths.push(`M${(x - beatHalfW).toFixed(2)},40L${(x + beatHalfW).toFixed(2)},40L${x.toFixed(2)},36.2Z`);
       }
     }
 
     const downbeatPaths: string[] = [];
-    for (const t of downbeats) {
-      if (t < 0 || t > duration) continue;
-      const x = ((t / duration) * 1000).toFixed(2);
-      downbeatPaths.push(`M${x},0V40`);
+    if (drawLines) {
+      for (const t of downbeats) {
+        if (t < clipLo || t > clipHi) continue;
+        const rel = t - beatOffsetSec;
+        if (rel < 0 || rel > duration) continue;
+        const x = (rel / duration) * 1000;
+        downbeatPaths.push(`M${(x - downbeatHalfW).toFixed(2)},40L${(x + downbeatHalfW).toFixed(2)},40L${x.toFixed(2)},34.2Z`);
+      }
     }
 
     const phraseBands: Array<{ x: number; width: number; alt: boolean }> = [];
-    const validPhrases = phrases.filter(t => t >= 0 && t < duration);
-    for (let i = 0; i < validPhrases.length; i += 1) {
-      const startT = validPhrases[i];
-      const endT = i + 1 < validPhrases.length ? validPhrases[i + 1] : duration;
-      if (endT <= startT) continue;
-      phraseBands.push({
-        x: (startT / duration) * 1000,
-        width: ((endT - startT) / duration) * 1000,
-        alt: i % 2 === 1,
-      });
-    }
 
     const halfW = Math.max(1.5, (3.5 / widthPx) * 1000);
     const dropPaths: string[] = [];
     for (const t of drops) {
-      if (t < 0 || t > duration) continue;
-      const x = (t / duration) * 1000;
+      const rel = t - beatOffsetSec;
+      if (rel < 0 || rel > duration) continue;
+      const x = (rel / duration) * 1000;
       dropPaths.push(`M${(x - halfW).toFixed(2)},0L${(x + halfW).toFixed(2)},0L${x.toFixed(2)},5.5Z`);
     }
 
@@ -151,7 +187,7 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
       phraseBands,
       drops: dropPaths.join(' '),
     };
-  }, [beatMap, duration, widthPx]);
+  }, [beatClipRange, beatMap, beatOffsetSec, duration, showBeatLines, widthPx]);
 
   const state = drawing ? 'ready' : loading ? 'loading' : 'empty';
   return (
@@ -205,10 +241,22 @@ export function TapeWaveformDisplay({ spans, duration, loading, testId, beatMap 
   );
 }
 
-export function TapeWaveform({ index, mediaUrl, duration, beatMap }: TapeWaveformProps) {
+export function TapeWaveform({
+  index,
+  mediaUrl,
+  duration,
+  beatMap,
+  viewStart,
+  viewEnd,
+  beatClipRange,
+  showBeatLines = true,
+}: TapeWaveformProps) {
   const [result, setResult] = useState<{ key: string; waveform: PreviewWaveform | null }>();
   const key = `${index}:${mediaUrl}`;
   const current = result?.key === key ? result : undefined;
+  const winStart = viewStart !== undefined ? Math.max(0, viewStart) : 0;
+  const winEnd = viewEnd !== undefined ? Math.max(winStart + 0.1, viewEnd) : duration;
+  const winDuration = Math.max(0, winEnd - winStart);
 
   useEffect(() => {
     if (!mediaUrl) return;
@@ -221,17 +269,23 @@ export function TapeWaveform({ index, mediaUrl, duration, beatMap }: TapeWavefor
     return () => controller.abort();
   }, [index, key, mediaUrl]);
 
-  const spans = useMemo(() => current?.waveform?.bins.length
-    ? [{ start: 0, end: Math.min(duration, current.waveform.duration), sourceStart: 0, waveform: current.waveform }]
-    : [], [current, duration]);
+  const spans = useMemo(() => {
+    if (!current?.waveform?.bins.length || winDuration <= 0) return [];
+    const availEnd = Math.min(winEnd, current.waveform.duration);
+    if (availEnd <= winStart) return [];
+    return [{ start: 0, end: availEnd - winStart, sourceStart: winStart, waveform: current.waveform }];
+  }, [current, winDuration, winEnd, winStart]);
 
   return (
     <TapeWaveformDisplay
       spans={spans}
-      duration={duration}
+      duration={winDuration}
       loading={Boolean(mediaUrl && !current)}
       testId="tape-waveform"
       beatMap={beatMap}
+      beatOffsetSec={winStart}
+      beatClipRange={beatClipRange}
+      showBeatLines={showBeatLines}
     />
   );
 }

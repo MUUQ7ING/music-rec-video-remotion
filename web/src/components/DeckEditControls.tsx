@@ -1,6 +1,6 @@
-import { shortcutAria, shortcutLabel, useShortcutActions, useShortcuts } from '../state/shortcuts';
+import { shortcutAria, shortcutLabel, useShortcuts } from '../state/shortcuts';
 import { Redo2, Undo2 } from 'lucide-react';
-import { useHistoryState, useStudioStore } from '../state/useStudioStore';
+import { useEditorSave } from '../state/editorSave';
 import { Segmented } from './ui/Segmented';
 import { TactileButton } from './ui/TactileButton';
 
@@ -10,9 +10,7 @@ export function DeckEditControls({ fullEdit, onFullEditChange }: { fullEdit: boo
   const undoShortcut = binding('undo');
   const redoShortcut = binding('redo');
   const modeHint = modeShortcut ? ` · ${shortcutLabel(modeShortcut)}` : '';
-  const { undo, redo } = useStudioStore();
-  const { canUndo, canRedo } = useHistoryState();
-  useShortcutActions({ undo: canUndo ? undo : undefined, redo: canRedo ? redo : undefined });
+  const { canUndo, canRedo, undo, redo } = useEditorSave();
 
   return (
     <div className="deck-edit-controls" role="group" aria-label="Edit controls">
@@ -22,8 +20,8 @@ export function DeckEditControls({ fullEdit, onFullEditChange }: { fullEdit: boo
         value={fullEdit ? 'sequence' : 'track'}
         onChange={mode => onFullEditChange(mode === 'sequence')}
         options={[
-          { value: 'track', label: 'Track Edit', tooltip: `Track Edit${modeHint}`, icon: 'sliders', testId: 'mode-track' },
-          { value: 'sequence', label: 'Sequence Edit', tooltip: `Sequence Edit${modeHint}`, icon: 'layout', testId: 'mode-sequence' },
+          { value: 'track', label: 'Track Edit', tooltip: `单曲剪辑模式${modeHint}`, icon: 'sliders', testId: 'mode-track' },
+          { value: 'sequence', label: 'Sequence Edit', tooltip: `全片串联模式${modeHint}`, icon: 'layout', testId: 'mode-sequence' },
         ]}
       />
       <div className="deck-history" role="group" aria-label="History">

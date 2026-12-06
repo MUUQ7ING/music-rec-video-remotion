@@ -121,3 +121,70 @@ def test_schema_models_forbid_inf_nan():
             if cls.model_config.get("allow_inf_nan") is not False:
                 violations.append(name)
     assert not violations, f"Schema models must set model_config allow_inf_nan=False: {violations}"
+
+
+def test_web_ui_tooltips_are_chinese_and_segmented_labels_stay_iconic_or_english():
+    """Enforce MRV-02 UI conventions so new buttons/tabs never regress into English tooltips or Chinese tabs."""
+    web_src = BASE_PATH / "web" / "src"
+    if not web_src.is_dir():
+        return
+
+    zh_re = re.compile(r"[\u4e00-\u9fff]")
+    en_word_re = re.compile(r"[A-Za-z]{2,}")
+    tooltip_re = re.compile(
+        r"(?:(?:title|data-control-tooltip)\s*=|\btooltip\s*:)\s*(?:\{([^\n\}]+)\}|\"([^\"]+)\"|'([^']+)')"
+    )
+    iconkey_label_re = re.compile(
+        r"<IconKey\b[^>]*\blabel=(?:\{([^\n\}]+)\}|\"([^\"]+)\"|'([^']+)')"
+    )
+    segmented_re = re.compile(r"<Segmented\b[^>]*>.*?/>", re.S)
+    seg_label_re = re.compile(r"\blabel:\s*(?:'([^']*)'|\"([^\"]*)\"|`([^`]*)`)")
+
+    tooltip_violations: list[str] = []
+    segmented_violations: list[str] = []
+
+    for path in sorted(web_src.rglob("*.tsx")):
+        if "modals" in path.parts:
+            continue
+        rel = path.relative_to(BASE_PATH).as_posix()
+        text = path.read_text(encoding="utf-8")
+
+        lines = text.splitlines()
+        for lineno, line in enumerate(lines, 1):
+            prev_line = lines[lineno - 2] if lineno >= 2 else ""
+            if any(skip in line or skip in prev_line for skip in ("<Bay", "<iframe", "PanelLegend", "PresetEncoder")):
+                continue
+            for m in tooltip_re.finditer(line):
+                expr = m.group(1)
+                raw = m.group(2) or m.group(3) or ""
+                if expr is not None and "`" in expr and zh_re.search(line):
+                    continue
+                lits = re.findall(r"['\"`]([^'\"`]+)['\"`]", expr) if expr is not None else [raw]
+                joined = " ".join(lits)
+                if en_word_re.search(joined) and not zh_re.search(joined):
+                    tooltip_violations.append(f"{rel}:{lineno}: {m.group(0).strip()}")
+
+        for m in iconkey_label_re.finditer(text):
+            expr = m.group(1)
+            raw = m.group(2) or m.group(3) or ""
+            lits = re.findall(r"['\"`]([^'\"`]+)['\"`]", expr) if expr is not None else [raw]
+            joined = " ".join(lits)
+            if en_word_re.search(joined) and not zh_re.search(joined):
+                lineno = text[: m.start()].count("\n") + 1
+                tooltip_violations.append(f"{rel}:{lineno}: IconKey label={joined!r}")
+
+        for seg in segmented_re.finditer(text):
+            block = seg.group(0)
+            base_line = text[: seg.start()].count("\n") + 1
+            for lm in seg_label_re.finditer(block):
+                val = lm.group(1) or lm.group(2) or lm.group(3) or ""
+                if zh_re.search(val):
+                    segmented_violations.append(f"{rel}:{base_line}: Segmented label={val!r}")
+
+    assert not tooltip_violations, (
+        "All workstation button/control tooltips must be in Chinese:\n" + "\n".join(tooltip_violations)
+    )
+    assert not segmented_violations, (
+        "Main workstation Segmented controls must use icons or concise English labels (with Chinese tooltips):\n"
+        + "\n".join(segmented_violations)
+    )

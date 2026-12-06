@@ -255,16 +255,13 @@ def _rgb_to_hex(rgb: tuple[int, int, int]) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
-def extract_cover_palette(cover_path: Path) -> PaletteConfig | None:
-    """Extract a 3-color palette ({bg, primary, accent}) from a cover image via Pillow quantize(5)."""
-    if not cover_path or not cover_path.is_file():
-        return None
+def extract_image_palette(img: Image.Image) -> PaletteConfig | None:
+    """Extract a 3-color palette ({bg, primary, accent}) from a PIL image via Pillow quantize(5)."""
     try:
-        with Image.open(cover_path) as img:
-            rgb_img = img.convert("RGB").resize((128, 128), Image.Resampling.BILINEAR)
-            quantized = rgb_img.quantize(colors=5, method=Image.Quantize.MEDIANCUT)
-            raw_palette = quantized.getpalette() or []
-            color_counts = quantized.getcolors(maxcolors=256) or []
+        rgb_img = img.convert("RGB").resize((128, 128), Image.Resampling.BILINEAR)
+        quantized = rgb_img.quantize(colors=5, method=Image.Quantize.MEDIANCUT)
+        raw_palette = quantized.getpalette() or []
+        color_counts = quantized.getcolors(maxcolors=256) or []
     except Exception:
         return None
 
@@ -298,6 +295,17 @@ def extract_cover_palette(cover_path: Path) -> PaletteConfig | None:
         primary=_rgb_to_hex(primary_swatch[1]),
         accent=_rgb_to_hex(accent_swatch[1]),
     )
+
+
+def extract_cover_palette(cover_path: Path) -> PaletteConfig | None:
+    """Extract a 3-color palette ({bg, primary, accent}) from a cover image via Pillow quantize(5)."""
+    if not cover_path or not cover_path.is_file():
+        return None
+    try:
+        with Image.open(cover_path) as img:
+            return extract_image_palette(img)
+    except Exception:
+        return None
 
 
 def preprocess_song(

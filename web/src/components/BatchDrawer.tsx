@@ -13,7 +13,7 @@ export function BatchTools() {
       <IconKey
         icon="grid"
         className="task-key"
-        label="Batch tools"
+        label="批量导入与账号工具"
         active={showTools}
         aria-expanded={showTools}
         aria-controls="workbench-batch-tools"

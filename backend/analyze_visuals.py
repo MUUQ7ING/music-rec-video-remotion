@@ -17,7 +17,8 @@ from typing import Callable
 
 import numpy as np
 
-from backend.preprocess import extract_cover_palette, find_ffmpeg, find_ffprobe, parse_time_str
+from PIL import Image
+from backend.preprocess import extract_cover_palette, extract_image_palette, find_ffmpeg, find_ffprobe, parse_time_str
 from backend.schema import SongItem, load_playlist, save_playlist
 
 # Sampled analysis resolution (16:9 scaled down for ultra-fast numpy analysis)
@@ -118,18 +119,31 @@ def sample_clip_frames(
     return frames
 
 
+def extract_frames_palette(frames: list[np.ndarray]):
+    """Extract a dominant MV palette from sampled RGB24 video frames."""
+    if not frames:
+        return None
+    try:
+        stacked = np.concatenate(frames, axis=0)
+        return extract_image_palette(Image.fromarray(stacked, mode="RGB"))
+    except Exception:
+        return None
+
+
 def analyze_brightness_and_static(
     ffmpeg: str,
     media_path: Path,
     start_sec: float,
     dur_sec: float,
+    frames: list[np.ndarray] | None = None,
 ) -> tuple[dict[str, bool], bool, float]:
     """Analyze 3 UI regions for bright highlights and determine whether the video is a static-cover MV.
 
     Returns (detected_bright_dict, is_static_mv, mad_score).
     """
     fps = probe_video_fps(media_path)
-    frames = sample_clip_frames(ffmpeg, media_path, start_sec, dur_sec, num_samples=8)
+    if frames is None:
+        frames = sample_clip_frames(ffmpeg, media_path, start_sec, dur_sec, num_samples=8)
     if not frames:
         return {"index": False, "reason": False, "bottom": False}, (fps <= 10.5), 0.0
 
@@ -174,17 +188,19 @@ def analyze_song_visuals(
 ) -> dict:
     """Run brightness, static-cover analysis, and cover palette backfill for a single song."""
     palette_updated = False
-    if song.palette is None and song.cover_path:
+    cover_palette = None
+    if song.cover_path:
         cover_path = Path(song.cover_path)
         if not cover_path.is_absolute():
             cover_path = project_root / cover_path
         if cover_path.is_file():
-            extracted = extract_cover_palette(cover_path)
-            if extracted is not None:
-                song.palette = extracted
-                palette_updated = True
-                if log:
-                    log(f"Extracted cover palette for {song.title}: {extracted.model_dump()}")
+            cover_palette = extract_cover_palette(cover_path)
+
+    if song.palette is None and cover_palette is not None:
+        song.palette = cover_palette
+        palette_updated = True
+        if log:
+            log(f"Extracted cover palette for {song.title}: {cover_palette.model_dump()}")
 
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -203,8 +219,28 @@ def analyze_song_visuals(
     end_sec = parse_time_str(song.end)
     dur_sec = max(1.0, end_sec - start_sec)
 
-    bright, is_static, mad = analyze_brightness_and_static(ffmpeg, src_path, start_sec, dur_sec)
+    frames = sample_clip_frames(ffmpeg, src_path, start_sec, dur_sec, num_samples=8)
+    bright, is_static, mad = analyze_brightness_and_static(ffmpeg, src_path, start_sec, dur_sec, frames=frames)
     song.detected_bright = bright
+
+    is_cover_mv = (
+        getattr(song, "media_source", "") == "cover_audio"
+        or str(song.file_path or "").endswith("_cover.mp4")
+        or str(song.normalized_path or "").endswith("_cover_norm.mp4")
+    )
+    if is_cover_mv or (is_static and cover_palette is not None):
+        if cover_palette is not None:
+            song.palette = cover_palette
+            palette_updated = True
+            if log:
+                log(f"Using cover palette for static/cover MV {song.title}: {cover_palette.model_dump()}")
+    else:
+        mv_palette = extract_frames_palette(frames)
+        if mv_palette is not None:
+            song.palette = mv_palette
+            palette_updated = True
+            if log:
+                log(f"Extracted MV palette for {song.title}: {mv_palette.model_dump()}")
 
     summary = {
         "title": song.title,

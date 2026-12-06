@@ -1,0 +1,25 @@
+@layer components {
+  .lyrics-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .lyrics-source-label {
+    font-family: var(--font-mono);
+    font-size: var(--type-micro, 10px);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ink-mute, var(--text-label));
+    white-space: nowrap;
+    margin-inline-end: 2px;
+  }
+
+  .lyrics-foot {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    min-width: 0;
+  }
+}

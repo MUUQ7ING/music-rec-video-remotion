@@ -121,9 +121,9 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
         <TactileButton
           size="xs"
           className="rack-width-key"
-          aria-label={rackExpanded ? 'Collapse track rack' : 'Expand track rack'}
+          aria-label={rackExpanded ? '收起曲目列表' : '展开曲目列表'}
           aria-expanded={rackExpanded}
-          title={rackExpanded ? 'Collapse track rack' : 'Expand track rack'}
+          title={rackExpanded ? '收起曲目列表' : '展开曲目列表'}
           onClick={() => {
             const expanded = !rackExpanded;
             setRackOverride(expanded);
@@ -140,8 +140,8 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
           value={rackFilter}
           onChange={setRackFilter}
           options={[
-            { value: 'all', label: 'ALL', testId: 'filter-all' },
-            { value: 'missing', label: `MISS (${missingCount})`, testId: 'filter-miss' },
+            { value: 'all', label: 'ALL', tooltip: '显示全部曲目', testId: 'filter-all' },
+            { value: 'missing', label: `MISS (${missingCount})`, tooltip: '仅显示缺少素材的曲目', testId: 'filter-miss' },
           ]}
         />
       </div>
@@ -151,7 +151,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
           active={activeView === 'intro'}
           aria-pressed={activeView === 'intro'}
           data-testid="rack-intro"
-          title="Intro & Global Transition"
+          title="开场白与全局转场设置"
           className={
             activeView === 'intro' ? 'rack-item intro-item active' : 'rack-item intro-item'
           }
@@ -166,7 +166,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
           <span className="rack-num">00</span>
           <span className="rack-thumb">INTRO</span>
           <span className="rack-meta">
-            <span className="rack-song">开场白 &amp; 全局转场</span>
+            <span className="rack-song">开场与全局</span>
             <span className="rack-artist">
               {playlist.transition?.video_style || 'cross_dissolve'}
             </span>
@@ -269,7 +269,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
         <IconKey
           icon="plus"
           data-testid="add-track-btn"
-          label="Add track"
+          label="新增空白曲目"
           title="新增空白曲目"
           onClick={() => addEmptySong()}
         />

@@ -650,6 +650,8 @@ def worker_analyze_visuals() -> None:
                     latest_song.lyrics_path = song.lyrics_path
                 if summary or song.detected_bright != original_bright:
                     latest_song.detected_bright = song.detected_bright
+                if song.palette is not None:
+                    latest_song.palette = song.palette
                 schema.save_playlist(latest_playlist, settings.playlist_file)
         tasks.set_progress(progress_percent=100)
         tasks.log("视觉亮度与双语歌词分析完成")

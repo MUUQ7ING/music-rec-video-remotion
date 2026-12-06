@@ -43,7 +43,7 @@ export function MonitorFullscreenKey({ target }: { target: '.monitor-col' | '.se
   return (
     <IconKey
       icon="fullscreen"
-      label="Fullscreen video"
+      label="全屏预览画面"
       data-testid="fullscreen-btn"
       onClick={enterFullscreen}
     />

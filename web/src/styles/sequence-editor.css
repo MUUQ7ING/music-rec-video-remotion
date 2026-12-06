@@ -60,8 +60,9 @@
 }
 
 .shell .sequence-review .sequence-clip-selector {
-  max-width: 146px;
+  max-width: 196px;
   margin-top: 0;
+  white-space: nowrap;
 }
 
 .shell .sequence-review .sequence-clip-times {

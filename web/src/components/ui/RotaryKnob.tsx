@@ -49,7 +49,7 @@ export function RotaryKnob({ label, value, min, max, step, defaultValue, unit, t
           aria-valuemax={max}
           aria-valuenow={value}
           aria-valuetext={valueText ?? `${value} ${unit}`}
-          title={onConfirm ? 'Drag or use arrow keys. Press to confirm.' : 'Drag to adjust. Double-click to reset.'}
+          title={onConfirm ? '拖拽或方向键调节，点击确认' : '拖拽调节数值，双击复位'}
           onPointerDown={event => {
             if (disabled || event.button !== 0) return;
             const local = captureEditingCoordinates(event.currentTarget);

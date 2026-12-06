@@ -2,7 +2,7 @@ import { useEditorSave } from '../state/editorSave';
 import { useCallback, useRef, useState } from 'react';
 import { activateProjectApi, createProjectApi, deleteProjectApi, fetchProjectsApi } from '../api/client';
 import { useStudioStatus, useStudioStore } from '../state/useStudioStore';
-import { Pencil } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { isPublicDemo } from '../api/publicDemo';
 import { IconKey } from './ui/IconKey';
 import { TactileButton } from './ui/TactileButton';
@@ -74,7 +74,7 @@ function ProjectSelector() {
         className="project-key"
         data-testid="project-key"
         aria-haspopup="dialog"
-        label={isPublicDemo ? 'Rename project' : 'Projects'}
+        label={isPublicDemo ? '重命名项目' : '切换与管理项目'}
         onClick={() => {
           setCreating(false);
           setDeleting(undefined);
@@ -140,16 +140,17 @@ function ProjectSelector() {
                 <li key={project.id} aria-current={project.id === active ? 'true' : undefined}>
                   <span>{project.id === active ? playlist.output_sequence_name || project.name : project.name}</span>
                   {project.id === active ? (
-                    <TactileButton size="xs" aria-label="Rename current project" onClick={() => setRename(playlist.output_sequence_name || project.name)}>
+                    <TactileButton size="xs" aria-label="重命名当前项目" title="重命名当前项目" onClick={() => setRename(playlist.output_sequence_name || project.name)}>
                       <Pencil size={14} aria-hidden="true" />
                     </TactileButton>
                   ) : (
-                    <TactileButton size="xs" disabled={busy} onClick={() => changeProject(() => activateProjectApi(project.id))}>Open</TactileButton>
+                    <TactileButton size="xs" title="切换到该项目" disabled={busy} onClick={() => changeProject(() => activateProjectApi(project.id))}>OPEN</TactileButton>
                   )}
                   <TactileButton size="xs" variant="danger" disabled={busy || projects.length < 2}
-                    aria-label={`Delete ${project.id === active ? playlist.output_sequence_name : project.name}`}
+                    aria-label={`删除项目 ${project.id === active ? playlist.output_sequence_name : project.name}`}
+                    title="将该项目移入回收站"
                     onClick={() => { setDeleting(project.id === active ? { ...project, name: playlist.output_sequence_name } : project); setError(''); }}>
-                    Delete
+                    <Trash2 size={13} aria-hidden="true" />
                   </TactileButton>
                 </li>
               ))}

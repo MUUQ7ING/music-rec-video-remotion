@@ -169,8 +169,8 @@
 [data-theme="dark"] .shell .tape-waveform .tape-waveform-gaps { stroke: #a3a3a3; }
 [data-theme="dark"] .shell .tape-waveform .beat-grid-phrase { fill: #ffffff08; }
 [data-theme="dark"] .shell .tape-waveform .beat-grid-phrase.alt { fill: #ffffff14; }
-[data-theme="dark"] .shell .tape-waveform .beat-grid-beats { stroke: #cccccc; opacity: 0.2; }
-[data-theme="dark"] .shell .tape-waveform .beat-grid-downbeats { stroke: #ffffff; opacity: 0.58; }
+[data-theme="dark"] .shell .tape-waveform .beat-grid-beats { fill: #34d399; stroke: none; opacity: 0.5; }
+[data-theme="dark"] .shell .tape-waveform .beat-grid-downbeats { fill: #4ade80; stroke: none; opacity: 0.95; }
 [data-theme="dark"] .shell .tape-waveform .beat-grid-drops { fill: var(--accent, #d71921); }
 [data-theme="dark"] .shell .scrubber-head { background: #fff; box-shadow: none; }
 [data-theme="dark"] .shell .scrubber-range { background: var(--tape-selection); border-color: var(--tape-selection-edge); }

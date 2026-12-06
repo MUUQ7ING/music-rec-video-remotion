@@ -1,5 +1,4 @@
-import { useEditorSave } from '../state/editorSave';
-import { shortcutLabel, useShortcutActions, useShortcuts } from '../state/shortcuts';
+import { useShortcutActions } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
 import { useStudioStore } from '../state/useStudioStore';
@@ -12,12 +11,10 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }
   clipTime?: number;
   getClipTime?: () => number;
 } = {}) {
-  const { save } = useEditorSave();
   const {
     playback,
     activeClipIdx,
     activeClip,
-    isSaving,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,
@@ -29,7 +26,6 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }
   const timings = Array.isArray(activeClip?.reason_timings) ? activeClip.reason_timings : [];
   const paragraphs = splitReasonParagraphs(reason);
 
-  const { binding } = useShortcuts();
   const stamp = onStamp ?? stampClipReasonTiming;
   useShortcutActions(activeClip ? {
     timingMode: () => setClipReasonMode(reasonMode === 'manual' ? 'auto' : 'manual'),
@@ -51,8 +47,8 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }
           value={reasonMode}
           onChange={setClipReasonMode}
           options={[
-            { value: 'auto', label: 'AUTO', testId: 'reason-mode-auto' },
-            { value: 'manual', label: 'MANUAL', testId: 'reason-mode-manual' },
+            { value: 'auto', label: 'AUTO', tooltip: '自动均分各段文案显示时间', testId: 'reason-mode-auto' },
+            { value: 'manual', label: 'MANUAL', tooltip: '手动为每段文案打点时间', testId: 'reason-mode-manual' },
           ]}
         />
       </div>
@@ -90,7 +86,7 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }
                 />
                 <IconKey
                   icon="stamp"
-                  label="Stamp at playhead"
+                  label="打点到当前播放位置"
                   size="xs"
                   onClick={() => stamp(pIdx)}
                 />
@@ -98,17 +94,6 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }
             ))}
           </div>
         ) : null}
-
-        <div className="reason-footer">
-          <kbd className="transport-hint">{shortcutLabel(binding('save'))}</kbd>
-          <IconKey
-            icon="save"
-            label="Save trim and copy"
-            disabled={isSaving}
-            data-testid="apply-trim-save-btn"
-            onClick={() => void save({ successMessage: '定剪分段、文案与歌词偏移已保存' })}
-          />
-        </div>
       </div>
     </section>
   );

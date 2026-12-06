@@ -64,7 +64,7 @@ export function ShortcutSettings() {
           ))}
         </div>
         <div className="shortcut-footer">
-          <TactileButton size="sm" onClick={() => { reset(); stopRecording(); }}>恢复默认</TactileButton>
+          <TactileButton size="sm" title="恢复所有快捷键为出厂默认" onClick={() => { reset(); stopRecording(); }}>RESET</TactileButton>
         </div>
       </dialog>
     </>

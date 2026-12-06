@@ -9,9 +9,11 @@ export const shortcutGroups = [
     ['mode', '切换 Track / Sequence', 'm'],
     ['trackBack', '上一首', 'ArrowUp'],
     ['trackNext', '下一首', 'ArrowDown'],
-    ['lyricsTab', 'Lyrics & Copy', '1'],
-    ['sourceTab', 'Source', '2'],
-    ['fxTab', 'Stage & FX', '3'],
+    ['sourceTab', '素材 Source', '1'],
+    ['lyricsTab', '歌词与文案 Lyrics', '2'],
+    ['fxTab', '画面 Look', '3'],
+    ['cueTab', '衔接 Cue', '4'],
+    ['overlaysTab', '叠加 Overlays', '5'],
   ] },
   { label: '播放与剪辑', commands: [
     ['play', '播放 / 暂停', 'Space'],
@@ -145,10 +147,13 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
       if (document.fullscreenElement && !fullscreenActions.has(action)) return;
       const target = event.target instanceof Element ? event.target : null;
       const isPlaySpace = (action === 'play' || action === 'playTrack') && event.key === ' ';
-      const textEditing = target?.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="color"]), textarea, select, [contenteditable]:not([contenteditable="false"])');
+      const isModGlobal = (action === 'save' || action === 'undo' || action === 'redo') && (event.ctrlKey || event.metaKey);
+      const textEditing = target?.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="color"]), textarea, [contenteditable]:not([contenteditable="false"])');
       if (textEditing && !(action === 'save' && (event.ctrlKey || event.metaKey))) return;
+      const selectControl = target?.closest('select');
+      if (selectControl && !isModGlobal) return;
       const sliderOrSeparator = target?.closest('input[type="range"], [role="slider"], [role="separator"]');
-      if (sliderOrSeparator && !isPlaySpace && !(action === 'save' && (event.ctrlKey || event.metaKey))) return;
+      if (sliderOrSeparator && !isPlaySpace && !isModGlobal) return;
       const focusedButton = target?.closest(controlSelector);
       const activationKey = event.key === ' ' || event.key === 'Enter';
       const playFromSelection = (action === 'play' || action === 'playTrack') && activationKey &&

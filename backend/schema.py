@@ -147,6 +147,7 @@ class VisualParams(BaseModel):
     stage_scroll_speed: float | None = Field(default=None, ge=25, le=200)
     amplitude: float | None = Field(default=None, ge=0, le=250)
     beat_strength: float | None = Field(default=None, ge=0, le=200)
+    beat_mode: float | None = Field(default=None, ge=0, le=1)
     beat_decay: float | None = Field(default=None, ge=80, le=400)
     beat_accent: float | None = Field(default=None, ge=0, le=200)
     beat_lead: float | None = Field(default=None, ge=-50, le=50)

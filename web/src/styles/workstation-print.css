@@ -29,6 +29,10 @@
   pointer-events: none;
 }
 
+[data-theme="light"] .shell .print-legend :is(button, a, input, select) {
+  pointer-events: auto;
+}
+
 [data-theme="light"] .shell :is(.brand-caption, .print-legend, .print-status) {
   color: var(--print-ink);
   font-family: var(--print-font);

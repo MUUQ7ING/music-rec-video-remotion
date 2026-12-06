@@ -19,6 +19,7 @@ export const visualParamControls = {
   stage_scroll_speed: { min: 25, max: 200, initial: 100 },
   amplitude: { min: 0, max: 250, initial: 100 },
   beat_strength: { min: 0, max: 200, initial: 100 },
+  beat_mode: { min: 0, max: 1, initial: 0 },
   beat_decay: { min: 80, max: 400, initial: 180 },
   beat_accent: { min: 0, max: 200, initial: 100 },
   beat_lead: { min: -50, max: 50, initial: 0 },

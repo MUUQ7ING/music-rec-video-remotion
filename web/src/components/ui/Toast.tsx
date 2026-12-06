@@ -44,7 +44,7 @@ export function Toast({
           <TactileButton
             variant="ghost"
             size="xs"
-            aria-label="Dismiss"
+            aria-label="关闭提示"
             onClick={onDismiss}
           >
             ×

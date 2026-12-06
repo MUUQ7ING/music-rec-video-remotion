@@ -1,4 +1,3 @@
-import { useEditorSave } from '../state/editorSave';
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { getClipOverlaySpan, type ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { getSongDurationSecs } from '../../../remotion/src/utils/clipTime';
@@ -324,8 +323,7 @@ export function ClipOverlayControls({
   onSeekClipSec?: (clipSec: number) => void;
   onPreview: (frame: number) => void;
 }) {
-  const { save } = useEditorSave();
-  const { activeClip, playlist, updateClipOverlays, isSaving, beginHistoryTransaction, commitHistoryTransaction } = useStudioStore();
+  const { activeClip, playlist, updateClipOverlays, beginHistoryTransaction, commitHistoryTransaction } = useStudioStore();
   const trimCurrentSec = usePlaybackTime();
   const resolvedClipSec = clipCurrentSec ?? Math.max(0, trimCurrentSec - parseSec(activeClip?.start));
   const fps = playlist.fps || 60;
@@ -526,16 +524,14 @@ export function ClipOverlayControls({
   return (
     <Bay
       title="Overlays"
-      right={<IconKey icon="save" label="Save overlays" size="xs" disabled={isSaving} onClick={() => void save()} />}
-    >
-      <div className="overlay-fields">
+      right={(
         <div className="overlay-actions">
-          <IconKey icon="blend" label="Add blur" size="xs" onClick={addBlur} />
+          <IconKey icon="blend" label="添加背景模糊遮罩" size="xs" onClick={addBlur} />
           {!isPublicDemo && (
             <>
               <IconKey
                 icon="upload"
-                label="Upload image / GIF / MP4"
+                label="上传图片 / GIF / MP4 叠加素材"
                 size="xs"
                 disabled={loading}
                 onClick={() => uploadInputRef.current?.click()}
@@ -556,6 +552,9 @@ export function ClipOverlayControls({
             </>
           )}
         </div>
+      )}
+    >
+      <div className="overlay-fields">
         {loading && <small role="status">正在上传素材…</small>}
         {error && <small role="alert">{error}</small>}
 
@@ -746,8 +745,8 @@ export function ClipOverlayControls({
                       value={blurTextMode}
                       onChange={setBlurTextMode}
                       options={[
-                        { value: 'auto', label: 'AUTO', testId: 'blur-text-mode-auto' },
-                        { value: 'manual', label: 'MANUAL', testId: 'blur-text-mode-manual' },
+                        { value: 'auto', label: 'AUTO', tooltip: '自动均分各段模糊文案时间', testId: 'blur-text-mode-auto' },
+                        { value: 'manual', label: 'MANUAL', tooltip: '手动为每段模糊文案打点时间', testId: 'blur-text-mode-manual' },
                       ]}
                     />
                   </div>

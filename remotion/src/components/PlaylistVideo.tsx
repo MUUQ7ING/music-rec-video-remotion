@@ -100,13 +100,11 @@ function resolveTiming(style: string, durationInFrames: number, isBeatMode = fal
   if (isBeatMode) {
     return linearTiming({ durationInFrames });
   }
-  const springStyles = new Set([
-    'whip_pan',
-    'curtain_split',
-    'blur_slide',
-    'flip',
-  ]);
-  if (springStyles.has(style)) {
+  // Custom transitions (whip_pan, curtain_split, blur_slide) already apply their own
+  // internal easing curves; wrapping them in springTiming double-eases and shifts the
+  // visual reveal ~10 frames earlier than REVEAL[style]. Only keep springTiming for
+  // Remotion's built-in flip presentation when not in beat mode.
+  if (style === 'flip') {
     return springTiming({
       config: { damping: 200 },
       durationInFrames,
@@ -277,7 +275,12 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
               ) : seg.overlayAfterFrames > 0 ? (
                 <TransitionSeries.Overlay durationInFrames={seg.overlayAfterFrames}>
                   <LightLeakOverlay
-                    seed={seg.overlayAfterStyle === 'light_leak_neon' ? 5 : 2}
+                    seed={2 + (flatIdx % 4)}
+                    targetColors={[
+                      segments[flatIdx + 1]?.song?.palette?.accent,
+                      segments[flatIdx + 1]?.song?.palette?.primary,
+                      segments[flatIdx + 1]?.song?.palette?.bg,
+                    ]}
                     hueShift={seg.overlayAfterStyle === 'light_leak_neon' ? 240 : 0}
                   />
                 </TransitionSeries.Overlay>

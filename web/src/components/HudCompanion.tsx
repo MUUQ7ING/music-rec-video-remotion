@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { AlignLeft, AlignRight, Check, Download, Globe, RotateCcw, Unlink, Upload } from 'lucide-react';
 import {
   DEFAULT_HUD_PARAMS,
   HUD_CARD_PRESETS,
@@ -76,7 +77,7 @@ export function HudCompanion({
   scope: HudScope;
   onScopeChange: (scope: HudScope) => void;
   draft: HudDraft | null;
-  onDraft: (draft: HudDraft | null) => void;
+  onDraft: (draft: HudDraft | null, options?: { applied?: boolean; coalesceKey?: string }) => void;
   onClose?: () => void;
 }) {
   const { playlist, activeSong, activeIdx, activeSongToken, applyHudStyle, isSaving } = useStudioStore();
@@ -110,14 +111,14 @@ export function HudCompanion({
 
   const busy = pending || isSaving;
 
-  const updateParams = (patch: Partial<HudStyleParams>) => {
+  const updateParams = (patch: Partial<HudStyleParams>, coalesceKey?: string) => {
     const base = draftMatches && draft ? draft.params : savedEffective;
     setFeedback(null);
     onDraft({
       scope: effectiveScope,
       songToken: effectiveScope === 'song' ? activeSongToken : null,
       params: { ...base, ...patch },
-    });
+    }, coalesceKey ? { coalesceKey } : undefined);
   };
 
   const selectCardPreset = (presetId: HudCardPreset) => {
@@ -137,7 +138,7 @@ export function HudCompanion({
     try {
       const ok = await applyHudStyle(targetScope, current, targetScope === 'song' ? activeSongToken : null);
       if (ok) {
-        onDraft(null);
+        onDraft(null, { applied: true });
         setFeedback(targetScope === 'global' ? '已应用到整个合辑' : '已应用到当前曲目');
       } else {
         setFeedback('保存未成功，请重试');
@@ -154,7 +155,7 @@ export function HudCompanion({
     try {
       const ok = await applyHudStyle('song', null, activeSongToken);
       if (ok) {
-        onDraft(null);
+        onDraft(null, { applied: true });
         setFeedback('已恢复继承合辑全局样式');
       } else {
         setFeedback('保存未成功，请重试');
@@ -213,7 +214,7 @@ export function HudCompanion({
         unit={meta.unit}
         valueText={(key === 'reason_width' || key === 'reason_height') && current[key] === 0 ? '自动' : undefined}
         tone={meta.tone}
-        onChange={value => updateParams({ [key]: value })}
+        onChange={value => updateParams({ [key]: value }, `param:${key}`)}
       />
     );
   };
@@ -299,7 +300,7 @@ export function HudCompanion({
             </summary>
             <fieldset className="fx-companion-card-body">
               <div className="hud-option-group">
-                <span className="fx-companion-matrix-label">布局形态</span>
+                <span className="fx-companion-matrix-label">LAYOUT</span>
                 <div className="hud-chip-grid hud-chip-grid-3">
                   {HUD_LAYOUT_OPTIONS.map(opt => (
                     <TactileButton
@@ -317,7 +318,7 @@ export function HudCompanion({
               </div>
 
               <div className="hud-option-group">
-                <span className="fx-companion-matrix-label">材质预设</span>
+                <span className="fx-companion-matrix-label">MATERIAL PRESET</span>
                 <div className="hud-chip-grid hud-chip-grid-2">
                   {HUD_CARD_PRESETS.map(opt => (
                     <TactileButton
@@ -349,7 +350,7 @@ export function HudCompanion({
             </summary>
             <fieldset className="fx-companion-card-body">
               <div className="hud-option-group">
-                <span className="fx-companion-matrix-label">字体族</span>
+                <span className="fx-companion-matrix-label">FONT FAMILY</span>
                 <div className="hud-chip-grid hud-chip-grid-3">
                   {HUD_FONT_OPTIONS.map(opt => (
                     <TactileButton
@@ -375,7 +376,7 @@ export function HudCompanion({
               </div>
 
               <div className="hud-option-group" role="group" aria-label="推荐理由对齐">
-                <span className="fx-companion-matrix-label">推荐理由对齐</span>
+                <span className="fx-companion-matrix-label">COPY ALIGN</span>
                 <div className="hud-chip-grid hud-chip-grid-2">
                   {(['left', 'right'] as const).map(align => (
                     <TactileButton
@@ -384,17 +385,21 @@ export function HudCompanion({
                       className="fx-mod-chip hud-chip"
                       active={current.reason_align === align}
                       aria-pressed={current.reason_align === align}
+                      aria-label={align === 'left' ? '推荐理由左对齐' : '推荐理由右对齐'}
+                      title={align === 'left' ? '推荐理由文字左对齐' : '推荐理由文字右对齐'}
                       data-testid={`hud-reason-align-${align}`}
                       onClick={() => updateParams({ reason_align: align })}
                     >
-                      {align === 'left' ? '左对齐' : '右对齐'}
+                      {align === 'left'
+                        ? <AlignLeft size={13} strokeWidth={2} aria-hidden="true" />
+                        : <AlignRight size={13} strokeWidth={2} aria-hidden="true" />}
                     </TactileButton>
                   ))}
                 </div>
               </div>
 
               <div className="hud-option-group">
-                <span className="fx-companion-matrix-label">文字阴影</span>
+                <span className="fx-companion-matrix-label">TEXT SHADOW</span>
                 <div className="hud-chip-grid hud-chip-grid-3">
                   {HUD_SHADOW_OPTIONS.map(opt => (
                     <TactileButton
@@ -420,13 +425,13 @@ export function HudCompanion({
                   max={hudNumericControls.shadow_strength.max}
                   step={hudNumericControls.shadow_strength.step}
                   value={current.shadow_strength}
-                  onChange={e => updateParams({ shadow_strength: Number(e.target.value) })}
+                  onChange={e => updateParams({ shadow_strength: Number(e.target.value) }, 'param:shadow_strength')}
                 />
                 <span>{Math.round(current.shadow_strength)}%</span>
               </label>
 
               <div className="hud-option-group">
-                <span className="fx-companion-matrix-label">进场动效</span>
+                <span className="fx-companion-matrix-label">ENTRY MOTION</span>
                 <div className="hud-chip-grid hud-chip-grid-2">
                   {HUD_MOTION_OPTIONS.map(opt => (
                     <TactileButton
@@ -477,7 +482,7 @@ export function HudCompanion({
                         className="hud-color-input"
                         aria-label={`自定义${field.label}`}
                         value={current[field.key]}
-                        onChange={e => updateParams({ [field.key]: e.target.value })}
+                        onChange={e => updateParams({ [field.key]: e.target.value }, `param:${field.key}`)}
                       />
                     </div>
                   </div>
@@ -523,18 +528,24 @@ export function HudCompanion({
             variant={effectiveScope === 'global' ? 'accent' : 'default'}
             disabled={busy}
             data-testid="hud-apply-global"
+            aria-label="应用到全局默认 HUD"
+            title="将当前卡片样式保存为全局默认"
             onClick={() => void handleApply('global')}
           >
-            应用到全局
+            <Globe size={12} strokeWidth={2} aria-hidden="true" />
+            <span>GLOBAL</span>
           </TactileButton>
           <TactileButton
             size="sm"
             variant={effectiveScope === 'song' ? 'accent' : 'default'}
             disabled={busy || !activeSong}
             data-testid="hud-apply-song"
+            aria-label="应用到当前曲目"
+            title="仅将当前卡片样式覆盖应用到当前曲目"
             onClick={() => void handleApply('song')}
           >
-            应用到当前曲目
+            <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+            <span>TRACK</span>
           </TactileButton>
           {effectiveScope === 'song' && songHasOverride && (
             <TactileButton
@@ -542,21 +553,27 @@ export function HudCompanion({
               variant="ghost"
               disabled={busy}
               data-testid="hud-clear-song"
+              aria-label="清除曲目覆盖并继承全局"
+              title="清除当前曲目的独立卡片样式，恢复继承全局"
               onClick={() => void handleClearSongOverride()}
             >
-              继承全局
+              <Unlink size={12} strokeWidth={2} aria-hidden="true" />
+              <span>INHERIT</span>
             </TactileButton>
           )}
         </div>
         <div className="fx-companion-files">
-          <TactileButton size="sm" variant="ghost" disabled={busy} data-testid="hud-reset" onClick={handleResetDefaults}>
-            恢复默认
+          <TactileButton size="sm" variant="ghost" disabled={busy} data-testid="hud-reset" aria-label="恢复默认卡片样式" title="恢复为出厂默认 HUD 样式" onClick={handleResetDefaults}>
+            <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
+            <span>RESET</span>
           </TactileButton>
-          <TactileButton size="sm" variant="ghost" disabled={busy} onClick={() => fileInput.current?.click()}>
-            导入
+          <TactileButton size="sm" variant="ghost" disabled={busy} aria-label="导入 HUD 样式 JSON" title="从本地 JSON 导入 HUD 样式预设" onClick={() => fileInput.current?.click()}>
+            <Upload size={12} strokeWidth={2} aria-hidden="true" />
+            <span>IMPORT</span>
           </TactileButton>
-          <TactileButton size="sm" variant="ghost" disabled={busy} onClick={handleExport}>
-            导出
+          <TactileButton size="sm" variant="ghost" disabled={busy} aria-label="导出 HUD 样式 JSON" title="将当前 HUD 样式导出为 JSON 文件" onClick={handleExport}>
+            <Download size={12} strokeWidth={2} aria-hidden="true" />
+            <span>EXPORT</span>
           </TactileButton>
           <input ref={fileInput} type="file" accept="application/json" hidden onChange={e => void handleImport(e)} />
         </div>

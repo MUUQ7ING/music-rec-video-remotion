@@ -1,4 +1,4 @@
-export function PanelLegend({ legend, suffix, printLegend = false }: {
+export function PanelLegend({ legend, suffix, printLegend = true }: {
   label: string;
   legend: string;
   suffix?: string;

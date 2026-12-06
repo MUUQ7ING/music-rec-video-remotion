@@ -1,7 +1,7 @@
 import { diffPlaylist, equalPlaylistValue, rebasePlaylist } from './playlistChanges';
 import { createCandidateStore } from './candidateStore';
 import { createExternalStore } from './externalStore';
-import { createHistoryStore, type HistoryStore } from './historyStore';
+import { createHistoryStore, type HistoryState, type HistoryStore } from './historyStore';
 import { isPublicDemo } from '../api/publicDemo';
 import {
   createContext,
@@ -39,6 +39,7 @@ import {
   openRemotionStudioApi,
   pollBiliQrApi,
   refetchLyricsApi,
+  syncLyricsToMvApi,
   renderRemotionApi,
   runPreprocessApi,
   saveNeteaseAudioConfigApi,
@@ -386,6 +387,7 @@ export interface StudioStoreContextValue {
   fxSelection: FxSelection | null;
   activeSongToken: symbol | null;
   mediaVersion: number;
+  beatVersion: number;
   mediaSyncPending: boolean;
   filteredSongs: Array<{ song: SongItem; idx: number }>;
   activeSong: SongItem | null;
@@ -450,6 +452,8 @@ export interface StudioStoreContextValue {
   alignLyricToCurrent: (ln: LyricLine) => void;
   refetchLyrics: () => Promise<void>;
   importLocalLyrics: (file: File) => Promise<void>;
+  syncLyricsToMv: () => Promise<void>;
+  syncingLyricsMv: boolean;
   reanalyzeBeats: (opts?: { bpm?: number | null; beat_shift?: number }) => Promise<BeatMap | null>;
   alignSegmentJunction: (junctionSegmentIndex: number) => Promise<boolean>;
   alignAllJunctions: () => Promise<number>;
@@ -565,6 +569,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [beatMapState, setBeatMapState] = useState<{ key: string; map: BeatMap | null }>({ key: '', map: null });
   const [analyzingBeats, setAnalyzingBeats] = useState(false);
   const [beatVersion, setBeatVersion] = useState(0);
+  const [syncingLyricsMv, setSyncingLyricsMv] = useState(false);
   const beatMapCacheRef = useRef<Map<string, BeatMap | null>>(new Map());
 
   const [showLogs, setShowLogs] = useState(false);
@@ -786,7 +791,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             setFullEdit(workspace?.mode === 'sequence');
             const tab: unknown = workspace?.tab;
             if (tab === 'trim' || tab === 'copy') setActiveTab('trim');
-            else if (tab === 'overlays' || tab === 'source' || tab === 'stage') setActiveTab(tab);
+            else if (tab === 'source' || tab === 'stage' || tab === 'cue' || tab === 'overlays') setActiveTab(tab);
+            else setActiveTab('trim');
           } catch {
           }
         }
@@ -1455,6 +1461,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setIsPlaying(playing);
   }, []);
 
+  useEffect(() => {
+    if (!isPlaying) return;
+    let rafId = 0;
+    const tick = () => {
+      onVideoTimeUpdate();
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, onVideoTimeUpdate]);
+
   const nudgeLyricsOffset = useCallback(
     (delta: number) => {
       updateSongAt(activeIdxRef.current, (song) => ({
@@ -1556,6 +1573,47 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [executeSave, notify, notifyError, updateSongAt]);
 
   const refetchLyrics = useCallback(() => syncLyrics(), [syncLyrics]);
+
+  const syncLyricsToMv = useCallback(async () => {
+    const idx = activeIdxRef.current;
+    if (idx < 0 || activeViewRef.current !== 'song') return;
+    const runSync = async () => {
+      const currentIdx = activeIdxRef.current;
+      if (currentIdx < 0) return;
+      const saved = await executeSave();
+      if (!saved) return;
+      setSyncingLyricsMv(true);
+      try {
+        const res = await syncLyricsToMvApi(currentIdx);
+        updateSongAt(
+          currentIdx,
+          (song) => ({
+            ...song,
+            lyrics_offset: res.lyrics_offset,
+            ...(res.audio_path ? { audio_path: res.audio_path, has_audio: true } : {}),
+          }),
+          false,
+        );
+        if (activeIdxRef.current === currentIdx && Array.isArray(res.lines)) {
+          lyricsEpochRef.current += 1;
+          setLyricsLines(res.lines);
+        }
+        if (res.mode === 'warp') {
+          notify(`MV 歌词已逐句 DTW 重对齐（非线性剪辑，std ${res.std.toFixed(2)}s）`, 'success');
+        } else {
+          const sign = res.lyrics_offset >= 0 ? '+' : '';
+          notify(`MV 歌词已自动校准偏移 ${sign}${res.lyrics_offset.toFixed(2)}s`, 'success');
+        }
+      } catch (err) {
+        notifyError(err instanceof Error ? err.message : 'MV 歌词自动对齐失败');
+      } finally {
+        setSyncingLyricsMv(false);
+      }
+    };
+    const queued = saveChainRef.current.then(runSync, runSync);
+    saveChainRef.current = queued;
+    await queued;
+  }, [executeSave, notify, notifyError, updateSongAt]);
 
   const activeBeatKey = useMemo(() => {
     if (activeView !== 'song' || !activeSong || activeIdx < 0) return '';
@@ -1717,6 +1775,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       fps,
     );
 
+    const prevAEnd = parseSec(clipA.end);
+    const prevBStart = parseSec(clipB.start);
     const nextAEnd = formatClipSec(aEnd);
     const nextBStart = formatClipSec(bStart);
     if (clipA.end === nextAEnd && clipB.start === nextBStart) {
@@ -1748,8 +1808,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       return song;
     });
 
+    const fmtDelta = (d: number) => `${d >= 0 ? '+' : ''}${d.toFixed(2)}s`;
     commitPlaylist({ ...latest, songs: nextSongs }, true);
-    notify(`已对拍：${songA.title} → ${songB.title}`, 'success');
+    notify(
+      `已对拍：${songA.title} → ${songB.title}（A尾 ${fmtDelta(aEnd - prevAEnd)} · B头 ${fmtDelta(bStart - prevBStart)}）`,
+      'success',
+    );
     return true;
   }, [commitPlaylist, formatClipSec, loadSongBeatMap, notify]);
 
@@ -2785,6 +2849,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     fxSelection,
     activeSongToken,
     mediaVersion,
+    beatVersion,
     mediaSyncPending,
     filteredSongs,
     activeSong,
@@ -2849,6 +2914,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     alignLyricToCurrent,
     refetchLyrics,
     importLocalLyrics: syncLyrics,
+    syncLyricsToMv,
+    syncingLyricsMv,
     reanalyzeBeats,
     alignSegmentJunction,
     alignAllJunctions,
@@ -2928,6 +2995,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     fxSelection,
     activeSongToken,
     mediaVersion,
+    beatVersion,
     mediaSyncPending,
     filteredSongs,
     activeSong,
@@ -2987,6 +3055,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     resetLyricsOffset,
     alignLyricToCurrent,
     refetchLyrics,
+    syncLyricsToMv,
+    syncingLyricsMv,
     syncLyrics,
     reanalyzeBeats,
     alignSegmentJunction,
@@ -3071,7 +3141,7 @@ export function useStudioStatus(): StatusState {
   return useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot);
 }
 
-export function useHistoryState(): { canUndo: boolean; canRedo: boolean } {
+export function useHistoryState(): HistoryState {
   const { historyStore } = useStudioStore();
   return useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot);
 }

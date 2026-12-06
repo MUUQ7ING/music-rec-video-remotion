@@ -1,10 +1,13 @@
 import type { ReactNode, Ref } from 'react';
 import { IconKey } from './ui/IconKey';
 
-export function MonitorScreen({ currentTime, duration, label, meter, children, aspectRatio, stageRef, onTogglePlayback }: {
+export function MonitorScreen({ currentTime, duration, label, telemetry, draftBanner, zoomReset, meter, children, aspectRatio, stageRef, onTogglePlayback }: {
   currentTime: ReactNode;
   duration: string;
   label: string;
+  telemetry?: ReactNode;
+  draftBanner?: ReactNode;
+  zoomReset?: ReactNode;
   meter: ReactNode;
   children: ReactNode;
   aspectRatio?: number;
@@ -19,7 +22,12 @@ export function MonitorScreen({ currentTime, duration, label, meter, children, a
             <span className="monitor-playhead">{currentTime}</span>
             <span className="monitor-duration">/ {duration}</span>
           </div>
-          <span>{label}</span>
+          <div className="monitor-label-area">
+            {draftBanner}
+            {zoomReset}
+            {telemetry}
+            <span>{label}</span>
+          </div>
         </div>
         <div
           ref={stageRef}
@@ -36,7 +44,7 @@ export function MonitorScreen({ currentTime, duration, label, meter, children, a
           <div className="fullscreen-controls">
             <IconKey
               icon="exit-fullscreen"
-              label="Exit video fullscreen"
+              label="退出全屏预览"
               data-testid="exit-fullscreen-btn"
               onClick={() => {
                 if (document.fullscreenElement) void document.exitFullscreen();

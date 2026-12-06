@@ -788,6 +788,7 @@ def test_remotion_beat_pulse_still_frame(tmp_path):
         visual_effect="cover",
         visual_modifiers=["beat_pulse"],
         visual_params={
+            "beat_mode": 1,
             "beat_strength": 150,
             "beat_decay": 140,
             "beat_accent": 100,

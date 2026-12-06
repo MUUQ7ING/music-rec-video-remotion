@@ -288,7 +288,8 @@ const AudioDrivenEffectLayers: React.FC<
   const coverTilt = float3d
     ? ` perspective(1200px) rotateX(${(smoothOsc(timeSec * 0.18 + 0.5) * 3.5).toFixed(2)}deg) rotateY(${(smoothOsc(timeSec * 0.22) * 5).toFixed(2)}deg)`
     : '';
-  const hasBeatMap = Boolean(beatMap && beatMap.beats.length > 0);
+  const useBeatGrid = Math.round(params.beat_mode ?? 0) === 1;
+  const hasBeatMap = Boolean(useBeatGrid && beatMap && beatMap.beats.length > 0);
   const coverBeat = !animateBeat
     ? 0
     : hasBeatMap

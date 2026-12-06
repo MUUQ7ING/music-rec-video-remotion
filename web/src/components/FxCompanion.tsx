@@ -1,5 +1,6 @@
 import { useEditorSave } from '../state/editorSave';
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { Check, Crosshair, Download, RotateCcw, Save, Unlink, Upload, X } from 'lucide-react';
 import {
   defaultVisualParams,
   visualParamControls,
@@ -46,12 +47,12 @@ const glowModifiers: VisualModifierId[] = [
 ];
 
 const modifierGroups: Array<{ title: string; ids: VisualModifierId[] }> = [
-  { title: '画面与质感', ids: ['beat_pulse', 'float_3d', 'glitch', 'retro_crt', 'vinyl_sleeve'] },
+  { title: 'SURFACE & MOTION', ids: ['beat_pulse', 'float_3d', 'glitch', 'retro_crt', 'vinyl_sleeve'] },
   {
-    title: '音频可视化',
+    title: 'AUDIO VISUALIZER',
     ids: ['spectrum_terrain', 'waveform_aura', 'cyber_hud', 'radial_spectrum', 'led_vu_matrix', 'neon_ribbons'],
   },
-  { title: '氛围与排版', ids: ['background_particles', 'grid_background', 'flow_lyrics'] },
+  { title: 'ATMOSPHERE & TYPE', ids: ['background_particles', 'grid_background', 'flow_lyrics'] },
 ];
 
 const modifierById = new Map(VISUAL_MODIFIER_OPTIONS.map(option => [option.id, option]));
@@ -76,6 +77,7 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   amplitude: { label: '总幅度', unit: '%', tone: 'orange' },
   glow_intensity: { label: '霓虹辉光', unit: '%', tone: 'blue' },
   beat_strength: { label: '脉冲强度', unit: '%', tone: 'orange' },
+  beat_mode: { label: '采样模式', unit: '', tone: 'orange' },
   beat_decay: { label: '衰减', unit: 'ms', tone: 'orange' },
   beat_accent: { label: '强拍加重', unit: '%', tone: 'orange' },
   beat_lead: { label: '提前量', unit: 'ms', tone: 'orange' },
@@ -99,7 +101,7 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
 export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview }: {
   hidden: boolean;
   draft: FxPreset | null;
-  onDraft: (preset: FxPreset | null, target?: symbol) => void;
+  onDraft: (preset: FxPreset | null, target?: symbol, options?: { applied?: boolean; coalesceKey?: string }) => void;
   onClose?: () => void;
   onSequencePreview: (frame: number) => void;
 }) {
@@ -146,10 +148,10 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
     (frame, segment) => frame + segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames, 0,
   ));
 
-  const edit = (next: FxPreset | null, key = target) => {
+  const edit = (next: FxPreset | null, key = target, coalesceKey?: string) => {
     if (!key) return;
     setFeedback(null);
-    onDraft(next, key);
+    onDraft(next, key, coalesceKey ? { coalesceKey } : undefined);
   };
 
   const save = async (scope: 'song' | 'clip' | 'inherit') => {
@@ -161,7 +163,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
         song: fxSelection.song,
         clip: scope === 'song' ? null : fxSelection.clip,
       }, scope === 'inherit' ? null : preset);
-      if (ok) onDraft(null, target);
+      if (ok) onDraft(null, target, { applied: true });
       setFeedback({
         target,
         text: ok
@@ -220,7 +222,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
     const change = (key: VisualParamKey, value: number) => edit({
       ...preset,
       visual_params: { ...preset.visual_params, [key]: value },
-    });
+    }, target, `param:${key}`);
     const reset = () => edit({
       ...preset,
       visual_params: {
@@ -296,8 +298,16 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                   })}
                 </div>
               )}
-              <TactileButton size="xs" className="fx-companion-reset" disabled={!dirty || groupBusy} onClick={reset}>
-                恢复默认
+              <TactileButton
+                size="xs"
+                className="fx-companion-reset"
+                aria-label="恢复当前模块默认参数"
+                title="恢复当前模块默认参数"
+                disabled={!dirty || groupBusy}
+                onClick={reset}
+              >
+                <RotateCcw size={11} strokeWidth={2} aria-hidden="true" />
+                <span>RESET</span>
               </TactileButton>
             </>
           )}
@@ -397,10 +407,13 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
               size="xs"
               className="fx-companion-reset-all"
               data-testid="fx-reset-all-btn"
+              aria-label="重置全部特效参数"
+              title="将当前曲目的全部 FX 参数重置为默认"
               disabled={!anyParamModified || groupBusy}
               onClick={resetAllParams}
             >
-              全部重置
+              <RotateCcw size={11} strokeWidth={2} aria-hidden="true" />
+              <span>RESET</span>
             </TactileButton>
           </div>
         )}
@@ -464,8 +477,14 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                     )}
                     {Boolean(glowFrames) && !hasLyrics && <p className="fx-companion-missing">无歌词，入场仅暗化</p>}
                     <div className="fx-companion-actions">
-                      <TactileButton size="xs" disabled={!glowFrames} onClick={previewLyricGlow}>定位到入场</TactileButton>
-                      <TactileButton size="xs" onClick={() => void saveEditor()}>保存入场设置</TactileButton>
+                      <TactileButton size="xs" disabled={!glowFrames} aria-label="定位到发光歌词入场位置" title="定位到发光歌词入场位置预览" onClick={previewLyricGlow}>
+                        <Crosshair size={11} strokeWidth={2} aria-hidden="true" />
+                        <span>CUE</span>
+                      </TactileButton>
+                      <TactileButton size="xs" aria-label="保存入场设置" title="保存发光歌词入场设置" onClick={() => void saveEditor()}>
+                        <Save size={11} strokeWidth={2} aria-hidden="true" />
+                        <span>SAVE</span>
+                      </TactileButton>
                     </div>
                   </>
                 ),
@@ -479,7 +498,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                 missing: hasCover || standingLyrics ? undefined : '此曲目缺少封面',
                 extra: (
                   <div className="hud-option-group">
-                    <span className="fx-companion-matrix-label">背景来源</span>
+                    <span className="fx-companion-matrix-label">BACKGROUND SOURCE</span>
                     <div className="hud-chip-grid hud-chip-grid-3">
                       {([
                         { value: 0, label: '自动' },
@@ -538,7 +557,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                 code: 'WAVE',
                 extra: (
                   <div className="hud-option-group">
-                    <span className="fx-companion-matrix-label">波形样式</span>
+                    <span className="fx-companion-matrix-label">WAVEFORM STYLE</span>
                     <div className="hud-chip-grid hud-chip-grid-3">
                       {([
                         { value: 0, label: '流光平滑' },
@@ -564,19 +583,51 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                   </div>
                 ),
               })}
-              {has('beat_pulse') && renderCard({
-                id: 'beat_pulse',
-                title: '鼓点脉冲',
-                code: activeBeatMap ? 'BEAT' : 'ENERGY',
-                knobs: beatPulseControls,
-                faders: ['beat_strength'],
-                missing: hasAudio ? undefined : '此曲目缺少可用音频',
-                extra: !activeBeatMap ? (
-                  <p className="fx-companion-missing" data-testid="fx-beat-energy-mode">
-                    能量模式（当前曲目无节拍地图，脉冲跟随低频能量）
-                  </p>
-                ) : undefined,
-              })}
+              {has('beat_pulse') && (() => {
+                const beatMode = Math.round(preset.visual_params.beat_mode ?? 0);
+                const useBeatGrid = beatMode === 1;
+                return renderCard({
+                  id: 'beat_pulse',
+                  title: '鼓点脉冲',
+                  code: useBeatGrid && activeBeatMap ? 'BEAT' : 'ENERGY',
+                  knobs: useBeatGrid ? beatPulseControls : undefined,
+                  faders: ['beat_strength'],
+                  missing: hasAudio ? undefined : '此曲目缺少可用音频',
+                  extra: (
+                    <>
+                      <div className="fx-companion-field">
+                        <span className="fx-companion-field-label">采样模式</span>
+                        <div className="fx-companion-segmented" role="group" aria-label="鼓点脉冲采样模式">
+                          {([
+                            { value: 0, label: '实时能量' },
+                            { value: 1, label: '节拍地图' },
+                          ] as const).map(opt => (
+                            <TactileButton
+                              key={opt.value}
+                              size="xs"
+                              className="fx-mod-chip hud-chip"
+                              aria-pressed={beatMode === opt.value}
+                              disabled={groupBusy}
+                              data-testid={`fx-beat-mode-${opt.value}`}
+                              onClick={() => edit({
+                                ...preset,
+                                visual_params: { ...preset.visual_params, beat_mode: opt.value },
+                              })}
+                            >
+                              {opt.label}
+                            </TactileButton>
+                          ))}
+                        </div>
+                      </div>
+                      {useBeatGrid && !activeBeatMap && (
+                        <p className="fx-companion-missing" data-testid="fx-beat-energy-mode">
+                          当前曲目无节拍地图，将自动回退为实时能量采样
+                        </p>
+                      )}
+                    </>
+                  ),
+                });
+              })()}
               {has('float_3d') && renderCard({
                 id: 'float_3d',
                 title: '3D 悬浮',
@@ -597,7 +648,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                   missing: glitchStyle === 0 && !hasAudio ? '此曲目缺少可用音频（可切换为 VHS 撕裂）' : undefined,
                   extra: (
                     <div className="hud-option-group">
-                      <span className="fx-companion-matrix-label">故障风格</span>
+                      <span className="fx-companion-matrix-label">GLITCH STYLE</span>
                       <div className="hud-chip-grid hud-chip-grid-3">
                         {([
                           { value: 0, label: '数字脉冲' },
@@ -690,30 +741,75 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
 
           <div className="fx-companion-footer">
             <div className="fx-companion-actions">
-              <TactileButton size="xs" data-testid="fx-apply-song" disabled={!draft || groupBusy} onClick={() => void save('song')}>
-                应用到曲目
+              <TactileButton
+                size="xs"
+                data-testid="fx-apply-song"
+                aria-label="应用到当前曲目"
+                title="将当前 FX 参数应用到整首曲目"
+                disabled={!draft || groupBusy}
+                onClick={() => void save('song')}
+              >
+                <Check size={11} strokeWidth={2.2} aria-hidden="true" />
+                <span>TRACK</span>
               </TactileButton>
               {fxSelection?.clip && (
-                <TactileButton size="xs" data-testid="fx-apply-clip" disabled={!draft || groupBusy} onClick={() => void save('clip')}>
-                  应用到片段
+                <TactileButton
+                  size="xs"
+                  data-testid="fx-apply-clip"
+                  aria-label="应用到当前片段"
+                  title="仅将当前 FX 参数应用到当前片段"
+                  disabled={!draft || groupBusy}
+                  onClick={() => void save('clip')}
+                >
+                  <Check size={11} strokeWidth={2.2} aria-hidden="true" />
+                  <span>CLIP</span>
                 </TactileButton>
               )}
-              <TactileButton size="xs" disabled={!draft || groupBusy} onClick={() => edit(null)}>
-                取消
+              <TactileButton
+                size="xs"
+                aria-label="取消未保存的 FX 预览"
+                title="放弃本次 FX 调整"
+                disabled={!draft || groupBusy}
+                onClick={() => edit(null)}
+              >
+                <X size={11} strokeWidth={2.2} aria-hidden="true" />
               </TactileButton>
               {clipOverride && (
-                <TactileButton size="xs" disabled={groupBusy} onClick={() => void save('inherit')}>
-                  跟随曲目
+                <TactileButton
+                  size="xs"
+                  aria-label="清除片段独立设置并跟随曲目"
+                  title="清除片段独立设置，恢复跟随整曲 FX"
+                  disabled={groupBusy}
+                  onClick={() => void save('inherit')}
+                >
+                  <Unlink size={11} strokeWidth={2} aria-hidden="true" />
+                  <span>INHERIT</span>
                 </TactileButton>
               )}
             </div>
             <div className="fx-companion-files">
               <input ref={fileInput} hidden type="file" accept=".json,application/json" data-testid="fx-preset-file" onChange={event => void importPreset(event)} />
-              <TactileButton variant="ghost" size="xs" disabled={groupBusy} onClick={() => fileInput.current?.click()}>
-                导入预设
+              <TactileButton
+                variant="ghost"
+                size="xs"
+                aria-label="导入 FX 预设 JSON"
+                title="从本地 JSON 文件导入 FX 预设"
+                disabled={groupBusy}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Upload size={11} strokeWidth={2} aria-hidden="true" />
+                <span>IMPORT</span>
               </TactileButton>
-              <TactileButton variant="ghost" size="xs" disabled={groupBusy} onClick={exportPreset}>
-                导出预设
+              <TactileButton
+                variant="ghost"
+                size="xs"
+                aria-label="导出 FX 预设 JSON"
+                title="将当前 FX 预设导出为 JSON 文件"
+                disabled={groupBusy}
+                onClick={exportPreset}
+              >
+                <Download size={11} strokeWidth={2} aria-hidden="true" />
+                <span>EXPORT</span>
               </TactileButton>
             </div>
             {feedback && feedback.target === target && (
