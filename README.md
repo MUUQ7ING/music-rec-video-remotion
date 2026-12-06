@@ -18,8 +18,10 @@ MRV-02 是一个在浏览器里制作音乐推荐视频的工作台。导入歌�
 
 ```text
 music-rec-video/
+├── .github/workflows/ci.yml        ← CI 校验:类型同步、后端测试、Web 构建与 Remotion 检查
 ├── server.py                       ← FastAPI 应用入口:中间件、静态挂载、路由注册、启动
 ├── api/                            ← HTTP 路由层,按领域拆分,只做参数校验和调用
+│   ├── access.py                   ←    局域网令牌鉴权与 CORS 来源/方法白名单
 │   ├── static.py                   ←    no-store 静态文件服务,找不到时回退到 dist
 │   └── routers/
 │       ├── system.py               ←    /api/status、日志清理
@@ -37,6 +39,7 @@ music-rec-video/
 │   ├── pipeline.py                 ←    下载、预处理、歌词、视觉分析的后台 worker
 │   ├── remotion_runner.py          ←    npx 子进程编排、进度解析、取消与软链接
 │   ├── errors.py                   ←    统一的 {detail, message} 错误响应
+│   ├── http_client.py              ←    共享线程局部 HTTP 连接池、重试与默认请求头
 │   ├── schema.py                   ←    Pydantic 歌单模型,原子写入并剔除运行时字段
 │   ├── netease.py                  ←    网易云歌单解析、1:1 官方封面、YRC / LRC 双语歌词抓取
 │   ├── netease_audio.py            ←    网易云音源解析与音频下载(FLAC 自动转码为 Remotion 兼容的 M4A)
@@ -56,11 +59,13 @@ music-rec-video/
 │   └── dist/                       ←    前端构建产物,由 FastAPI 提供
 ├── remotion/                       ← Remotion 视频工程(React + TypeScript)
 │   ├── remotion.config.ts          ←    ANGLE WebGL2 渲染配置
+│   ├── render.mjs                  ←    MP4 导出入口与源码哈希 Bundle 缓存
 │   └── src/
 │       ├── Root.tsx                ←    Composition 入口,动态计算总帧数
 │       ├── types.ts                ←    复用生成的歌单类型,并定义渲染层自有类型
 │       ├── types/generated.ts      ←    由 backend/schema.py 生成,请勿手改
 │       ├── utils/
+│       │   ├── audioAnalysisContext.tsx ← 段级共享窗口化音频解码与 FFT 缓存
 │       │   ├── time.ts             ←    时间解析、开场白时长估算、分段文案切分
 │       │   ├── segments.ts         ←    单曲多段展开,等功率(sin / cos)音频交叉淡入淡出
 │       │   ├── audioSources.ts     ←    可解码音频来源判定
@@ -166,7 +171,7 @@ MRV_LAN_HOST=192.168.1.20 .venv/bin/python server.py
 ### 5. 预览与导出
 
 - 点击顶栏的 **STUDIO**,在工作台内打开 Remotion Studio(`http://127.0.0.1:3022`)。
-- 点击 **MP4**,在本机渲染 1080p、60 fps 的 MP4,输出到 `output/` 目录。顶栏控制台会实时输出进度日志,你可以随时中断。
+- 点击 **MP4**,在本机渲染 1080p、60 fps 的 MP4,输出到 `output/` 目录。顶栏控制台会实时输出进度日志,你可以随时中断。需要调优导出并发或编码参数时,可在启动前设置 `REMOTION_CONCURRENCY`、`REMOTION_JPEG_QUALITY`、`REMOTION_X264_PRESET`。
 
 ## 常用快捷键
 
@@ -183,16 +188,17 @@ MRV_LAN_HOST=192.168.1.20 .venv/bin/python server.py
 | `X` / `A`                            | 切换原画面与 FX / 新增片段(Track Edit)  |
 | `Z`                                  | 切换 Clip Zoom(Sequence Edit)           |
 | `F`                                  | 切换视频全屏                            |
+| `⌘/Ctrl + Z` / `⌘/Ctrl + Shift + Z`  | 撤销 / 重做(最多 50 步,连续输入自动合并) |
 | `⌘/Ctrl + S`                         | 保存                                    |
 
 ## 测试与开发
 
 ```bash
 # 修改 backend/schema.py 后,同步生成前端类型(web 与 remotion 各一份)
-python scripts/export_types.py
+.venv/bin/python scripts/export_types.py
 
 # 检查生成的类型是否落后于 schema(适合在 CI 或提交前运行)
-python scripts/export_types.py --check
+.venv/bin/python scripts/export_types.py --check
 
 # 运行快速测试:后端 API、Schema、Remotion TS 检查、Playwright E2E
 .venv/bin/pytest -v -m "not slow"
