@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { LyricsFile } from '../types';
 import type { ResolvedVisualParams } from '../utils/visualParams';
 import { buildWordsFromLine, clamp01, springStep } from '../components/FlowLyricsStage';
+import { VinylSleeveCover } from '../components/VinylSleeveCover';
 import { AudioDrivenEffect } from './AudioDrivenEffect';
 
 interface LyricStageEffectProps {
@@ -37,7 +38,15 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
 
-  const lines = lyrics?.lines || [];
+  const lines = useMemo(() => lyrics?.lines || [], [lyrics]);
+  const wordsByLine = useMemo(
+    () =>
+      lines.map((ln, i) => {
+        const nextLineTime = lines[i + 1]?.time ?? ln.time + 4.5;
+        return buildWordsFromLine(ln, nextLineTime);
+      }),
+    [lines],
+  );
   let activeIdx = 0;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].time <= currentMediaSec) {
@@ -91,101 +100,36 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
       }}
     >
       {hasVinylSleeve ? (
+        <VinylSleeveCover
+          coverUrl={coverUrl}
+          vinylDeg={(t * 24 * params.vinyl_speed) / 100}
+          sleeveSize={470}
+          discSize={446}
+          discLeft={230}
+          discTop={12}
+          spindleSize={22}
+          discShadow="-10px 24px 64px rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(255, 255, 255, 0.14)"
+          sleeveShadow="-18px 28px 75px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.22)"
+          sleevePosition="relative"
+        />
+      ) : (
         <div
           style={{
-            position: 'absolute',
-            left: 230,
-            top: 12,
-            width: 446,
-            height: 446,
-            borderRadius: '50%',
+            position: 'relative',
+            width: 470,
+            height: 470,
+            borderRadius: 22,
             overflow: 'hidden',
-            background:
-              'radial-gradient(circle, #141418 0%, #09090c 54%, #1d1d24 64%, #0b0b0e 76%, #1b1b22 88%, #08080a 100%)',
             boxShadow:
-              '-10px 24px 64px rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(255, 255, 255, 0.14)',
+              '-18px 28px 75px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.22)',
           }}
         >
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              borderRadius: '50%',
-              background:
-                'repeating-radial-gradient(circle at center, rgba(255, 255, 255, 0.05) 0px, rgba(255, 255, 255, 0.05) 1px, transparent 1px, transparent 5px)',
-              transform: `rotate(${((t * 24 * params.vinyl_speed) / 100).toFixed(2)}deg)`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <div
-              style={{
-                width: '38%',
-                height: '38%',
-                borderRadius: '50%',
-                overflow: 'hidden',
-                boxShadow:
-                  '0 0 0 4px rgba(10, 10, 14, 0.92), 0 0 0 6px rgba(255, 255, 255, 0.18)',
-              }}
-            >
-              <Img
-                src={coverUrl}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-            </div>
-          </div>
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              borderRadius: '50%',
-              background:
-                'conic-gradient(from 32deg, transparent 0deg, rgba(255, 255, 255, 0.12) 26deg, transparent 56deg, transparent 182deg, rgba(255, 255, 255, 0.08) 212deg, transparent 244deg)',
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              left: '50%',
-              top: '50%',
-              width: 22,
-              height: 22,
-              borderRadius: '50%',
-              transform: 'translate(-50%, -50%)',
-              backgroundColor: '#09090b',
-              border: '3px solid rgba(255, 255, 255, 0.36)',
-              boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.9)',
-            }}
+          <Img
+            src={coverUrl}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         </div>
-      ) : null}
-      <div
-        style={{
-          position: 'relative',
-          width: 470,
-          height: 470,
-          borderRadius: hasVinylSleeve ? 14 : 22,
-          overflow: 'hidden',
-          boxShadow:
-            '-18px 28px 75px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.22)',
-        }}
-      >
-        <Img
-          src={coverUrl}
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-        />
-        {hasVinylSleeve ? (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background:
-                'linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 2.5%, rgba(0, 0, 0, 0.18) 4%, transparent 8%, transparent 94%, rgba(0, 0, 0, 0.26) 100%)',
-            }}
-          />
-        ) : null}
-      </div>
+      )}
     </div>
   ) : null;
 
@@ -259,14 +203,19 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
             transformOrigin: 'center center',
           }}
         >
-          {lines.length > 0 ? (
+          {lines.length > 0 ? (() => {
+            const windowStart = Math.max(0, activeIdx - 6);
+            const windowEnd = Math.min(lines.length, activeIdx + 8);
+            const visibleLines = lines.slice(windowStart, windowEnd);
+            return (
             <div
               style={{
                 position: 'relative',
-                top: targetOffset,
+                top: targetOffset + windowStart * rowHeight,
               }}
             >
-              {lines.map((ln, lIdx) => {
+              {visibleLines.map((ln, offset) => {
+                const lIdx = windowStart + offset;
                 const dist = Math.abs(lIdx - activeIdx);
                 const isActive = lIdx === activeIdx;
                 const centerY = targetOffset + (lIdx + 0.5) * rowHeight;
@@ -278,10 +227,7 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
                     params.stage_context_opacity) /
                     100,
                 );
-                const nextLineTime = lines[lIdx + 1]?.time ?? ln.time + 4.5;
-                const activeWords = isActive
-                  ? buildWordsFromLine(ln, nextLineTime)
-                  : null;
+                const activeWords = isActive ? wordsByLine[lIdx] : null;
 
                 return (
                   <div
@@ -376,7 +322,8 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
                 );
               })}
             </div>
-          ) : (
+            );
+          })() : (
             <div
               style={{
                 height: '100%',

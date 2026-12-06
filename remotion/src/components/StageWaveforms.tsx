@@ -82,7 +82,8 @@ export const AuraWaveform: React.FC<{
     const d = `M${coords.join(' L')}`;
     return (
       <svg aria-hidden="true" data-testid="aura-waveform" data-wave-style="sharp_pulse" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
-        <path d={d} fill="none" stroke="#cfe8ff" strokeWidth={7} opacity={Math.min(0.85, 0.38 * glow)} strokeLinejoin="miter" strokeMiterlimit={4} style={{ filter: 'blur(5px)' }} />
+        <path d={d} fill="none" stroke="#cfe8ff" strokeWidth={14} opacity={Math.min(0.4, 0.16 * glow)} strokeLinejoin="miter" strokeMiterlimit={4} />
+        <path d={d} fill="none" stroke="#cfe8ff" strokeWidth={7} opacity={Math.min(0.65, 0.32 * glow)} strokeLinejoin="miter" strokeMiterlimit={4} />
         <path d={d} fill="none" stroke="#ffffff" strokeWidth={2.6} opacity={0.96} strokeLinejoin="miter" strokeMiterlimit={4} />
       </svg>
     );
@@ -103,10 +104,11 @@ export const AuraWaveform: React.FC<{
     const lowerPts = upperPts.map(pt => ({ x: pt.x, y: center + (center - pt.y) }));
     const upperPath = createSmoothSvgPath({ points: upperPts });
     const lowerPath = createSmoothSvgPath({ points: lowerPts });
+    const combinedGlowPath = upperPath + lowerPath;
     return (
       <svg aria-hidden="true" data-testid="aura-waveform" data-wave-style="dual_mirror" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
-        <path d={upperPath} fill="none" stroke="#a5d8ff" strokeWidth={9} opacity={Math.min(0.85, 0.36 * glow)} style={{ filter: 'blur(6px)' }} />
-        <path d={lowerPath} fill="none" stroke="#a5d8ff" strokeWidth={9} opacity={Math.min(0.85, 0.36 * glow)} style={{ filter: 'blur(6px)' }} />
+        <path d={combinedGlowPath} fill="none" stroke="#a5d8ff" strokeWidth={18} opacity={Math.min(0.35, 0.14 * glow)} strokeLinejoin="round" />
+        <path d={combinedGlowPath} fill="none" stroke="#a5d8ff" strokeWidth={9} opacity={Math.min(0.6, 0.28 * glow)} strokeLinejoin="round" />
         <path d={upperPath} fill="none" stroke="#ffffff" strokeWidth={2.4} opacity={0.94} strokeLinejoin="round" />
         <path d={lowerPath} fill="none" stroke="#d8f0ff" strokeWidth={2.2} opacity={0.78} strokeLinejoin="round" />
       </svg>
@@ -131,7 +133,8 @@ export const AuraWaveform: React.FC<{
 
   return (
     <svg aria-hidden="true" data-testid="aura-waveform" data-wave-style="smooth_aura" width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
-      <path d={path} fill="none" stroke="#87c6ff" strokeWidth={16} opacity={Math.min(1, 0.48 * glow)} style={{ filter: 'blur(10px)' }} />
+      <path d={path} fill="none" stroke="#87c6ff" strokeWidth={28} opacity={Math.min(0.35, 0.14 * glow)} strokeLinejoin="round" />
+      <path d={path} fill="none" stroke="#87c6ff" strokeWidth={14} opacity={Math.min(0.6, 0.28 * glow)} strokeLinejoin="round" />
       <path d={path} fill="none" stroke="#a5dbe9" strokeWidth={5} opacity={0.64} strokeLinejoin="round" />
       <path d={path} fill="none" stroke="#f0ffff" strokeWidth={2.4} strokeLinejoin="round" />
     </svg>
@@ -178,7 +181,8 @@ export const HudSpectrum: React.FC<{ spectrum: number[]; sampleRate: number; amp
       style={{ position: 'absolute', left: '50%', bottom: 218, transform: 'translateX(-50%)', pointerEvents: 'none' }}
     >
       <path d={`M0,44H${width}M0,${center}H${width}M0,180H${width}`} stroke="#38bdf8" strokeOpacity={0.34} strokeDasharray="4 8" />
-      <path d={upper + lower} fill="none" stroke="#38bdf8" strokeWidth={10} opacity={Math.min(1, 0.35 * glow)} style={{ filter: 'blur(7px)' }} />
+      <path d={upper + lower} fill="none" stroke="#38bdf8" strokeWidth={18} opacity={Math.min(0.32, 0.13 * glow)} />
+      <path d={upper + lower} fill="none" stroke="#38bdf8" strokeWidth={10} opacity={Math.min(0.55, 0.26 * glow)} />
       <path d={upper} fill="none" stroke="#7fe9ff" strokeWidth={5} opacity={0.9} />
       <path d={lower} fill="none" stroke="#749fff" strokeWidth={5} opacity={0.67} />
     </svg>
@@ -267,8 +271,10 @@ export const RadialSpectrum: React.FC<{
       }}
     >
       <circle cx={half} cy={half} r={innerRadius - 2} fill="none" stroke="rgba(255, 255, 255, 0.16)" strokeWidth={1.5} strokeDasharray="4 8" />
-      <path d={closedHalo} fill="none" stroke="#ff7a3d" strokeWidth={12} opacity={Math.min(1, 0.28 * glow)} style={{ filter: 'blur(12px)' }} />
-      <path d={outerLines.join('')} fill="none" stroke="#ff7a3d" strokeWidth={7} strokeLinecap="round" opacity={Math.min(1, 0.34 * glow)} style={{ filter: 'blur(5px)' }} />
+      <path d={closedHalo} fill="none" stroke="#ff7a3d" strokeWidth={24} opacity={Math.min(0.24, 0.1 * glow)} strokeLinejoin="round" />
+      <path d={closedHalo} fill="none" stroke="#ff7a3d" strokeWidth={12} opacity={Math.min(0.4, 0.18 * glow)} strokeLinejoin="round" />
+      <path d={outerLines.join('')} fill="none" stroke="#ff7a3d" strokeWidth={13} strokeLinecap="round" opacity={Math.min(0.28, 0.13 * glow)} />
+      <path d={outerLines.join('')} fill="none" stroke="#ff7a3d" strokeWidth={7} strokeLinecap="round" opacity={Math.min(0.5, 0.24 * glow)} />
       <path d={outerLines.join('')} fill="none" stroke="#fff2e6" strokeWidth={3.4} strokeLinecap="round" opacity={0.92} />
       <path d={innerLines.join('')} fill="none" stroke="#7fe9ff" strokeWidth={2.2} strokeLinecap="round" opacity={0.62} />
     </svg>
@@ -292,6 +298,38 @@ export const LedVuMatrix: React.FC<{
   const cellW = (width - padX * 2 - colGap * (cols - 1)) / cols;
   const cellH = (height - padY * 2 - rowGap * (rows - 1)) / rows;
   const bands = logarithmicBands(spectrum, sampleRate, cols, 45, 12000);
+
+  const unlitPaths: string[] = [];
+  const greenPaths: string[] = [];
+  const amberPaths: string[] = [];
+  const redPaths: string[] = [];
+  const r = Math.min(2.5, cellW / 2, cellH / 2);
+  const wInner = (cellW - 2 * r).toFixed(1);
+  const hInner = (cellH - 2 * r).toFixed(1);
+  const rStr = r.toFixed(1);
+
+  for (let col = 0; col < bands.length; col++) {
+    const level = Math.min(1, bands[col] * amplitude);
+    const litCount = Math.round(level * rows);
+    const peakRow = Math.min(rows - 1, Math.max(litCount, Math.ceil(level * rows)));
+    const x = padX + col * (cellW + colGap);
+    const xStart = (x + r).toFixed(1);
+    for (let row = 0; row < rows; row++) {
+      const y = height - padY - (row + 1) * cellH - row * rowGap;
+      const cmd = `M${xStart},${y.toFixed(1)}h${wInner}a${rStr},${rStr} 0 0 1 ${rStr},${rStr}v${hInner}a${rStr},${rStr} 0 0 1 -${rStr},${rStr}h-${wInner}a${rStr},${rStr} 0 0 1 -${rStr},-${rStr}v-${hInner}a${rStr},${rStr} 0 0 1 ${rStr},-${rStr}z`;
+      const isLit = row < litCount;
+      const isPeak = litCount > 0 && row === peakRow;
+      if (!isLit && !isPeak) {
+        unlitPaths.push(cmd);
+      } else if (row >= rows - 2) {
+        redPaths.push(cmd);
+      } else if (row >= rows - 5) {
+        amberPaths.push(cmd);
+      } else {
+        greenPaths.push(cmd);
+      }
+    }
+  }
 
   return (
     <svg
@@ -318,34 +356,10 @@ export const LedVuMatrix: React.FC<{
         stroke="rgba(255, 255, 255, 0.14)"
         strokeWidth={1.5}
       />
-      {bands.map((rawLevel, col) => {
-        const level = Math.min(1, rawLevel * amplitude);
-        const litCount = Math.round(level * rows);
-        const peakRow = Math.min(rows - 1, Math.max(litCount, Math.ceil(level * rows)));
-        const x = padX + col * (cellW + colGap);
-        return Array.from({ length: rows }, (_, row) => {
-          const y = height - padY - (row + 1) * cellH - row * rowGap;
-          const isLit = row < litCount;
-          const isPeak = litCount > 0 && row === peakRow;
-          const fill = row >= rows - 2
-            ? '#ff5a1f'
-            : row >= rows - 5
-              ? '#fbbf24'
-              : '#34d399';
-          return (
-            <rect
-              key={`${col}-${row}`}
-              x={x}
-              y={y}
-              width={cellW}
-              height={cellH}
-              rx={2.5}
-              fill={isLit || isPeak ? fill : 'rgba(255, 255, 255, 0.08)'}
-              opacity={isLit ? 0.92 : isPeak ? 0.98 : 1}
-            />
-          );
-        });
-      })}
+      {unlitPaths.length > 0 && <path d={unlitPaths.join('')} fill="rgba(255, 255, 255, 0.08)" />}
+      {greenPaths.length > 0 && <path d={greenPaths.join('')} fill="#34d399" opacity={0.93} />}
+      {amberPaths.length > 0 && <path d={amberPaths.join('')} fill="#fbbf24" opacity={0.93} />}
+      {redPaths.length > 0 && <path d={redPaths.join('')} fill="#ff5a1f" opacity={0.95} />}
     </svg>
   );
 };
@@ -416,7 +430,8 @@ export const NeonRibbons: React.FC<{
         const path = createSmoothSvgPath({ points });
         return (
           <g key={layerIdx}>
-            <path d={path} fill="none" stroke={layer.color} strokeWidth={layer.glow} opacity={Math.min(1, 0.3 * glow)} style={{ filter: 'blur(11px)' }} />
+            <path d={path} fill="none" stroke={layer.color} strokeWidth={layer.glow * 2.1} opacity={Math.min(0.26, 0.11 * glow)} strokeLinecap="round" />
+            <path d={path} fill="none" stroke={layer.color} strokeWidth={layer.glow} opacity={Math.min(0.45, 0.22 * glow)} strokeLinecap="round" />
             <path d={path} fill="none" stroke={layer.color} strokeWidth={layer.width} opacity={0.9} strokeLinecap="round" />
           </g>
         );

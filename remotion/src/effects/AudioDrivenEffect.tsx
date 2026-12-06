@@ -8,6 +8,10 @@ import {
 import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
 import { canDecodeAudioUrl } from '../utils/audioSources';
 import {
+  useAudioAnalysisContext,
+  type SpectrumRequest,
+} from '../utils/audioAnalysisContext';
+import {
   AuraWaveform,
   HudSpectrum,
   LedVuMatrix,
@@ -64,6 +68,7 @@ const AudioDrivenEffectLayers: React.FC<
   AudioDrivenEffectProps & {
     audioData: MediaUtilsAudioData | null;
     dataOffsetInSeconds: number;
+    getSpectrum?: (req: SpectrumRequest) => number[];
   }
 > = ({
   mode,
@@ -72,6 +77,7 @@ const AudioDrivenEffectLayers: React.FC<
   children,
   audioData,
   dataOffsetInSeconds,
+  getSpectrum,
   params = defaultVisualParams,
   animateBeat = false,
   float3d = false,
@@ -91,15 +97,22 @@ const AudioDrivenEffectLayers: React.FC<
   let frequencies: number[] = [];
 
   if (audioData && mode !== 'glitch' && mode !== 'overlays') {
-    frequencies = visualizeAudio({
-      fps,
-      frame: audioFrame,
-      audioData,
-      numberOfSamples: 128,
-      optimizeFor: 'speed',
-      smoothing: true,
-      dataOffsetInSeconds,
-    });
+    frequencies = getSpectrum
+      ? getSpectrum({
+          frame: audioFrame,
+          numberOfSamples: 128,
+          optimizeFor: 'speed',
+          smoothing: true,
+        })
+      : visualizeAudio({
+          fps,
+          frame: audioFrame,
+          audioData,
+          numberOfSamples: 128,
+          optimizeFor: 'speed',
+          smoothing: true,
+          dataOffsetInSeconds,
+        });
     const bassSlice = frequencies.slice(0, 6);
     const midSlice = frequencies.slice(6, 28);
     const bassAvg =
@@ -130,15 +143,22 @@ const AudioDrivenEffectLayers: React.FC<
     (showWave && Math.round(params.wave_style) === 1);
   const hudSpectrum =
     needsHudSpectrum && audioData && waveform && waveform.length >= spectrumSize * 2
-      ? visualizeAudio({
-          fps,
-          frame: audioFrame,
-          audioData,
-          numberOfSamples: spectrumSize,
-          optimizeFor: 'speed',
-          smoothing: false,
-          dataOffsetInSeconds,
-        })
+      ? getSpectrum
+        ? getSpectrum({
+            frame: audioFrame,
+            numberOfSamples: spectrumSize,
+            optimizeFor: 'speed',
+            smoothing: false,
+          })
+        : visualizeAudio({
+            fps,
+            frame: audioFrame,
+            audioData,
+            numberOfSamples: spectrumSize,
+            optimizeFor: 'speed',
+            smoothing: false,
+            dataOffsetInSeconds,
+          })
       : [];
 
   if (mode === 'overlays') {
@@ -294,11 +314,22 @@ const AudioDrivenEffectLayers: React.FC<
 };
 
 export const AudioDrivenEffect: React.FC<AudioDrivenEffectProps> = (props) => {
+  const ctx = useAudioAnalysisContext();
   if (!canDecodeAudioUrl(props.audioSrc)) {
     if (props.mode === 'waveform_aura' || props.mode === 'cyber_hud') {
       return <AudioDrivenEffectLayers {...props} audioData={null} dataOffsetInSeconds={0} />;
     }
     return <AbsoluteFill>{props.children}</AbsoluteFill>;
+  }
+  if (ctx && ctx.audioSrc === props.audioSrc && ctx.startSec === props.startSec) {
+    return (
+      <AudioDrivenEffectLayers
+        {...props}
+        audioData={ctx.audioData}
+        dataOffsetInSeconds={ctx.dataOffsetInSeconds}
+        getSpectrum={ctx.getSpectrum}
+      />
+    );
   }
   return <AudioDrivenEffectInner {...props} />;
 };

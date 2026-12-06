@@ -18,6 +18,8 @@ import {
   resolveAssetUrl,
 } from '../utils/time';
 import { createAudioEnvelope } from '../utils/audioEnvelope';
+import { AudioAnalysisProvider } from '../utils/audioAnalysisContext';
+import { resolveEffectsState } from '../effects/registry';
 import { BackgroundBlur, IntroCard, PagedCopy } from './IntroCard';
 import { MediaLayers, WakeOverlay, WarningOverlay, computeWakeEnvelope, isActiveSpan, spanFade, type WakeStyle } from './SegmentOverlays';
 import { getIntroFrames, type TimedOverlay, type TimedOutro, type TimedWarning } from '../utils/segments';
@@ -61,7 +63,10 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   meterMix,
   hudOverrides,
 }) => {
-  const hud = resolveHudStyle(song, playlistHud, hudOverrides);
+  const hud = useMemo(
+    () => resolveHudStyle(song, playlistHud, hudOverrides),
+    [song, playlistHud, hudOverrides],
+  );
   const frame = useCurrentFrame();
   const { fps, height, durationInFrames } = useVideoConfig();
   const reasonLineHeight = hud.reasonFontSize * 1.4;
@@ -279,9 +284,39 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   }, [lyrics, currentMediaSec]);
   const activeLyric = lyrics?.lines?.[lyricIndex] ?? null;
 
-  const computeVolume = createAudioEnvelope(durationInFrames, audioInFrames, audioOutFrames);
+  const computeVolume = useMemo(
+    () => createAudioEnvelope(durationInFrames, audioInFrames, audioOutFrames),
+    [durationInFrames, audioInFrames, audioOutFrames],
+  );
+
+  const isCoverMode = song.media_source === 'netease_cover' || Boolean(!videoUrl && audioUrl);
+  const shouldAnalyzeAudio = useMemo(() => {
+    if (!mediaAudioUrl) return false;
+    if (hud.showBottomBar && hud.showSpectrum) return true;
+    const state = resolveEffectsState(visualEffect, visualModifiers ?? [], isCoverMode);
+    if (
+      state.hasBeatPulse ||
+      state.hasGlitch ||
+      state.showAudioOverlays ||
+      state.activeModifiers.has('spectrum_terrain')
+    ) {
+      return true;
+    }
+    return (
+      state.resolvedEffect === 'spectrum_terrain' ||
+      state.resolvedEffect === 'vinyl_spin' ||
+      state.resolvedEffect === 'cyber_hud' ||
+      state.resolvedEffect === 'waveform_aura' ||
+      state.resolvedEffect === 'flow_lyrics'
+    );
+  }, [mediaAudioUrl, hud.showBottomBar, hud.showSpectrum, visualEffect, visualModifiers, isCoverMode]);
 
   return (
+    <AudioAnalysisProvider
+      audioSrc={mediaAudioUrl}
+      startSec={startSec}
+      enabled={shouldAnalyzeAudio}
+    >
     <AbsoluteFill style={{ backgroundColor: '#000000', isolation: 'isolate', overflow: 'hidden' }}>
       <BackgroundBlur strength={frame >= introFrames ? blurStrength : 0} dim={Math.max(outroOpacity * 0.48, blurTextFade * 0.42, wake.dim)}>
         <AbsoluteFill style={wake.scale !== 1 ? { transform: `scale(${wake.scale.toFixed(4)})` } : undefined}>
@@ -294,7 +329,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
             coverUrl={coverUrl}
             lyrics={lyrics}
             currentMediaSec={currentMediaSec}
-            isCoverMode={song.media_source === 'netease_cover' || Boolean(!videoUrl && audioUrl)}
+            isCoverMode={isCoverMode}
             hasVideo={Boolean(videoUrl) && song.media_source !== 'netease_cover'}
           >
             {videoUrl ? (
@@ -439,5 +474,6 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         <PagedCopy text={outro.outro.text} frame={frame - outro.from} frames={outro.to - outro.from} />
       )}
     </AbsoluteFill>
+    </AudioAnalysisProvider>
   );
 };

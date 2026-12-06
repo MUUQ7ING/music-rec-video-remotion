@@ -55,11 +55,42 @@ async function getBundle() {
   }
 }
 
+const VALID_X264_PRESETS = new Set([
+  'ultrafast',
+  'superfast',
+  'veryfast',
+  'faster',
+  'fast',
+  'medium',
+  'slow',
+  'slower',
+  'veryslow',
+]);
+
+function parseRenderEnv() {
+  const rawConcurrency = process.env.REMOTION_CONCURRENCY?.trim();
+  const parsedConcurrency = rawConcurrency ? Number.parseInt(rawConcurrency, 10) : NaN;
+  const concurrency =
+    Number.isFinite(parsedConcurrency) && parsedConcurrency > 0 ? parsedConcurrency : undefined;
+
+  const rawJpegQuality = process.env.REMOTION_JPEG_QUALITY?.trim();
+  const parsedJpegQuality = rawJpegQuality ? Number.parseInt(rawJpegQuality, 10) : NaN;
+  const jpegQuality = Number.isFinite(parsedJpegQuality)
+    ? Math.max(1, Math.min(100, parsedJpegQuality))
+    : 80;
+
+  const rawPreset = process.env.REMOTION_X264_PRESET?.trim().toLowerCase();
+  const x264Preset = rawPreset && VALID_X264_PRESETS.has(rawPreset) ? rawPreset : 'medium';
+
+  return { concurrency, jpegQuality, x264Preset };
+}
+
 try {
   const inputProps = JSON.parse(readFileSync(propsFile, 'utf8'));
   const serveUrl = await getBundle();
   const chromiumOptions = { gl: 'angle' };
   const composition = await selectComposition({ serveUrl, id: 'MusicRecVideo', inputProps, chromiumOptions });
+  const { concurrency, jpegQuality, x264Preset } = parseRenderEnv();
   let emittedPercent = -1;
   await renderMedia({
     serveUrl,
@@ -67,6 +98,9 @@ try {
     inputProps,
     codec: 'h264',
     imageFormat: 'jpeg',
+    jpegQuality,
+    x264Preset,
+    ...(concurrency ? { concurrency } : {}),
     chromiumOptions,
     outputLocation,
     overwrite: true,

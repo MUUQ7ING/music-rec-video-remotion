@@ -8,7 +8,9 @@ import {
 import { useWindowedAudioData, visualizeAudio } from '@remotion/media-utils';
 import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
 import { canDecodeAudioUrl } from '../utils/audioSources';
+import { useAudioAnalysisContext } from '../utils/audioAnalysisContext';
 import { BackgroundParticles } from './BackgroundParticles';
+import { VinylSleeveCover } from './VinylSleeveCover';
 
 interface AudioCoverStageProps {
   audioSrc?: string;
@@ -169,98 +171,17 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
             willChange: 'transform',
           }}
         >
-          <div
-            style={{
-              position: 'absolute',
-              left: 280,
-              top: 12,
-              width: 516,
-              height: 516,
-              borderRadius: '50%',
-              overflow: 'hidden',
-              background:
-                'radial-gradient(circle, #141418 0%, #09090c 54%, #1d1d24 64%, #0b0b0e 76%, #1b1b22 88%, #08080a 100%)',
-              boxShadow: `0 24px 68px rgba(0, 0, 0, 0.8), 0 0 ${Math.round(16 + beat * 32)}px rgba(255, 255, 255, ${(0.08 + beat * 0.18).toFixed(2)}), 0 0 0 2px rgba(255, 255, 255, 0.14)`,
-            }}
-          >
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                borderRadius: '50%',
-                background:
-                  'repeating-radial-gradient(circle at center, rgba(255, 255, 255, 0.05) 0px, rgba(255, 255, 255, 0.05) 1px, transparent 1px, transparent 5px)',
-                transform: `rotate(${vinylDeg.toFixed(2)}deg)`,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <div
-                style={{
-                  width: '38%',
-                  height: '38%',
-                  borderRadius: '50%',
-                  overflow: 'hidden',
-                  boxShadow: '0 0 0 4px rgba(10, 10, 14, 0.92), 0 0 0 6px rgba(255, 255, 255, 0.18)',
-                }}
-              >
-                <Img
-                  src={coverUrl}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-              </div>
-            </div>
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                borderRadius: '50%',
-                background:
-                  'conic-gradient(from 32deg, transparent 0deg, rgba(255, 255, 255, 0.12) 26deg, transparent 56deg, transparent 182deg, rgba(255, 255, 255, 0.08) 212deg, transparent 244deg)',
-              }}
-            />
-            <div
-              style={{
-                position: 'absolute',
-                left: '50%',
-                top: '50%',
-                width: 24,
-                height: 24,
-                borderRadius: '50%',
-                transform: 'translate(-50%, -50%)',
-                backgroundColor: '#09090b',
-                border: '3px solid rgba(255, 255, 255, 0.36)',
-                boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.9)',
-              }}
-            />
-          </div>
-
-          <div
-            style={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              width: 540,
-              height: 540,
-              borderRadius: 14,
-              overflow: 'hidden',
-              boxShadow: `16px 26px 72px rgba(0, 0, 0, 0.84), 0 0 ${Math.round(18 + beat * 34)}px rgba(255, 255, 255, ${(0.1 + beat * 0.2).toFixed(2)}), 0 0 0 1px rgba(255, 255, 255, 0.22)`,
-            }}
-          >
-            <Img
-              src={coverUrl}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                background:
-                  'linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 2.5%, rgba(0, 0, 0, 0.18) 4%, transparent 8%, transparent 94%, rgba(0, 0, 0, 0.26) 100%)',
-              }}
-            />
-          </div>
+          <VinylSleeveCover
+            coverUrl={coverUrl}
+            vinylDeg={vinylDeg}
+            sleeveSize={540}
+            discSize={516}
+            discLeft={280}
+            discTop={12}
+            spindleSize={24}
+            discShadow={`0 24px 68px rgba(0, 0, 0, 0.8), 0 0 ${Math.round(16 + beat * 32)}px rgba(255, 255, 255, ${(0.08 + beat * 0.18).toFixed(2)}), 0 0 0 2px rgba(255, 255, 255, 0.14)`}
+            sleeveShadow={`16px 26px 72px rgba(0, 0, 0, 0.84), 0 0 ${Math.round(18 + beat * 34)}px rgba(255, 255, 255, ${(0.1 + beat * 0.2).toFixed(2)}), 0 0 0 1px rgba(255, 255, 255, 0.22)`}
+          />
         </div>
       ) : coverUrl ? (
         <div
@@ -350,6 +271,28 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   );
 };
 
+function computeStageEnergies(frequencies: number[]): {
+  bassEnergy: number;
+  midEnergy: number;
+  highEnergy: number;
+} {
+  if (frequencies.length === 0) {
+    return { bassEnergy: 0, midEnergy: 0, highEnergy: 0 };
+  }
+  const avgRange = (from: number, to: number) => {
+    const end = Math.min(to, frequencies.length);
+    if (end <= from) return 0;
+    let sum = 0;
+    for (let i = from; i < end; i++) sum += frequencies[i];
+    return sum / (end - from);
+  };
+  return {
+    bassEnergy: Math.min(1, Math.pow(avgRange(0, 6) * 1.9, 0.72)),
+    midEnergy: Math.min(1, Math.pow(avgRange(6, 28) * 2.4, 0.72)),
+    highEnergy: Math.min(1, Math.pow(avgRange(28, 72) * 3.2, 0.75)),
+  };
+}
+
 const AudioCoverStageWithAudio: React.FC<AudioCoverStageProps> = (props) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -362,47 +305,46 @@ const AudioCoverStageWithAudio: React.FC<AudioCoverStageProps> = (props) => {
     windowInSeconds: 30,
   });
 
-  let bassEnergy = 0;
-  let midEnergy = 0;
-  let highEnergy = 0;
-
-  if (audioData) {
-    const frequencies = visualizeAudio({
-      fps,
-      frame: audioFrame,
-      audioData,
-      numberOfSamples: 128,
-      optimizeFor: 'speed',
-      smoothing: true,
-      dataOffsetInSeconds,
-    });
-
-    const avgRange = (from: number, to: number) => {
-      const slice = frequencies.slice(from, to);
-      if (slice.length === 0) return 0;
-      return slice.reduce((acc, v) => acc + v, 0) / slice.length;
-    };
-
-    bassEnergy = Math.min(1, Math.pow(avgRange(0, 6) * 1.9, 0.72));
-    midEnergy = Math.min(1, Math.pow(avgRange(6, 28) * 2.4, 0.72));
-    highEnergy = Math.min(1, Math.pow(avgRange(28, 72) * 3.2, 0.75));
-  }
+  const energies = audioData
+    ? computeStageEnergies(
+        visualizeAudio({
+          fps,
+          frame: audioFrame,
+          audioData,
+          numberOfSamples: 128,
+          optimizeFor: 'speed',
+          smoothing: true,
+          dataOffsetInSeconds,
+        }),
+      )
+    : { bassEnergy: 0, midEnergy: 0, highEnergy: 0 };
 
   return (
     <AudioCoverStageBase
       {...props}
-      bassEnergy={bassEnergy}
-      midEnergy={midEnergy}
-      highEnergy={highEnergy}
+      {...energies}
     />
   );
 };
 
 export const AudioCoverStage: React.FC<AudioCoverStageProps> = (props) => {
+  const ctx = useAudioAnalysisContext();
   const shouldReadAudio = Boolean(
     canDecodeAudioUrl(props.audioSrc) && (props.animateBeat || props.showParticles)
   );
   if (shouldReadAudio) {
+    if (ctx && ctx.audioSrc === props.audioSrc && ctx.startSec === props.startSec) {
+      const energies = ctx.audioData
+        ? computeStageEnergies(
+            ctx.getSpectrum({
+              numberOfSamples: 128,
+              optimizeFor: 'speed',
+              smoothing: true,
+            }),
+          )
+        : { bassEnergy: 0, midEnergy: 0, highEnergy: 0 };
+      return <AudioCoverStageBase {...props} {...energies} />;
+    }
     return <AudioCoverStageWithAudio {...props} />;
   }
   return (

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { IntroConfig } from '../types';
 import { computeIntroTiming, resolveAssetUrl } from '../utils/time';
@@ -35,40 +35,44 @@ export const PagedCopy: React.FC<{
   timings?: number[];
 }> = ({ text, frame, frames, mode = 'auto', timings }) => {
   const { fps } = useVideoConfig();
-  const { pages, pageWeights } = computeIntroTiming(text, false, frames / fps);
-  if (!pages.length || frame < 0 || frame >= frames) return null;
+  const slices = useMemo(() => {
+    const { pages, pageWeights } = computeIntroTiming(text, false, frames / fps);
+    const computed: Array<{ page: string; start: number; end: number }> = [];
+    if (!pages.length) return computed;
+    if (mode === 'manual') {
+      const starts = pages.map((_, index) => {
+        const raw = timings?.[index];
+        return typeof raw === 'number' && Number.isFinite(raw)
+          ? Math.max(0, Math.round(raw * fps))
+          : Math.round((index / pages.length) * frames);
+      });
+      for (let i = 1; i < starts.length; i++) {
+        if (starts[i] < starts[i - 1]) starts[i] = starts[i - 1];
+      }
+      for (let i = 0; i < pages.length; i++) {
+        const start = starts[i];
+        const end = i === pages.length - 1 ? frames : Math.min(frames, starts[i + 1]);
+        if (end > start) {
+          computed.push({ page: pages[i], start, end });
+        }
+      }
+    } else {
+      const weightSum = pageWeights.reduce((total, weight) => total + weight, 0) || 1;
+      let start = 0;
+      let cumulativeWeight = 0;
+      for (const [index, page] of pages.entries()) {
+        cumulativeWeight += pageWeights[index];
+        const end = index === pages.length - 1 ? frames : Math.round(cumulativeWeight * frames / weightSum);
+        if (end > start) {
+          computed.push({ page, start, end });
+        }
+        start = end;
+      }
+    }
+    return computed;
+  }, [text, frames, fps, mode, timings]);
 
-  const slices: Array<{ page: string; start: number; end: number }> = [];
-  if (mode === 'manual') {
-    const starts = pages.map((_, index) => {
-      const raw = timings?.[index];
-      return typeof raw === 'number' && Number.isFinite(raw)
-        ? Math.max(0, Math.round(raw * fps))
-        : Math.round((index / pages.length) * frames);
-    });
-    for (let i = 1; i < starts.length; i++) {
-      if (starts[i] < starts[i - 1]) starts[i] = starts[i - 1];
-    }
-    for (let i = 0; i < pages.length; i++) {
-      const start = starts[i];
-      const end = i === pages.length - 1 ? frames : Math.min(frames, starts[i + 1]);
-      if (end > start) {
-        slices.push({ page: pages[i], start, end });
-      }
-    }
-  } else {
-    const weightSum = pageWeights.reduce((total, weight) => total + weight, 0) || 1;
-    let start = 0;
-    let cumulativeWeight = 0;
-    for (const [index, page] of pages.entries()) {
-      cumulativeWeight += pageWeights[index];
-      const end = index === pages.length - 1 ? frames : Math.round(cumulativeWeight * frames / weightSum);
-      if (end > start) {
-        slices.push({ page, start, end });
-      }
-      start = end;
-    }
-  }
+  if (!slices.length || frame < 0 || frame >= frames) return null;
 
   for (const { page, start, end } of slices) {
     if (frame < start || frame >= end) continue;

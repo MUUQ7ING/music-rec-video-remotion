@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import {
   TransitionSeries,
@@ -89,13 +89,15 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
   const { fps } = useVideoConfig();
   const intro = playlist.intro;
   const hasIntro = Boolean(intro?.enabled && intro?.text?.trim());
-  const segments = expandPlaylistSegments(playlist, fps);
+  const segments = useMemo(
+    () => expandPlaylistSegments(playlist, fps),
+    [playlist, fps],
+  );
 
   return (
     <AbsoluteFill
       style={{
         backgroundColor: '#000000',
-        translate: '1px 0px'
       }}
     >
       <TransitionSeries>

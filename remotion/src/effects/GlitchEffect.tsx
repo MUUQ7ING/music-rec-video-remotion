@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { AbsoluteFill, random, useCurrentFrame, useVideoConfig } from 'remotion';
 import { visualizeAudio, type MediaUtilsAudioData } from '@remotion/media-utils';
 import type { ResolvedVisualParams } from '../utils/visualParams';
@@ -20,10 +20,15 @@ export const GlitchEffect: React.FC<GlitchEffectProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { fps, height } = useVideoConfig();
+  const reactId = useId();
+  const filterId = `vhs-tear-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
+  const bassCache = new Map<number, number>();
   const getBassAt = (f: number): number => {
     if (!audioData) return 0;
     const clampedF = Math.max(0, f);
+    const cached = bassCache.get(clampedF);
+    if (cached !== undefined) return cached;
     const fr = visualizeAudio({
       fps,
       frame: clampedF,
@@ -33,9 +38,13 @@ export const GlitchEffect: React.FC<GlitchEffectProps> = ({
       smoothing: false,
       dataOffsetInSeconds,
     });
-    const slice = fr.slice(0, 4);
-    const avg = slice.reduce((s, v) => s + v, 0) / Math.max(1, slice.length);
-    return Math.min(1, Math.pow(avg * 1.8, 0.75));
+    let sum = 0;
+    const count = Math.min(4, fr.length);
+    for (let i = 0; i < count; i++) sum += fr[i];
+    const avg = count > 0 ? sum / count : 0;
+    const value = Math.min(1, Math.pow(avg * 1.8, 0.75));
+    bassCache.set(clampedF, value);
+    return value;
   };
 
   const glitchStyle = Math.round(params.glitch_style);
@@ -55,7 +64,6 @@ export const GlitchEffect: React.FC<GlitchEffectProps> = ({
     const fineScale = Math.max(0, (64 + bassBoost * 36) * intensity);
     const seedMain = (Math.floor(frame / 2) % 97) + 1;
     const seedFine = ((frame * 3) % 131) + 1;
-    const filterId = `vhs-tear-${frame % 10000}`;
 
     const snowLines =
       intensity > 0.05
@@ -239,14 +247,22 @@ export const GlitchEffect: React.FC<GlitchEffectProps> = ({
   const sens = Math.max(0.25, params.glitch_sensitivity / 100);
   const minLevel = 0.58 / sens;
   const minDelta = 0.25 / sens;
+  const rawTransientCache = new Map<number, boolean>();
   const isRawTransient = (f: number): boolean => {
+    const cached = rawTransientCache.get(f);
+    if (cached !== undefined) return cached;
     const curr = getBassAt(f);
-    if (curr < minLevel) return false;
-    const prev = getBassAt(f - 1);
-    if (curr < prev) return false;
-    const baseline =
-      (getBassAt(f - 3) + getBassAt(f - 4) + getBassAt(f - 5) + getBassAt(f - 6)) / 4;
-    return curr - baseline > minDelta;
+    let result = false;
+    if (curr >= minLevel) {
+      const prev = getBassAt(f - 1);
+      if (curr >= prev) {
+        const baseline =
+          (getBassAt(f - 3) + getBassAt(f - 4) + getBassAt(f - 5) + getBassAt(f - 6)) / 4;
+        result = curr - baseline > minDelta;
+      }
+    }
+    rawTransientCache.set(f, result);
+    return result;
   };
 
   const isHitStart = (f: number): boolean => {
