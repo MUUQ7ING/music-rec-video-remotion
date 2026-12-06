@@ -148,3 +148,58 @@ def test_hud_style_roundtrip_and_validation(tmp_path):
 
     with pytest.raises(ValidationError):
         HudStyleParams(bar_opacity=150)
+
+
+def test_beat_sync_schema_fields_roundtrip_and_validation(tmp_path):
+    import pytest
+    from pydantic import ValidationError
+    from backend.schema import PaletteConfig, VisualParams
+
+    target = tmp_path / "playlist.json"
+    pl = PlaylistConfig(
+        transition=TransitionConfig(
+            video_style="cross_dissolve",
+            video_beats=2.0,
+            audio_beats=4.0,
+            bass_swap=True,
+            sfx="riser_impact",
+        ),
+        songs=[
+            SongItem(
+                title="Beat Song",
+                artist="Producer",
+                beat_path="processed/beats/beat1.json",
+                bpm=124.0,
+                beat_shift=0.25,
+                palette=PaletteConfig(bg="#0b0c10", primary="#1f2833", accent="#66fcf1"),
+                visual_params=VisualParams(beat_decay=200, beat_accent=150, beat_lead=-15),
+            )
+        ],
+    )
+    save_playlist(pl, target)
+    loaded = load_playlist(target)
+    assert loaded.transition.video_beats == 2.0
+    assert loaded.transition.audio_beats == 4.0
+    assert loaded.transition.bass_swap is True
+    assert loaded.transition.sfx == "riser_impact"
+    song = loaded.songs[0]
+    assert song.beat_path == "processed/beats/beat1.json"
+    assert song.bpm == 124.0
+    assert song.beat_shift == 0.25
+    assert song.palette is not None
+    assert song.palette.accent == "#66fcf1"
+    assert song.visual_params is not None
+    assert song.visual_params.beat_decay == 200
+    assert song.visual_params.beat_accent == 150
+    assert song.visual_params.beat_lead == -15
+
+    with pytest.raises(ValidationError):
+        SongItem(title="Bad BPM", artist="A", bpm=300.0)
+    with pytest.raises(ValidationError):
+        SongItem(title="Bad Shift", artist="A", beat_shift=0.8)
+    with pytest.raises(ValidationError):
+        PaletteConfig(bg="not-hex", primary="#000000", accent="#ffffff")
+    with pytest.raises(ValidationError):
+        TransitionConfig(video_beats=12.0)
+    with pytest.raises(ValidationError):
+        VisualParams(beat_decay=50)

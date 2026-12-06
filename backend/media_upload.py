@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from backend import beatmap as beatmap_mod
 from backend import download as download_mod
 from backend import playlist_service, preprocess, schema, source_media
 from backend.errors import ApiError
@@ -65,6 +66,38 @@ def _commit_upload(
         return song.title, song.file_path
 
 
+def _analyze_uploaded_beats(
+    index: int,
+    expected_project_id: str,
+    song_key: tuple[str, str, str],
+) -> None:
+    try:
+        latest = schema.load_playlist(settings.playlist_file)
+        if getattr(latest, "project_id", "default") != expected_project_id:
+            return
+        target = playlist_service.resolve_song_index(latest.songs, index, song_key)
+        if target is None:
+            return
+        song = latest.songs[target]
+        beatmap_mod.analyze_song_beats(song, settings.base_dir, force=False, log_fn=tasks.log)
+        if not song.beat_path:
+            return
+        with playlist_service.playlist_lock:
+            refreshed = schema.load_playlist(settings.playlist_file)
+            if getattr(refreshed, "project_id", "default") != expected_project_id:
+                return
+            save_idx = playlist_service.resolve_song_index(refreshed.songs, target, song_key)
+            if save_idx is None:
+                return
+            refreshed_song = refreshed.songs[save_idx]
+            refreshed_song.beat_path = song.beat_path
+            if song.bpm is not None and refreshed_song.bpm is None:
+                refreshed_song.bpm = song.bpm
+            schema.save_playlist(refreshed, settings.playlist_file)
+    except Exception as exc:
+        tasks.log(f"本地上传节拍分析失败: {exc}")
+
+
 async def save_upload(index: int, filename: str, read: Callable[[int], Awaitable[bytes]]) -> str:
     expected_project_id, song_key, raw_dir = await asyncio.to_thread(_prepare_upload, index)
     extension = Path(filename).suffix.lower() or ".mp4"
@@ -88,5 +121,6 @@ async def save_upload(index: int, filename: str, read: Callable[[int], Awaitable
             digest.hexdigest(),
         )
 
+    await asyncio.to_thread(_analyze_uploaded_beats, index, expected_project_id, song_key)
     tasks.log(f"已导入本地视频 [{song_title}]: {file_path}")
     return file_path

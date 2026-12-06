@@ -12,6 +12,7 @@ export function TapeScrubber({ previewTransport, clips }: { clips: ReactNode; pr
     activeClip,
     activeIdx,
     activeMediaUrl,
+    activeBeatMap,
     trimTotalSec,
     isPlaying,
     trimLoopPlaying,
@@ -97,7 +98,7 @@ export function TapeScrubber({ previewTransport, clips }: { clips: ReactNode; pr
         }}
         onLostPointerCapture={() => { projectedDrag.current = null; }}
       >
-        <TapeWaveform index={activeIdx} mediaUrl={activeMediaUrl} duration={trimTotalSec} />
+        <TapeWaveform index={activeIdx} mediaUrl={activeMediaUrl} duration={trimTotalSec} beatMap={activeBeatMap} />
         <div className="scrubber-ticks" />
         <div
           className="scrubber-range"

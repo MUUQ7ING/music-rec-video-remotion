@@ -16,26 +16,51 @@ BIN_SECONDS = FRAMES_PER_BIN / SAMPLE_RATE
 WaveformBin = tuple[float, float, float]
 
 
-@lru_cache(maxsize=48)
-def _decode_waveform(path: str, modified_ns: int, size: int) -> tuple[float, tuple[WaveformBin, ...]]:
+def decode_pcm_bytes(
+    path: str,
+    *,
+    sample_rate: int,
+    channels: int,
+    codec: str = "pcm_s16le",
+    sample_fmt: str = "s16le",
+    max_seconds: int = MAX_SECONDS,
+    timeout: int = 15,
+) -> bytes | None:
+    """Decode the first audio stream of *path* to raw PCM bytes via ffmpeg."""
     ffmpeg = preprocess.find_ffmpeg()
     if not ffmpeg:
-        return 0, ()
+        return None
     result = subprocess.run(
         [
             ffmpeg, "-nostdin", "-v", "error", "-i", path, "-map", "0:a:0",
-            "-af", f"aresample={SAMPLE_RATE}:first_pts=0",
-            "-ac", "2", "-ar", str(SAMPLE_RATE), "-t", str(MAX_SECONDS),
-            "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
+            "-af", f"aresample={sample_rate}:first_pts=0",
+            "-ac", str(channels), "-ar", str(sample_rate), "-t", str(max_seconds),
+            "-c:a", codec, "-f", sample_fmt, "pipe:1",
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        timeout=15,
+        timeout=timeout,
         check=False,
     )
     if result.returncode or not result.stdout:
+        return None
+    return result.stdout
+
+
+@lru_cache(maxsize=48)
+def _decode_waveform(path: str, modified_ns: int, size: int) -> tuple[float, tuple[WaveformBin, ...]]:
+    raw = decode_pcm_bytes(
+        path,
+        sample_rate=SAMPLE_RATE,
+        channels=2,
+        codec="pcm_s16le",
+        sample_fmt="s16le",
+        max_seconds=MAX_SECONDS,
+        timeout=15,
+    )
+    if not raw:
         return 0, ()
-    pcm = array("h", result.stdout)
+    pcm = array("h", raw)
     if byteorder != "little":
         pcm.byteswap()
     frames = len(pcm) // 2

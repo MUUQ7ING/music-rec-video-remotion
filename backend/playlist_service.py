@@ -17,7 +17,7 @@ from backend.schema import PlaylistConfig
 from backend.settings import settings
 from backend.tasks import tasks
 
-SONG_MEDIA_PATH_FIELDS = ("file_path", "normalized_path", "audio_path", "cover_path", "lyrics_path")
+SONG_MEDIA_PATH_FIELDS = ("file_path", "normalized_path", "audio_path", "cover_path", "lyrics_path", "beat_path")
 CLEANABLE_MEDIA_DIRS = ("raw", "processed", "audio", "covers", "lyrics")
 PROJECT_ID_PATTERN = re.compile(r"default|[a-f0-9]{32}")
 
@@ -77,7 +77,7 @@ def playlist_snapshot() -> dict:
     data = load_playlist()
     revision = compute_playlist_revision(data)
     for song in data["songs"]:
-        for field in ("file", "cover", "normalized", "lyrics", "audio"):
+        for field in ("file", "cover", "normalized", "lyrics", "audio", "beat"):
             song[f"has_{field}"] = file_exists(song[f"{field}_path"])
         for field in ("file", "audio"):
             song[f"{field}_size_mb"] = file_size_mb(song[f"{field}_path"]) if song[f"has_{field}"] else 0

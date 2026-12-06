@@ -2,6 +2,7 @@ import { isPublicDemo, publicDemoResponse } from './publicDemo';
 import type { PlaylistChanges } from '../state/playlistChanges';
 import {
   RUNTIME_SONG_FIELDS,
+  type BeatMap,
   type BiliQrGenerateResponse,
   type BiliQrPollResponse,
   type BiliStatus,
@@ -97,6 +98,10 @@ export function normalizeSong(raw: Partial<SongItem>): SongItem {
     lyrics_path: raw.lyrics_path ?? '',
     lyrics_offset: Number(raw.lyrics_offset) || 0,
     lyrics_enabled: raw.lyrics_enabled !== false,
+    beat_path: raw.beat_path ?? '',
+    bpm: raw.bpm ?? null,
+    beat_shift: Number(raw.beat_shift) || 0,
+    palette: raw.palette ?? null,
     shadow_boost: raw.shadow_boost ?? 'auto',
     detected_bright: raw.detected_bright && typeof raw.detected_bright === 'object' ? raw.detected_bright : {},
   };
@@ -116,10 +121,15 @@ export function normalizePlaylist(raw: Partial<PlaylistConfig>): PlaylistConfig 
       bg_mode: 'blur_first_song',
       bg_image: '',
     },
-    transition: raw.transition ?? {
+    transition: {
       video_style: 'cross_dissolve',
       video_duration: 0.6,
       audio_duration: 0.8,
+      video_beats: null,
+      audio_beats: null,
+      bass_swap: false,
+      sfx: 'none',
+      ...raw.transition,
     },
     songs: Array.isArray(raw.songs) ? raw.songs.map(normalizeSong) : [],
   };
@@ -191,6 +201,28 @@ export async function clearLogsApi(): Promise<{ status: string }> {
 
 export async function fetchLyricsApi(idx: number): Promise<LyricsResponse> {
   return requestJson<LyricsResponse>(`/api/lyrics/${idx}`);
+}
+
+export async function getBeats(index: number, signal?: AbortSignal): Promise<BeatMap | null> {
+  try {
+    return await requestJson<BeatMap>(`/api/beats/${index}`, signal ? { signal } : undefined);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function analyzeBeats(
+  index: number,
+  opts?: { bpm?: number | null; beat_shift?: number },
+): Promise<BeatMap> {
+  return requestJson<BeatMap>(`/api/beats/${index}/analyze`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts ?? {}),
+  });
 }
 
 export async function refetchLyricsApi(idx: number): Promise<LyricsResponse> {

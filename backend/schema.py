@@ -120,6 +120,10 @@ class TransitionConfig(BaseModel):
     video_style: str = "cross_dissolve"  # cross_dissolve | blur_slide | zoom_blur | cross_zoom | dip_to_black | flash_white | slide | wipe | flip | none
     video_duration: float = 0.6
     audio_duration: float = 0.8
+    video_beats: float | None = Field(default=None, ge=0.25, le=8, allow_inf_nan=False)
+    audio_beats: float | None = Field(default=None, ge=0.25, le=8, allow_inf_nan=False)
+    bass_swap: bool = False
+    sfx: Literal["none", "whoosh", "riser_impact"] = "none"
 
 
 class VisualParams(BaseModel):
@@ -143,6 +147,9 @@ class VisualParams(BaseModel):
     stage_scroll_speed: float | None = Field(default=None, ge=25, le=200)
     amplitude: float | None = Field(default=None, ge=0, le=250)
     beat_strength: float | None = Field(default=None, ge=0, le=200)
+    beat_decay: float | None = Field(default=None, ge=80, le=400)
+    beat_accent: float | None = Field(default=None, ge=0, le=200)
+    beat_lead: float | None = Field(default=None, ge=-50, le=50)
     float_intensity: float | None = Field(default=None, ge=0, le=200)
     glitch_intensity: float | None = Field(default=None, ge=0, le=200)
     glitch_sensitivity: float | None = Field(default=None, ge=25, le=200)
@@ -211,6 +218,16 @@ class SongClip(BaseModel):
     overlays: list[ClipOverlay] | None = None
 
 
+class PaletteConfig(BaseModel):
+    """Cover-extracted color palette (hex strings)."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    bg: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    primary: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    accent: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+
+
 class SourceMedia(BaseModel):
     file_path: str = ""
     normalized_path: str = ""
@@ -257,6 +274,11 @@ class SongItem(BaseModel):
     lyrics_path: str = ""
     lyrics_offset: float = 0.0
     lyrics_enabled: bool = True
+    # Beat map & cover palette
+    beat_path: str = ""
+    bpm: float | None = Field(default=None, ge=40, le=240, allow_inf_nan=False)
+    beat_shift: float = Field(default=0.0, ge=-0.5, le=0.5, allow_inf_nan=False)
+    palette: PaletteConfig | None = None
     # Dynamic shadow contrast (always white text + boosted dark shadow on bright backgrounds)
     shadow_boost: Literal["auto", "normal", "strong"] = "auto"
     detected_bright: dict = Field(default_factory=dict)

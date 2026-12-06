@@ -1,6 +1,7 @@
 import type {
   HudStyleParams,
   IntroConfig,
+  PaletteConfig,
   PlaylistConfig,
   ResolutionConfig,
   SongClip,
@@ -8,7 +9,7 @@ import type {
   TransitionConfig,
 } from './types/generated';
 
-export type { HudStyleParams, IntroConfig, PlaylistConfig, ResolutionConfig, SongClip, TransitionConfig };
+export type { HudStyleParams, IntroConfig, PaletteConfig, PlaylistConfig, ResolutionConfig, SongClip, TransitionConfig };
 
 export interface DetectedBright {
   index?: boolean;
@@ -41,11 +42,41 @@ export interface LyricsFile {
   lines: LyricLine[];
 }
 
-export interface BeatFile {
-  times?: number[];
-  energies?: number[];
-  [key: string]: unknown;
+export interface BeatHighlight {
+  start: number;
+  end: number;
+  score: number;
 }
+
+export interface BeatKeyInfo {
+  tonic: string;
+  mode: 'major' | 'minor';
+  camelot: string;
+  confidence: number;
+}
+
+export interface BeatMap {
+  version: number;
+  source: string;
+  source_mtime_ns: number;
+  source_size: number;
+  duration: number;
+  bpm: number;
+  bpm_confidence: number;
+  beats: number[];
+  downbeats: number[];
+  beats_per_bar: number;
+  strength: number[];
+  phrases: number[];
+  bar_energy: number[];
+  drops: number[];
+  breaks: number[];
+  highlights: BeatHighlight[];
+  key: BeatKeyInfo | null;
+}
+
+/** @deprecated Use BeatMap instead. */
+export type BeatFile = BeatMap;
 
 export type PlaylistVideoProps = {
   meterMix?: boolean;

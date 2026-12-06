@@ -2078,3 +2078,81 @@ def test_candidates_all_parallelizes_bilibili_and_youtube(client, monkeypatch):
     assert r.status_code == 200
     candidates = r.json()["candidates"]
     assert [c["platform"] for c in candidates] == ["bilibili", "youtube"]
+
+
+def test_beats_api_get_404_200_has_beat_and_analyze(client, isolated_env):
+    import wave
+    import numpy as np
+    from backend import beatmap as beatmap_mod
+
+    # Initially no beat map exists -> 404 with unified error format & has_beat is False
+    r_missing = client.get("/api/beats/0")
+    assert r_missing.status_code == 404
+    body_missing = r_missing.json()
+    assert "detail" in body_missing and "message" in body_missing
+    assert client.get("/api/beats/99").status_code == 404
+    assert client.get("/api/beats/-1").status_code == 404
+
+    pl0 = client.get("/api/playlist").json()
+    assert pl0["songs"][0]["has_beat"] is False
+    assert pl0["songs"][1]["has_beat"] is False
+
+    # Song 1 has no audio/media -> analyze returns 404
+    r_no_audio = client.post("/api/beats/1/analyze", json={})
+    assert r_no_audio.status_code == 404
+
+    # Replace song 0's audio/media with a freshly synthesized 120 BPM WAV click track
+    sr = beatmap_mod.SAMPLE_RATE
+    duration = 8.0
+    n_samples = int(duration * sr)
+    y = np.zeros(n_samples, dtype=np.float32)
+    click_len = int(0.04 * sr)
+    t_c = np.arange(click_len, dtype=np.float32) / sr
+    kick = (0.9 * np.sin(2 * np.pi * 80 * t_c) * np.exp(-t_c / 0.015)).astype(np.float32)
+    hi = (0.5 * np.sin(2 * np.pi * 1000 * t_c) * np.exp(-t_c / 0.006)).astype(np.float32)
+    for idx in range(int(duration * 2)):
+        s0 = int((0.25 + idx * 0.5) * sr)
+        if s0 + click_len < n_samples:
+            y[s0 : s0 + click_len] += kick if idx % 4 == 0 else hi
+
+    wav_path = isolated_env / "audio" / "click_api.wav"
+    wav_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(np.clip(y * 32767, -32768, 32767).astype("<i2").tobytes())
+
+    pl_model = schema_mod.load_playlist(settings.playlist_file)
+    pl_model.songs[0].audio_path = "audio/click_api.wav"
+    pl_model.songs[0].file_path = ""
+    pl_model.songs[0].normalized_path = ""
+    schema_mod.save_playlist(pl_model, settings.playlist_file)
+
+    # Analyze auto
+    r_analyze = client.post("/api/beats/0/analyze", json={})
+    assert r_analyze.status_code == 200
+    bm = r_analyze.json()
+    assert abs(bm["bpm"] - 120.0) <= 1.0
+    assert len(bm["beats"]) >= 10
+    assert len(bm["downbeats"]) >= 2
+
+    # GET /api/beats/0 now returns 200 with the same beat map
+    r_get = client.get("/api/beats/0")
+    assert r_get.status_code == 200
+    assert r_get.json() == bm
+
+    # Playlist snapshot now reports has_beat=True and updated bpm
+    pl1 = client.get("/api/playlist").json()
+    assert pl1["songs"][0]["has_beat"] is True
+    assert pl1["songs"][0]["beat_path"].startswith("processed/beats/")
+    assert abs(pl1["songs"][0]["bpm"] - 120.0) <= 1.0
+
+    # Analyze with explicit bpm & beat_shift override
+    r_override = client.post("/api/beats/0/analyze", json={"bpm": 128.0, "beat_shift": 0.25})
+    assert r_override.status_code == 200
+    bm2 = r_override.json()
+    assert bm2["bpm"] == 128.0
+    pl2 = client.get("/api/playlist").json()
+    assert pl2["songs"][0]["bpm"] == 128.0
+    assert pl2["songs"][0]["beat_shift"] == 0.25

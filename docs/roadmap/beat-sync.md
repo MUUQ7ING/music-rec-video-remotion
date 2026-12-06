@@ -1,6 +1,6 @@
 # 节拍卡点进化：修改清单（交给执行 Agent）
 
-> 状态：2026-12-06 立项，全部未开始。借鉴 [motion-showreel](https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel) 的 `craft.md` / `sound.md` / `scripts/audio.mjs`。
+> 状态：2026-12-06 进行中（W0、W1 已完成；W2、W3 并行开发中）。借鉴 [motion-showreel](https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel) 的 `craft.md` / `sound.md` / `scripts/audio.mjs`。
 > 这是一次性的施工文档。全部完成后，按 W6 把仍然有效的内容并入 README，本文件列为删除候选。
 
 ## 0. 执行规则（每个 Agent 开工前必读）
@@ -88,8 +88,8 @@ W2 和 W3 可以并行：W2 主要改 `remotion/src/effects` 和 `utils/motion.t
 
 ## W0 基线
 
-- [ ] 请用户先提交或处理当前工作区的未提交改动，或明确告诉你哪些文件可以动
-- [ ] 跑通 §0 第 4 条里的三条命令，把失败的用例记下来，作为已有问题（不归你修）
+- [x] 请用户先提交或处理当前工作区的未提交改动，或明确告诉你哪些文件可以动
+- [x] 跑通 §0 第 4 条里的三条命令，把失败的用例记下来，作为已有问题（不归你修）
 
 ---
 
@@ -98,7 +98,7 @@ W2 和 W3 可以并行：W2 主要改 `remotion/src/effects` 和 `utils/motion.t
 **目标**：每首有音频的歌自动生成 1.1 的文件，编辑器里能看到节拍网格，能纠错。
 
 ### 后端
-- [ ] 新建 `backend/beatmap.py`（纯 numpy）：
+- [x] 新建 `backend/beatmap.py`（纯 numpy）：
   - 解码：复用 `waveform.py` 的 ffmpeg 调用方式，改成单声道 22050 Hz、float；只要 `waveform.py` 有可复用的部分就抽成共用函数，不复制粘贴
   - onset 包络：STFT（n_fft 2048，hop 512）→ 对数幅度 → 正向谱通量；另外单独算一条低频（< 150 Hz）通量，用来判断强拍
   - 速度：对 onset 包络做自相关，在 60–200 BPM 范围加对数高斯先验（中心约 120），并检查半速和倍速
@@ -109,26 +109,26 @@ W2 和 W3 可以并行：W2 主要改 `remotion/src/effects` 和 `utils/motion.t
   - `strength` 和 `bar_energy` 按全曲分位数归一化（p5 → 0，p95 → 1，再截断）
   - 支持 `bpm` 覆盖和 `beat_shift`：传入时跳过速度估计，网格按 shift 平移
   - 缓存：源文件的 mtime/size 和文件里记录的一致就不重算
-- [ ] `backend/pipeline.py`：在音频下载或预处理完成后调用 `beatmap`（`worker_netease_audio_single/batch`、`worker_preprocess`、本地上传 `media_upload`），写 `song.beat_path`；失败只记日志，不影响主流程
-- [ ] `api/routers/media.py`：
+- [x] `backend/pipeline.py`：在音频下载或预处理完成后调用 `beatmap`（`worker_netease_audio_single/batch`、`worker_preprocess`、本地上传 `media_upload`），写 `song.beat_path`；失败只记日志，不影响主流程
+- [x] `api/routers/media.py`：
   - `GET /api/beats/{index}` 返回 JSON（文件缺失时返回 404 加统一错误格式，见 `backend/errors.py`）
   - `POST /api/beats/{index}/analyze`，请求体 `{ bpm?: number, beat_shift?: number }`，重新分析并写回歌曲
-- [ ] `GET /api/playlist` 注入 `has_beat`：在 `backend/playlist_service.py` 的 `playlist_snapshot()` 里，把 `"beat"` 加进 `("file", "cover", "normalized", "lyrics", "audio")` 这个元组（它会读取 `beat_path`）
-- [ ] 按 §1.2 一次性加齐所有 schema 字段，跑 `export_types.py`
+- [x] `GET /api/playlist` 注入 `has_beat`：在 `backend/playlist_service.py` 的 `playlist_snapshot()` 里，把 `"beat"` 加进 `("file", "cover", "normalized", "lyrics", "audio")` 这个元组（它会读取 `beat_path`）
+- [x] 按 §1.2 一次性加齐所有 schema 字段，跑 `export_types.py`
 
 ### 前端（web）
-- [ ] `web/src/api/client.ts`：加 `getBeats(index)` 和 `analyzeBeats(index, opts)`；`web/src/api/publicDemo.ts`（在线演示版）返回空网格，或者一份内置的示例网格
-- [ ] `web/src/components/TapeWaveform.tsx`：在波形上叠加节拍网格。普通拍画 1px 低透明度细线，强拍更亮，乐句画色带，drop 画一个小三角标记。缩小到每拍不足 4px 时只画强拍
-- [ ] `TrackRack.tsx`：在 `L` 指示灯旁加 `B` 指示灯（读 `has_beat`）
-- [ ] 歌曲详情（`TrackDetailsFields.tsx`）：显示 BPM 和置信度，提供 ×2、÷2、半拍偏移、手填 BPM、「重新分析」按钮
+- [x] `web/src/api/client.ts`：加 `getBeats(index)` 和 `analyzeBeats(index, opts)`；`web/src/api/publicDemo.ts`（在线演示版）返回空网格，或者一份内置的示例网格
+- [x] `web/src/components/TapeWaveform.tsx`：在波形上叠加节拍网格。普通拍画 1px 低透明度细线，强拍更亮，乐句画色带，drop 画一个小三角标记。缩小到每拍不足 4px 时只画强拍
+- [x] `TrackRack.tsx`：在 `L` 指示灯旁加 `B` 指示灯（读 `has_beat`）
+- [x] 歌曲详情（`TrackDetailsFields.tsx`）：显示 BPM 和置信度，提供 ×2、÷2、半拍偏移、手填 BPM、「重新分析」按钮
 
 ### 测试
-- [ ] `tests/test_beatmap.py`：用 numpy 合成点击音轨（100、124、140 BPM，带第 1 拍重音，再叠加噪声），断言 BPM 误差 ±1、节拍时间误差 ±20 ms、强拍相位正确；用两段不同能量拼接，断言能检出 drop
-- [ ] 加一个 API 测试：`/api/beats/{index}` 的 200 和 404 两种情况（参考 `tests/test_api_states.py`）
-- [ ] 测试用的音频在测试里现场合成，不往 `tests/fixtures` 里塞大文件
+- [x] `tests/test_beatmap.py`：用 numpy 合成点击音轨（100、124、140 BPM，带第 1 拍重音，再叠加噪声），断言 BPM 误差 ±1、节拍时间误差 ±20 ms、强拍相位正确；用两段不同能量拼接，断言能检出 drop
+- [x] 加一个 API 测试：`/api/beats/{index}` 的 200 和 404 两种情况（参考 `tests/test_api_states.py`）
+- [x] 测试用的音频在测试里现场合成，不往 `tests/fixtures` 里塞大文件
 
 ### 洁癖收尾
-- [ ] `/neat-freak`：在 README「项目结构」树里加上 `backend/beatmap.py`，并在 `media.py` 那一行补充节拍接口；README 功能描述里加一句节拍网格；本文件勾选 W1。AGENTS.md 没有新命令就不动
+- [x] `/neat-freak`：在 README「项目结构」树里加上 `backend/beatmap.py`，并在 `media.py` 那一行补充节拍接口；README 功能描述里加一句节拍网格；本文件勾选 W1。AGENTS.md 没有新命令就不动
 
 ---
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from backend import analyze_visuals as visuals_mod
+from backend import beatmap as beatmap_mod
 from backend import download as download_mod
 from backend import lyrics as lyrics_mod
 from backend import netease_audio as netease_audio_mod
@@ -33,6 +34,13 @@ def update_song_under_lock(
             return None, None
         schema.save_playlist(latest, settings.playlist_file)
         return save_idx, latest_song
+
+
+def _analyze_song_beats_safe(song: schema.SongItem, *, force: bool = False) -> None:
+    try:
+        beatmap_mod.analyze_song_beats(song, settings.base_dir, force=force, log_fn=tasks.log)
+    except Exception as beat_error:
+        tasks.log(f"节拍分析失败 ({song.title}): {beat_error}")
 
 
 def preprocess_after_download(
@@ -66,6 +74,15 @@ def preprocess_after_download(
             source_media.remember_media(latest_song)
 
     update_song_under_lock(resolved_idx, effective_key, apply_preprocess)
+
+    _analyze_song_beats_safe(song, force=False)
+    if song.beat_path:
+        def apply_beats(latest_song: schema.SongItem) -> None:
+            latest_song.beat_path = song.beat_path
+            if song.bpm is not None and latest_song.bpm is None:
+                latest_song.bpm = song.bpm
+
+        update_song_under_lock(resolved_idx, effective_key, apply_beats)
 
 
 def auto_search_yt_url(title: str, artist: str) -> str:
@@ -410,6 +427,7 @@ def worker_netease_audio_single(
                     tasks.log(f"未找到可用歌词: {song.title}")
             except Exception as lyrics_error:
                 tasks.log(f"歌词同步失败 ({song.title}): {lyrics_error}")
+            _analyze_song_beats_safe(song, force=force)
 
         def apply_single_audio(latest_song: schema.SongItem) -> Optional[bool]:
             if song.netease_id and not latest_song.netease_id:
@@ -420,6 +438,10 @@ def worker_netease_audio_single(
                 latest_song.lyrics_path = song.lyrics_path
             if song.audio_path:
                 latest_song.audio_path = song.audio_path
+            if song.beat_path:
+                latest_song.beat_path = song.beat_path
+            if song.bpm is not None and latest_song.bpm is None:
+                latest_song.bpm = song.bpm
             if mode == "video":
                 if song.cover_url and not latest_song.cover_url:
                     latest_song.cover_url = song.cover_url
@@ -495,12 +517,18 @@ def worker_netease_audio_batch(
                     log_fn=tasks.log,
                 )
                 processed_requests += 1
+                if mode == "audio":
+                    _analyze_song_beats_safe(song, force=force)
 
                 def apply_batch_audio(latest_song: schema.SongItem) -> None:
                     if song.netease_id and not latest_song.netease_id:
                         latest_song.netease_id = song.netease_id
                     if song.audio_path:
                         latest_song.audio_path = song.audio_path
+                    if song.beat_path:
+                        latest_song.beat_path = song.beat_path
+                    if song.bpm is not None and latest_song.bpm is None:
+                        latest_song.bpm = song.bpm
                     if mode == "video":
                         if song.cover_url and not latest_song.cover_url:
                             latest_song.cover_url = song.cover_url
@@ -547,6 +575,7 @@ def worker_preprocess(force: bool) -> None:
                 progress_percent=int((i / total) * 100),
             )
             preprocess_mod.preprocess_song(song, settings.base_dir, force=force, log_fn=tasks.log)
+            _analyze_song_beats_safe(song, force=force)
 
             def apply_worker_preprocess(latest_song: schema.SongItem) -> None:
                 if song.cover_url and not latest_song.cover_url:
@@ -556,6 +585,10 @@ def worker_preprocess(force: bool) -> None:
                 if song.normalized_path and latest_song.file_path == song.file_path:
                     latest_song.normalized_path = song.normalized_path
                     source_media.remember_media(latest_song)
+                if song.beat_path:
+                    latest_song.beat_path = song.beat_path
+                if song.bpm is not None and latest_song.bpm is None:
+                    latest_song.bpm = song.bpm
 
             update_song_under_lock(target_idx, song_key, apply_worker_preprocess)
         tasks.set_progress(progress_percent=100)

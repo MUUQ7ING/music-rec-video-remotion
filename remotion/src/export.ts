@@ -6,6 +6,6 @@ registerRoot(createRemotionRoot({
   resolution: { width: 1920, height: 1080 },
   fps: 60,
   intro: { enabled: false, text: '', auto_duration: false, duration: 0, bg_mode: 'black', bg_image: '' },
-  transition: { video_style: 'none', video_duration: 0, audio_duration: 0 },
+  transition: { video_style: 'none', video_duration: 0, audio_duration: 0, bass_swap: false, sfx: 'none' },
   songs: [],
 }));

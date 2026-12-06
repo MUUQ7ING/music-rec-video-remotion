@@ -21,6 +21,7 @@ export async function publicDemoResponse(url: string, init?: RequestInit): Promi
 
   if (method === 'GET') {
     if (path.startsWith('/api/lyrics/')) return Response.json({ lines: [] });
+    if (path.startsWith('/api/beats/')) return Response.json({ detail: 'not found' }, { status: 404 });
     if (path === '/api/status') {
       return Response.json({
         is_downloading: false, is_rendering: false, queue_count: 0, current_song: '', logs: [], progress_percent: 0,
@@ -48,6 +49,34 @@ export async function publicDemoResponse(url: string, init?: RequestInit): Promi
         qualities: [],
       });
     }
+  }
+
+  if (method === 'POST' && /^\/api\/beats\/\d+\/analyze$/.test(path)) {
+    let body: { bpm?: number | null } = {};
+    try {
+      body = init?.body ? JSON.parse(String(init.body)) : {};
+    } catch {
+      body = {};
+    }
+    return Response.json({
+      version: 1,
+      source: '',
+      source_mtime_ns: 0,
+      source_size: 0,
+      duration: 0,
+      bpm: typeof body.bpm === 'number' && Number.isFinite(body.bpm) ? body.bpm : 0,
+      bpm_confidence: 0,
+      beats: [],
+      downbeats: [],
+      beats_per_bar: 4,
+      strength: [],
+      phrases: [],
+      bar_energy: [],
+      drops: [],
+      breaks: [],
+      highlights: [],
+      key: null,
+    });
   }
 
   if (path === '/api/logs/clear') return Response.json({ status: 'ok' });

@@ -3,11 +3,14 @@ import type { SongItem as GeneratedSongItem } from './generated';
 export type {
   HudStyleParams,
   IntroConfig,
+  PaletteConfig,
   PlaylistConfig,
   ResolutionConfig,
   SongClip,
   TransitionConfig,
 } from './generated';
+
+export type { BeatHighlight, BeatKeyInfo, BeatMap } from '../../../remotion/src/types';
 
 export const RUNTIME_SONG_FIELDS = [
   'has_file',

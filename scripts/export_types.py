@@ -28,6 +28,7 @@ MODELS = (
     schema.VisualParams,
     schema.HudStyleParams,
     schema.SongClip,
+    schema.PaletteConfig,
     schema.SourceMedia,
     schema.SongItem,
     schema.PlaylistConfig,

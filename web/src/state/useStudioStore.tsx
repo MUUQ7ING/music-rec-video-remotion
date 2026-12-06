@@ -19,6 +19,7 @@ import {
   type RefObject,
 } from 'react';
 import {
+  analyzeBeats,
   analyzeVisualsApi,
   cancelRemotionApi,
   clearLogsApi,
@@ -31,6 +32,7 @@ import {
   fetchNeteaseAudioConfigApi,
   fetchPlaylistApi,
   generateBiliQrApi,
+  getBeats,
   importLocalLyricsApi,
   importNeteaseApi,
   logoutBiliApi,
@@ -47,6 +49,7 @@ import {
 } from '../api/client';
 import {
   type ActiveView,
+  type BeatMap,
   type BiliStatus,
   type CandidateItem,
   type HudStyleParams,
@@ -111,6 +114,10 @@ const EMPTY_PLAYLIST: PlaylistConfig = {
     video_style: 'cross_dissolve',
     video_duration: 0.6,
     audio_duration: 0.8,
+    video_beats: null,
+    audio_beats: null,
+    bass_swap: false,
+    sfx: 'none',
   },
   songs: [],
 };
@@ -151,6 +158,10 @@ function createEmptySong(): SongItem {
     lyrics_path: '',
     lyrics_offset: 0,
     lyrics_enabled: true,
+    beat_path: '',
+    bpm: null,
+    beat_shift: 0,
+    palette: null,
     shadow_boost: 'auto',
     detected_bright: {},
   };
@@ -391,6 +402,8 @@ export interface StudioStoreContextValue {
   setTrimLoopPlaying: (v: boolean) => void;
   lyricsLines: LyricLine[];
   loadingLyrics: boolean;
+  activeBeatMap: BeatMap | null;
+  analyzingBeats: boolean;
   showLogs: boolean;
   setShowLogs: (v: boolean | ((prev: boolean) => boolean)) => void;
   showTools: boolean;
@@ -435,6 +448,7 @@ export interface StudioStoreContextValue {
   alignLyricToCurrent: (ln: LyricLine) => void;
   refetchLyrics: () => Promise<void>;
   importLocalLyrics: (file: File) => Promise<void>;
+  reanalyzeBeats: (opts?: { bpm?: number | null; beat_shift?: number }) => Promise<BeatMap | null>;
   updateActiveSongField: <K extends keyof SongItem>(key: K, value: SongItem[K]) => void;
   bindMusicSong: (provider: MusicSearchProvider, match: MusicSongMatch, expectedSong: SongItem) => Promise<boolean>;
   setClipVisualEffect: (value: string) => void;
@@ -544,6 +558,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const [lyricsLines, setLyricsLines] = useState<LyricLine[]>([]);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [beatMapState, setBeatMapState] = useState<{ key: string; map: BeatMap | null }>({ key: '', map: null });
+  const [analyzingBeats, setAnalyzingBeats] = useState(false);
+  const [beatVersion, setBeatVersion] = useState(0);
+  const beatMapCacheRef = useRef<Map<string, BeatMap | null>>(new Map());
 
   const [showLogs, setShowLogs] = useState(false);
   const [showTools, setShowTools] = useState(false);
@@ -1522,6 +1540,107 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const refetchLyrics = useCallback(() => syncLyrics(), [syncLyrics]);
 
+  const activeBeatKey = useMemo(() => {
+    if (activeView !== 'song' || !activeSong || activeIdx < 0) return '';
+    const projectId = String(playlist.project_id ?? 'default');
+    const songKey = activeSong.song_id || String(activeIdx);
+    return `${projectId}:${songKey}:${activeSong.beat_path || ''}:${activeSong.has_beat ? 1 : 0}:${activeSong.bpm ?? ''}:${activeSong.beat_shift || 0}:${beatVersion}`;
+  }, [activeIdx, activeSong, activeView, beatVersion, playlist.project_id]);
+
+  const activeBeatMap = activeBeatKey && beatMapState.key === activeBeatKey ? beatMapState.map : null;
+
+  useEffect(() => {
+    if (!activeBeatKey || !activeSong || activeIdx < 0) return;
+    if (!activeSong.has_beat && !activeSong.beat_path) {
+      setBeatMapState({ key: activeBeatKey, map: null });
+      return;
+    }
+    if (beatMapCacheRef.current.has(activeBeatKey)) {
+      setBeatMapState({ key: activeBeatKey, map: beatMapCacheRef.current.get(activeBeatKey) ?? null });
+      return;
+    }
+    const controller = new AbortController();
+    getBeats(activeIdx, controller.signal)
+      .then((map) => {
+        if (controller.signal.aborted) return;
+        beatMapCacheRef.current.set(activeBeatKey, map);
+        setBeatMapState({ key: activeBeatKey, map });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setBeatMapState({ key: activeBeatKey, map: null });
+      });
+    return () => controller.abort();
+  }, [activeBeatKey, activeIdx, activeSong]);
+
+  const reanalyzeBeats = useCallback(async (opts?: { bpm?: number | null; beat_shift?: number }): Promise<BeatMap | null> => {
+    const idx = activeIdxRef.current;
+    const targetSong = (playlistRef.current.songs || [])[idx];
+    if (idx < 0 || !targetSong) return null;
+    const projectId = String(playlistRef.current.project_id ?? 'default');
+    const songToken = getSongToken(targetSong);
+    setAnalyzingBeats(true);
+    let result: BeatMap | null = null;
+    const runAnalyze = async () => {
+      try {
+        if (mediaSyncEpochRef.current > committedMediaSyncEpochRef.current &&
+            !await executeSave({ silent: true })) return;
+        const syncedIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
+        const boundSong = playlistRef.current.songs[syncedIdx];
+        if (!boundSong || String(playlistRef.current.project_id ?? 'default') !== projectId) return;
+        const data = await analyzeBeats(syncedIdx, opts);
+        result = data;
+        const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
+        const currentSong = playlistRef.current.songs[currentIdx];
+        if (!currentSong || String(playlistRef.current.project_id ?? 'default') !== projectId) return;
+        const nextBpm = opts?.bpm !== undefined ? opts.bpm : (data.bpm > 0 ? data.bpm : currentSong.bpm ?? null);
+        const nextShift = opts?.beat_shift !== undefined ? opts.beat_shift : (currentSong.beat_shift || 0);
+        const nextHasBeat = data.beats.length > 0 || Boolean(currentSong.has_beat);
+        const saved = savedPlaylistRef.current;
+        if (saved && String(saved.project_id ?? 'default') === projectId) {
+          savedPlaylistRef.current = {
+            ...saved,
+            songs: saved.songs.map((song, sIdx) => (
+              (currentSong.song_id ? song.song_id === currentSong.song_id : sIdx === currentIdx)
+                ? { ...song, bpm: nextBpm, beat_shift: nextShift }
+                : song
+            )),
+          };
+        }
+        updateSongAt(currentIdx, song => ({
+          ...song,
+          bpm: nextBpm,
+          beat_shift: nextShift,
+          has_beat: nextHasBeat,
+        }), false);
+        beatMapCacheRef.current.clear();
+        setBeatVersion(v => {
+          const nextVersion = v + 1;
+          const songKey = currentSong.song_id || String(currentIdx);
+          const nextKey = `${projectId}:${songKey}:${currentSong.beat_path || ''}:${nextHasBeat ? 1 : 0}:${nextBpm ?? ''}:${nextShift}:${nextVersion}`;
+          beatMapCacheRef.current.set(nextKey, data);
+          if (activeIdxRef.current === currentIdx) {
+            setBeatMapState({ key: nextKey, map: data });
+          }
+          return nextVersion;
+        });
+        if (data.bpm > 0) {
+          notify(`节拍分析完成 · ${data.bpm.toFixed(1)} BPM`, 'success');
+        } else {
+          notify('节拍分析完成', 'success');
+        }
+      } catch (err) {
+        notifyError(err instanceof Error ? err.message : '节拍分析失败');
+      } finally {
+        setAnalyzingBeats(false);
+      }
+    };
+    const queued = saveChainRef.current.then(runAnalyze, runAnalyze);
+    saveChainRef.current = queued;
+    await queued;
+    return result;
+  }, [executeSave, notify, notifyError, updateSongAt]);
+
   const updateActiveSongField = useCallback(
     <K extends keyof SongItem>(key: K, value: SongItem[K]) => {
       if (key === 'start' || key === 'end') {
@@ -2488,6 +2607,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setTrimLoopPlaying,
     lyricsLines,
     loadingLyrics,
+    activeBeatMap,
+    analyzingBeats,
     showLogs,
     setShowLogs,
     showTools,
@@ -2532,6 +2653,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     alignLyricToCurrent,
     refetchLyrics,
     importLocalLyrics: syncLyrics,
+    reanalyzeBeats,
     updateActiveSongField,
     bindMusicSong,
     setClipVisualEffect,
@@ -2625,6 +2747,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     trimLoopPlaying,
     lyricsLines,
     loadingLyrics,
+    activeBeatMap,
+    analyzingBeats,
     showLogs,
     showTools,
     toast,
@@ -2666,6 +2790,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     alignLyricToCurrent,
     refetchLyrics,
     syncLyrics,
+    reanalyzeBeats,
     updateActiveSongField,
     bindMusicSong,
     setClipVisualEffect,

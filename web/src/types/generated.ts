@@ -57,6 +57,10 @@ export interface TransitionConfig {
   video_style: string;
   video_duration: number;
   audio_duration: number;
+  video_beats?: number | null;
+  audio_beats?: number | null;
+  bass_swap: boolean;
+  sfx: 'none' | 'whoosh' | 'riser_impact';
   [key: string]: unknown;
 }
 
@@ -79,6 +83,9 @@ export interface VisualParams {
   stage_scroll_speed?: number | null;
   amplitude?: number | null;
   beat_strength?: number | null;
+  beat_decay?: number | null;
+  beat_accent?: number | null;
+  beat_lead?: number | null;
   float_intensity?: number | null;
   glitch_intensity?: number | null;
   glitch_sensitivity?: number | null;
@@ -142,6 +149,12 @@ export interface SongClip {
   [key: string]: unknown;
 }
 
+export interface PaletteConfig {
+  bg: string;
+  primary: string;
+  accent: string;
+}
+
 export interface SourceMedia {
   file_path: string;
   normalized_path: string;
@@ -183,6 +196,10 @@ export interface SongItem {
   lyrics_path: string;
   lyrics_offset: number;
   lyrics_enabled: boolean;
+  beat_path: string;
+  bpm?: number | null;
+  beat_shift: number;
+  palette?: PaletteConfig | null;
   shadow_boost: 'auto' | 'normal' | 'strong';
   detected_bright: Record<string, unknown>;
   [key: string]: unknown;

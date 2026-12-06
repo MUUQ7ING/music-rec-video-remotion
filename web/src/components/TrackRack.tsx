@@ -247,6 +247,9 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
                     <span className="led-cell" title="双语歌词">
                       <span className={song.has_lyrics ? 'te-led green' : 'te-led off'} />L
                     </span>
+                    <span className="led-cell" title="节拍网格">
+                      <span className={song.has_beat ? 'te-led green' : 'te-led off'} />B
+                    </span>
                   </span>
                 </span>
               </span>

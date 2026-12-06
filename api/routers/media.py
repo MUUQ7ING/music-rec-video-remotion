@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import json
 import os
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Body, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-from backend import media_upload, overlay_assets, pipeline, playlist_service
+from backend import beatmap as beatmap_mod
+from backend import media_upload, overlay_assets, pipeline, playlist_service, schema
 from backend import waveform as waveform_mod
-from backend.errors import error_response
+from backend.errors import ApiError, error_response
 from backend.settings import settings
 from backend.tasks import tasks
 
@@ -92,6 +95,64 @@ def composition_media(folder: str, filename: str):
     if not target.is_relative_to(directory) or not target.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(target)
+
+
+class BeatAnalyzeRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    bpm: float | None = Field(default=None, ge=40, le=240, allow_inf_nan=False)
+    beat_shift: float | None = Field(default=None, ge=-0.5, le=0.5, allow_inf_nan=False)
+
+
+@router.get("/api/beats/{index}")
+def get_song_beats(index: int):
+    songs = playlist_service.load_playlist().get("songs", [])
+    if index < 0 or index >= len(songs):
+        raise ApiError(404, "Song index out of range")
+    song = songs[index]
+    beat_path = playlist_service.resolve_contained_path(
+        song.get("beat_path", ""), ("processed",)
+    )
+    if beat_path is None or not beat_path.is_file():
+        raise ApiError(404, "Beat map not found")
+    try:
+        return json.loads(beat_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ApiError(404, f"Beat map unreadable: {exc}") from exc
+
+
+@router.post("/api/beats/{index}/analyze")
+def analyze_song_beats_api(index: int, body: BeatAnalyzeRequest | None = Body(default=None)):
+    req = body or BeatAnalyzeRequest()
+    playlist = schema.load_playlist(settings.playlist_file)
+    if index < 0 or index >= len(playlist.songs):
+        raise ApiError(404, "Song index out of range")
+    song = playlist.songs[index]
+    song_key = playlist_service.make_song_key(song)
+
+    try:
+        result = beatmap_mod.analyze_song_beats(
+            song,
+            settings.base_dir,
+            bpm=req.bpm,
+            beat_shift=req.beat_shift,
+            force=True,
+            log_fn=tasks.log,
+        )
+    except Exception as exc:
+        raise ApiError(422, f"节拍分析失败: {exc}") from exc
+
+    if result is None:
+        raise ApiError(404, "未找到可用于节拍分析的本地音频或视频素材")
+
+    def apply_beat_result(latest_song: schema.SongItem) -> None:
+        latest_song.beat_path = song.beat_path
+        latest_song.bpm = result["bpm"]
+        if req.beat_shift is not None:
+            latest_song.beat_shift = float(req.beat_shift)
+
+    pipeline.update_song_under_lock(index, song_key, apply_beat_result)
+    return result
 
 
 @router.post("/api/analyze_visuals")
