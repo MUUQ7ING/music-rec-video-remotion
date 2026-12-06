@@ -14,6 +14,7 @@ const LIGHT_KEY_SIDE_COLOR = 0xc6c3ba;
 
 const BUTTON_SELECTOR = [
   '.topbar button',
+  '.deck-edit-controls [role="tab"]',
   '.deck-bar button',
   '.deck-bar [role="tab"]',
   '.rack-header button',
@@ -34,6 +35,7 @@ const BUTTON_EXCLUDE = [
   '[data-testid="exit-fullscreen-btn"]',
   '.fx-encoder-screen *',
   '.task-console button',
+  '.tools-menu button',
   '.workstation-resize',
   '.column-divider',
   '.rack-item',
@@ -269,11 +271,18 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
     ) {
       const nextSolids = new Set<HTMLElement>();
       const nextButtons = new Set<HTMLElement>();
+      const pendingButtonOffsets: Array<{ element: HTMLElement; x: string; y: string }> = [];
+      let pendingFaderCapOffset: { element: HTMLElement; x: string; y: string } | null = null;
+      const pendingDisplayAttrs: Array<{ bezel: (typeof bezels)[number]; nextDisplay: HTMLElement | null }> = [];
+
+      // --- Phase 1: DOM reads & Three.js geometry updates (no DOM writes) ---
       const menu = shell.querySelector<HTMLElement>('.fx-encoder-menu:not([hidden])');
       const menuLocation = menu ? facePosition(menu, shell) : null;
+      const menuWidth = menu ? menu.offsetWidth : 0;
+      const menuHeight = menu ? menu.offsetHeight : 0;
       const coveredByMenu = ({ x, y }: { x: number; y: number }, w: number, h: number) =>
-        menu && menuLocation && x < menuLocation.x + menu.offsetWidth && x + w > menuLocation.x &&
-        y < menuLocation.y + menu.offsetHeight && y + h > menuLocation.y;
+        menu && menuLocation && x < menuLocation.x + menuWidth && x + w > menuLocation.x &&
+        y < menuLocation.y + menuHeight && y + h > menuLocation.y;
 
       const knobElements = Array.from(shell.querySelectorAll<HTMLElement>('.hardware-knob .knob-grip'));
       let poolIndex = 0;
@@ -337,30 +346,30 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         const h = faderElement.offsetHeight;
         if (isInsideClip(faderElement, shell, bounds, w, h) && !coveredByMenu(bounds, w, h)) {
           const loc = facePosition(track, shell);
+          const trackW = track.offsetWidth;
+          const trackH = track.offsetHeight;
           modifierFader.visible = true;
           modifierBody.visible = dark;
           modifierLightBody.visible = !dark;
           modifierMarker.visible = dark;
           modifierGrips.visible = dark;
-          modifierFader.position.set(loc.x - shellWidth / 2, shellHeight / 2 - loc.y - track.offsetHeight / 2, 0);
-          modifierRail.position.set(track.offsetWidth / 2, 0, 0);
-          modifierRail.scale.set(track.offsetWidth + 4, track.offsetHeight, 1.2);
+          modifierFader.position.set(loc.x - shellWidth / 2, shellHeight / 2 - loc.y - trackH / 2, 0);
+          modifierRail.position.set(trackW / 2, 0, 0);
+          modifierRail.scale.set(trackW + 4, trackH, 1.2);
           modifierCap.position.x = cap.offsetLeft + cap.offsetWidth / 2;
           if (!dark) {
             const depth = modifierLightBody.position.z + modifierLightBody.scale.z;
             const ratio = depth / Math.max(100, cz - depth);
             const x = modifierFader.position.x + modifierCap.position.x;
-            cap.style.setProperty('--k3d-x', `${(ratio * (x - cameraLocal.x)).toFixed(2)}px`);
-            cap.style.setProperty('--k3d-y', `${(-ratio * (modifierFader.position.y - cameraLocal.y)).toFixed(2)}px`);
+            pendingFaderCapOffset = {
+              element: cap,
+              x: `${(ratio * (x - cameraLocal.x)).toFixed(2)}px`,
+              y: `${(-ratio * (modifierFader.position.y - cameraLocal.y)).toFixed(2)}px`,
+            };
           }
         }
       }
       const nextFader = modifierFader.visible ? faderElement : null;
-      if (modeledFader !== nextFader) {
-        modeledFader?.removeAttribute('data-3d-fader');
-        nextFader?.setAttribute('data-3d-fader', '');
-        modeledFader = nextFader;
-      }
 
       const candidates = shell.querySelectorAll<HTMLElement>(BUTTON_SELECTOR);
       let btnCount = 0;
@@ -392,8 +401,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         const nextY = `${(-ratio * (by - cameraLocal.y)).toFixed(2)}px`;
         const prev = buttonOffsets.get(element);
         if (!prev || prev.x !== nextX || prev.y !== nextY) {
-          element.style.setProperty('--k3d-x', nextX);
-          element.style.setProperty('--k3d-y', nextY);
+          pendingButtonOffsets.push({ element, x: nextX, y: nextY });
           buttonOffsets.set(element, { x: nextX, y: nextY });
         }
         nextButtons.add(element);
@@ -413,9 +421,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         const show = display && w > 8 && h > 8 && isInsideClip(display, shell, loc, w, h) && !coveredByMenu(loc, w, h);
         const nextDisplay = show ? display : null;
         if (bezel.element !== nextDisplay) {
-          bezel.element?.removeAttribute('data-3d-display');
-          nextDisplay?.setAttribute('data-3d-display', '');
-          bezel.element = nextDisplay;
+          pendingDisplayAttrs.push({ bezel, nextDisplay });
         }
         bezel.frame.visible = Boolean(show);
         if (!show) continue;
@@ -434,6 +440,25 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         right.position.set((w - rim) / 2, 0, 0);
       }
 
+      // --- Phase 2: Batched DOM writes (no layout reads) ---
+      if (pendingFaderCapOffset) {
+        pendingFaderCapOffset.element.style.setProperty('--k3d-x', pendingFaderCapOffset.x);
+        pendingFaderCapOffset.element.style.setProperty('--k3d-y', pendingFaderCapOffset.y);
+      }
+      if (modeledFader !== nextFader) {
+        modeledFader?.removeAttribute('data-3d-fader');
+        nextFader?.setAttribute('data-3d-fader', '');
+        modeledFader = nextFader;
+      }
+      for (const { element, x, y } of pendingButtonOffsets) {
+        element.style.setProperty('--k3d-x', x);
+        element.style.setProperty('--k3d-y', y);
+      }
+      for (const { bezel, nextDisplay } of pendingDisplayAttrs) {
+        bezel.element?.removeAttribute('data-3d-display');
+        nextDisplay?.setAttribute('data-3d-display', '');
+        bezel.element = nextDisplay;
+      }
       syncSolidAttrs(nextSolids);
       syncButtonAttrs(nextButtons);
     },

@@ -1,7 +1,9 @@
+import { RotateCcw } from 'lucide-react';
 import { editingRatio } from './workstation3d/coordinates';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { loadPreviewWaveform, type PreviewWaveform } from '../api/client';
+import type { createExternalStore } from '../state/externalStore';
 import { useStudioStore } from '../state/useStudioStore';
 import { fmtSec, parseSec } from '../utils/time';
 import { TapeWaveformDisplay, type WaveformSpan } from './TapeWaveform';
@@ -32,14 +34,22 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame }: {
 
     async function load() {
       const waveforms = new Map<number, PreviewWaveform>();
-      for (const [index] of JSON.parse(sources) as [number, string][]) {
-        const waveform = await loadPreviewWaveform(index, controller.signal).catch(() => null);
-        if (controller.signal.aborted) return;
-        if (waveform?.bins.length && waveform.duration > 0) {
-          waveforms.set(index, waveform);
-          setResult({ key: requestKey, waveforms: new Map(waveforms), loading: true });
+      const items = JSON.parse(sources) as [number, string][];
+      const concurrency = Math.min(4, items.length);
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < items.length) {
+          const [index] = items[cursor++];
+          const waveform = await loadPreviewWaveform(index, controller.signal).catch(() => null);
+          if (controller.signal.aborted) return;
+          if (waveform?.bins.length && waveform.duration > 0) {
+            waveforms.set(index, waveform);
+            setResult({ key: requestKey, waveforms: new Map(waveforms), loading: true });
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      if (controller.signal.aborted) return;
       setResult({ key: requestKey, waveforms, loading: false });
     }
 
@@ -74,24 +84,70 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame }: {
   />;
 }
 
-export function SequenceTape({ segments, fps, frames, position, selectedIndex, zoomed, onSeek }: {
+export function SequenceTape({ segments, fps, frames, positionStore, selectedIndex, zoomed, onSeek }: {
   segments: TapeSegment[];
   fps: number;
   frames: number;
-  position: number;
+  positionStore: ReturnType<typeof createExternalStore<number>>;
   selectedIndex: number;
   zoomed: boolean;
   onSeek: (frame: number) => void;
 }) {
+  const position = useSyncExternalStore(positionStore.subscribe, positionStore.getSnapshot);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const projectedDrag = useRef<number | null>(null);
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
+  const [viewWindow, setViewWindow] = useState<{ start: number; end: number } | null>(null);
   const selected = segments[selectedIndex];
   const zoomClip = zoomed ? selected : undefined;
-  const firstFrame = zoomClip?.start ?? 0;
-  const endFrame = zoomClip?.next ?? frames;
+
+  useEffect(() => {
+    setViewWindow(null);
+  }, [zoomed, frames]);
+
+  const baseFirst = zoomClip?.start ?? 0;
+  const baseEnd = zoomClip?.next ?? frames;
+  const firstFrame = viewWindow ? Math.max(baseFirst, Math.min(baseEnd - 1, Math.round(viewWindow.start))) : baseFirst;
+  const endFrame = viewWindow ? Math.max(firstFrame + 1, Math.min(baseEnd, Math.round(viewWindow.end))) : baseEnd;
   const maxFrame = Math.max(firstFrame, endFrame - 1);
   const shownFrame = Math.max(firstFrame, Math.min(maxFrame, position));
   const frameRange = Math.max(1, maxFrame - firstFrame);
+  const baseSpan = Math.max(1, baseEnd - baseFirst);
+  const wheelZoom = baseSpan / Math.max(1, endFrame - firstFrame);
+
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (baseSpan <= 1) return;
+      event.preventDefault();
+      const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.shiftKey;
+      const ratio = editingRatio(el, event, 'x');
+      setViewWindow(prev => {
+        const curStart = prev ? prev.start : baseFirst;
+        const curEnd = prev ? prev.end : baseEnd;
+        const curSpan = Math.max(1, curEnd - curStart);
+        if (horizontal) {
+          if (curSpan >= baseSpan) return prev;
+          const rawDelta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+          const width = Math.max(1, el.getBoundingClientRect().width);
+          const shift = (rawDelta / width) * curSpan * 1.25;
+          const nextStart = Math.max(baseFirst, Math.min(baseEnd - curSpan, curStart + shift));
+          return { start: nextStart, end: nextStart + curSpan };
+        }
+        const factor = Math.exp(Math.max(-0.55, Math.min(0.55, event.deltaY * 0.0025)));
+        const minSpan = Math.min(baseSpan, Math.max(fps * 2, Math.round(baseSpan / 80)));
+        const nextSpan = Math.max(minSpan, Math.min(baseSpan, curSpan * factor));
+        if (nextSpan >= baseSpan * 0.995) return null;
+        const anchor = curStart + ratio * curSpan;
+        const nextStart = Math.max(baseFirst, Math.min(baseEnd - nextSpan, anchor - ratio * nextSpan));
+        return { start: nextStart, end: nextStart + nextSpan };
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [baseEnd, baseFirst, baseSpan, fps]);
+
   const percent = (frame: number) => `${100 * (frame - firstFrame) / frameRange}%`;
   const describe = (frame: number) => {
     const index = segments.findIndex(segment => frame < segment.next);
@@ -105,8 +161,36 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, z
 
   return (
     <>
-      <div className="tape-readout mono print-legend">TAPE</div>
+      <div className="tape-readout mono print-legend">
+        TAPE
+        {wheelZoom > 1.05 && (
+          <button
+            type="button"
+            className="mono"
+            data-testid="sequence-tape-zoom-reset"
+            title="点击恢复 1× 全览（滚轮缩放，Shift+滚轮平移）"
+            onClick={() => setViewWindow(null)}
+            style={{
+              marginLeft: 8,
+              padding: '0 5px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              border: '1px solid var(--border-strong)',
+              borderRadius: 3,
+              background: 'transparent',
+              color: 'inherit',
+              fontSize: 10,
+              cursor: 'pointer',
+            }}
+          >
+            <span>{wheelZoom.toFixed(1)}x</span>
+            <RotateCcw size={10} strokeWidth={2} aria-hidden="true" />
+          </button>
+        )}
+      </div>
       <div
+        ref={trackRef}
         className="scrubber-track sequence-tape-track"
         onPointerMove={event => {
           if (event.pointerType === 'touch') return;
@@ -118,16 +202,21 @@ export function SequenceTape({ segments, fps, frames, position, selectedIndex, z
         <div className="sequence-segment-marks" aria-hidden="true">
           {segments.map((segment, index) => {
             if (zoomClip && index !== selectedIndex) return null;
+            const visStart = Math.max(firstFrame, segment.start);
+            const visEnd = Math.min(endFrame, segment.next);
+            if (visEnd <= visStart) return null;
             const transition = Math.max(segment.transitionAfterFrames, segment.overlayAfterFrames);
+            const transStart = segment.next - transition;
+            const visTrans = transition > 0 ? Math.max(0, visEnd - Math.max(visStart, transStart)) : 0;
             return (
               <span
                 key={`${segment.songIndex}-${segment.clipIndex}`}
                 className="sequence-segment-mark"
                 data-selected={index === selectedIndex}
-                style={{ flexGrow: segment.next - segment.start }}
+                style={{ flexGrow: visEnd - visStart }}
               >
-                {transition > 0 && (
-                  <span className="sequence-transition-mark" style={{ width: `${100 * transition / Math.max(1, segment.next - segment.start)}%` }} />
+                {visTrans > 0 && (
+                  <span className="sequence-transition-mark" style={{ width: `${100 * visTrans / Math.max(1, visEnd - visStart)}%` }} />
                 )}
               </span>
             );

@@ -1,14 +1,27 @@
 import { useEditorSave } from '../state/editorSave';
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { getClipOverlaySpan, expandPlaylistSegments } from '../../../remotion/src/utils/segments';
+import { getClipOverlaySpan, type ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { getSongDurationSecs } from '../../../remotion/src/utils/clipTime';
 import { uploadOverlayAsset } from '../api/client';
 import { isPublicDemo } from '../api/publicDemo';
-import { useStudioStore } from '../state/useStudioStore';
+import { usePlaylistSegments } from '../state/usePlaylistSegments';
+import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import type { ClipOverlay } from '../types/generated';
 import { useAvailableOverlayAssets } from '../utils/overlayAssets';
-import { splitReasonParagraphs, syncTimingsArray } from '../utils/time';
+import { parseSec, splitReasonParagraphs, syncTimingsArray } from '../utils/time';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Eye,
+  Film,
+  Sparkles,
+} from 'lucide-react';
 import { Bay } from './ui/Bay';
+import { Icon } from './ui/Icon';
 import { IconKey } from './ui/IconKey';
 import { PanelLegend } from './ui/PanelLegend';
 import { Segmented } from './ui/Segmented';
@@ -38,9 +51,18 @@ function NumberField({ label, value, set, min = 0, max, step = 0.1 }: {
 
 function PreviewButton({ frame, onPreview }: { frame?: number; onPreview?: (frame: number) => void }) {
   return (
-    <TactileButton size="xs" disabled={frame === undefined || !onPreview} onClick={() => {
-      if (frame !== undefined) onPreview?.(frame);
-    }}>预览此处</TactileButton>
+    <TactileButton
+      className="icon-key"
+      size="xs"
+      aria-label="预览此处"
+      title="预览此处"
+      disabled={frame === undefined || !onPreview}
+      onClick={() => {
+        if (frame !== undefined) onPreview?.(frame);
+      }}
+    >
+      <Eye size={14} strokeWidth={2} aria-hidden="true" />
+    </TactileButton>
   );
 }
 
@@ -48,14 +70,14 @@ function visibleFrame(span: { from: number; to: number }, fps: number) {
   return span.from + Math.min(Math.floor((span.to - span.from - 1) / 2), Math.round(fps * 0.35));
 }
 
-function globalFrame(segments: ReturnType<typeof expandPlaylistSegments>, index: number, localFrame: number) {
+function globalFrame(segments: ExpandedSegment[], index: number, localFrame: number) {
   return segments.slice(0, index).reduce((frame, segment) => frame + segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames, localFrame);
 }
 
 export function OutroControls({ onPreview }: { onPreview?: (frame: number) => void }) {
   const { playlist, updateOutro } = useStudioStore();
   const outro = playlist.outro ?? { enabled: false, text: '', duration: 5, clear_tail: 2 };
-  const segments = expandPlaylistSegments(playlist, playlist.fps);
+  const segments = usePlaylistSegments(playlist.fps);
   const effect = segments.at(-1)?.outro;
   return (
     <Bay title="结尾文案" right={<PreviewButton frame={effect && globalFrame(segments, segments.length - 1, visibleFrame(effect, playlist.fps))} onPreview={onPreview} />}>
@@ -79,170 +101,6 @@ export function OutroControls({ onPreview }: { onPreview?: (frame: number) => vo
   );
 }
 
-export function WarningControls({ onPreview }: { onPreview?: (frame: number) => void }) {
-  const { playlist, activeSong, activeIdx, updateActiveSongField } = useStudioStore();
-  const warning = activeSong?.incoming_warning;
-  const segments = expandPlaylistSegments(playlist, playlist.fps);
-  const index = segments.findIndex((segment, i) => segment.warning && segments[i + 1]?.songIndex === activeIdx);
-  const effect = segments[index]?.warning;
-  return (
-    <Bay title="入场预警" right={<PreviewButton frame={effect && globalFrame(segments, index, visibleFrame(effect, playlist.fps))} onPreview={onPreview} />}>
-      <div className="overlay-fields">
-        <div className="switch-row">
-          <span>切入本曲前显示</span>
-          <Switch checked={Boolean(warning)} label="启用入场预警" onChange={enabled => updateActiveSongField('incoming_warning', enabled
-            ? { text: '前方高能', duration: 1.5, style: 'corner' } : null)} />
-        </div>
-        {warning && <>
-          <label className="overlay-field">预警文案
-            <input className="te-input" maxLength={120} value={warning.text}
-              onChange={event => updateActiveSongField('incoming_warning', { ...warning, text: event.target.value })} />
-          </label>
-          <div className="overlay-grid">
-            <NumberField label="显示时长（秒）" min={0.1} value={warning.duration}
-              set={duration => updateActiveSongField('incoming_warning', { ...warning, duration })} />
-            <label className="overlay-field">样式
-              <select className="te-select" aria-label="预警样式" value={warning.style} onChange={event => updateActiveSongField('incoming_warning', {
-                ...warning, style: event.target.value === 'center' ? 'center' : 'corner',
-              })}>
-                <option value="corner">角落警示条</option>
-                <option value="center">中央大字</option>
-              </select>
-            </label>
-          </div>
-          {activeIdx === 0 && <small role="status">当前是第一首歌，预警会在移到其他位置后生效。</small>}
-          {activeIdx > 0 && warning.text.trim() && !effect && <small role="status">上一首歌没有可用的预警时段。</small>}
-        </>}
-      </div>
-    </Bay>
-  );
-}
-
-export function IncomingBlackControls({ onPreview }: { onPreview?: (frame: number) => void }) {
-  const { playlist, activeSong, activeIdx, updateActiveSongField } = useStudioStore();
-  const black = activeSong?.incoming_black;
-  const segments = expandPlaylistSegments(playlist, playlist.fps);
-  const prevIndex = segments.findIndex((segment, i) => segment.blackAfterFrames > 0 && segments[i + 1]?.songIndex === activeIdx);
-  const previewFrame = prevIndex >= 0
-    ? globalFrame(
-        segments,
-        prevIndex,
-        segments[prevIndex].durationFrames + Math.floor(segments[prevIndex].blackAfterFrames / 2),
-      )
-    : undefined;
-
-  return (
-    <Bay title="切入前黑屏" right={black ? <PreviewButton frame={previewFrame} onPreview={onPreview} /> : undefined}>
-      <div className="overlay-fields">
-        <div className="switch-row">
-          <span>切入本曲前插入黑屏</span>
-          <Switch
-            checked={Boolean(black)}
-            label="启用切入前黑屏"
-            onChange={enabled => updateActiveSongField('incoming_black', enabled ? { duration: 2.0, fade: 0.5, text: '', wake_style: 'none' } : null)}
-          />
-        </div>
-        {black && <>
-          <div className="overlay-grid">
-            <NumberField
-              label="黑屏时长（秒）"
-              min={0.1}
-              max={30}
-              value={black.duration}
-              set={duration => updateActiveSongField('incoming_black', { ...black, duration })}
-            />
-            <NumberField
-              label="淡入淡出（秒）"
-              min={0}
-              max={5}
-              value={black.fade}
-              set={fade => updateActiveSongField('incoming_black', { ...black, fade })}
-            />
-          </div>
-          <label className="overlay-field">苏醒入场
-            <select
-              className="te-select"
-              aria-label="苏醒入场"
-              value={black.wake_style ?? 'none'}
-              onChange={event => updateActiveSongField('incoming_black', {
-                ...black,
-                wake_style: event.target.value as 'none' | 'eye_open' | 'flash_wake' | 'light_rise',
-              })}
-            >
-              <option value="none">无（直接切入 / 淡入）</option>
-              <option value="eye_open">睁眼苏醒（眨眼 + 聚焦）</option>
-              <option value="flash_wake">闪白苏醒（强光闪回）</option>
-              <option value="light_rise">晨光渐醒（慢提亮对焦）</option>
-            </select>
-          </label>
-          <label className="overlay-field">黑屏文案（可选，用空行分页）
-            <textarea
-              className="te-textarea"
-              rows={2}
-              placeholder="留空则为纯黑屏停顿"
-              value={black.text ?? ''}
-              onChange={event => updateActiveSongField('incoming_black', { ...black, text: event.target.value })}
-            />
-          </label>
-          {activeIdx === 0 && <small role="status">当前是第一首歌，黑屏会在移到其他位置后生效。</small>}
-        </>}
-      </div>
-    </Bay>
-  );
-}
-
-export function AudioFadeControls() {
-  const { playlist, activeSong, updateActiveSongField } = useStudioStore();
-  if (!activeSong) return null;
-  const globalAudio = Math.max(0, playlist.transition?.audio_duration ?? 0.8);
-  const hasCustom = typeof activeSong.audio_fade_in === 'number' || typeof activeSong.audio_fade_out === 'number';
-  const fadeIn = typeof activeSong.audio_fade_in === 'number' ? activeSong.audio_fade_in : globalAudio;
-  const fadeOut = typeof activeSong.audio_fade_out === 'number' ? activeSong.audio_fade_out : globalAudio;
-
-  return (
-    <Bay title="独立淡入淡出">
-      <div className="overlay-fields">
-        <div className="switch-row">
-          <span>覆盖全局音频淡入淡出（全局 {globalAudio}s）</span>
-          <Switch
-            checked={hasCustom}
-            label="启用独立淡入淡出"
-            onChange={enabled => {
-              if (enabled) {
-                updateActiveSongField('audio_fade_in', globalAudio);
-                updateActiveSongField('audio_fade_out', globalAudio);
-              } else {
-                updateActiveSongField('audio_fade_in', null);
-                updateActiveSongField('audio_fade_out', null);
-              }
-            }}
-          />
-        </div>
-        {hasCustom && (
-          <div className="overlay-grid">
-            <NumberField
-              label="淡入时长（秒）"
-              min={0}
-              max={15}
-              step={0.1}
-              value={fadeIn}
-              set={value => updateActiveSongField('audio_fade_in', value)}
-            />
-            <NumberField
-              label="淡出时长（秒）"
-              min={0}
-              max={15}
-              step={0.1}
-              value={fadeOut}
-              set={value => updateActiveSongField('audio_fade_out', value)}
-            />
-          </div>
-        )}
-      </div>
-    </Bay>
-  );
-}
-
 export function EntryCueControls({
   transitionSlot,
   onPreview,
@@ -251,11 +109,11 @@ export function EntryCueControls({
   onPreview?: (frame: number) => void;
 }) {
   const { playlist, activeSong, activeIdx, updateActiveSongField } = useStudioStore();
+  const segments = usePlaylistSegments(playlist.fps);
   if (!activeSong) return null;
 
   const warning = activeSong.incoming_warning;
   const black = activeSong.incoming_black;
-  const segments = expandPlaylistSegments(playlist, playlist.fps);
 
   const warningIndex = segments.findIndex((segment, i) => segment.warning && segments[i + 1]?.songIndex === activeIdx);
   const warningEffect = segments[warningIndex]?.warning;
@@ -292,14 +150,14 @@ export function EntryCueControls({
         <div className={black ? 'cue-row active' : 'cue-row'} data-testid="cue-row-black">
           <div className="cue-row-head">
             <span className={black ? 'te-led accent' : 'te-led off'} aria-hidden="true" />
-            <span className="cue-row-title">切入前黑屏</span>
+            <span className="cue-row-title">Black Interlude</span>
             <span className="cue-row-meta mono">
               {black ? `${black.duration}s · ${wakeLabelMap[black.wake_style ?? 'none'] ?? '直接'}` : 'OFF'}
             </span>
             {black && <PreviewButton frame={blackPreviewFrame} onPreview={onPreview} />}
             <Switch
               checked={Boolean(black)}
-              label="启用切入前黑屏"
+              label="Enable Black Interlude"
               onChange={enabled => updateActiveSongField('incoming_black', enabled ? { duration: 2.0, fade: 0.5, text: '', wake_style: 'none' } : null)}
             />
           </div>
@@ -307,46 +165,46 @@ export function EntryCueControls({
             <div className="cue-row-body overlay-fields">
               <div className="overlay-grid">
                 <NumberField
-                  label="黑屏时长（秒）"
+                  label="Duration (s)"
                   min={0.1}
                   max={30}
                   value={black.duration}
                   set={duration => updateActiveSongField('incoming_black', { ...black, duration })}
                 />
                 <NumberField
-                  label="淡入淡出（秒）"
+                  label="Fade (s)"
                   min={0}
                   max={5}
                   value={black.fade}
                   set={fade => updateActiveSongField('incoming_black', { ...black, fade })}
                 />
               </div>
-              <label className="overlay-field">苏醒入场
+              <label className="overlay-field">Wake
                 <select
                   className="te-select"
-                  aria-label="苏醒入场"
+                  aria-label="Wake"
                   value={black.wake_style ?? 'none'}
                   onChange={event => updateActiveSongField('incoming_black', {
                     ...black,
                     wake_style: event.target.value as 'none' | 'eye_open' | 'flash_wake' | 'light_rise',
                   })}
                 >
-                  <option value="none">无（直接切入 / 淡入）</option>
-                  <option value="eye_open">睁眼苏醒（眨眼 + 聚焦）</option>
-                  <option value="flash_wake">闪白苏醒（强光闪回）</option>
-                  <option value="light_rise">晨光渐醒（慢提亮对焦）</option>
+                  <option value="none">无</option>
+                  <option value="eye_open">睁眼</option>
+                  <option value="flash_wake">闪白</option>
+                  <option value="light_rise">晨光</option>
                 </select>
               </label>
-              <label className="overlay-field">黑屏文案（可选，用空行分页）
+              <label className="overlay-field">Interlude Copy
                 <textarea
                   className="te-textarea"
                   rows={2}
-                  placeholder="留空则为纯黑屏停顿"
+                  placeholder="Blank for black pause · empty line to paginate"
                   value={black.text ?? ''}
                   onChange={event => updateActiveSongField('incoming_black', { ...black, text: event.target.value })}
                 />
               </label>
-              {activeIdx === 0 && <small role="status">当前是第一首歌，黑屏会在移到其他位置后生效。</small>}
+              {activeIdx === 0 && <small role="status">Skipped on Track 1</small>}
             </div>
           )}
         </div>
@@ -354,21 +212,21 @@ export function EntryCueControls({
         <div className={warning ? 'cue-row active' : 'cue-row'} data-testid="cue-row-warning">
           <div className="cue-row-head">
             <span className={warning ? 'te-led accent' : 'te-led off'} aria-hidden="true" />
-            <span className="cue-row-title">入场预警</span>
+            <span className="cue-row-title">Cue Warning</span>
             <span className="cue-row-meta mono">
-              {warning ? `${warning.duration}s · ${warning.style === 'center' ? '中央' : '角落'}` : 'OFF'}
+              {warning ? `${warning.duration}s · ${warning.style === 'center' ? 'Center' : 'Corner'}` : 'OFF'}
             </span>
             {warning && <PreviewButton frame={warningPreviewFrame} onPreview={onPreview} />}
             <Switch
               checked={Boolean(warning)}
-              label="启用入场预警"
+              label="Enable Cue Warning"
               onChange={enabled => updateActiveSongField('incoming_warning', enabled
                 ? { text: '前方高能', duration: 1.5, style: 'corner' } : null)}
             />
           </div>
           {warning && (
             <div className="cue-row-body overlay-fields">
-              <label className="overlay-field">预警文案
+              <label className="overlay-field">Warning Copy
                 <input
                   className="te-input"
                   maxLength={120}
@@ -378,28 +236,28 @@ export function EntryCueControls({
               </label>
               <div className="overlay-grid">
                 <NumberField
-                  label="显示时长（秒）"
+                  label="Duration (s)"
                   min={0.1}
                   value={warning.duration}
                   set={duration => updateActiveSongField('incoming_warning', { ...warning, duration })}
                 />
-                <label className="overlay-field">样式
+                <label className="overlay-field">Style
                   <select
                     className="te-select"
-                    aria-label="预警样式"
+                    aria-label="Warning Style"
                     value={warning.style}
                     onChange={event => updateActiveSongField('incoming_warning', {
                       ...warning,
                       style: event.target.value === 'center' ? 'center' : 'corner',
                     })}
                   >
-                    <option value="corner">角落警示条</option>
-                    <option value="center">中央大字</option>
+                    <option value="corner">Corner</option>
+                    <option value="center">Center</option>
                   </select>
                 </label>
               </div>
-              {activeIdx === 0 && <small role="status">当前是第一首歌，预警会在移到其他位置后生效。</small>}
-              {activeIdx > 0 && warning.text.trim() && !warningEffect && <small role="status">上一首歌没有可用的预警时段。</small>}
+              {activeIdx === 0 && <small role="status">Skipped on Track 1</small>}
+              {activeIdx > 0 && warning.text.trim() && !warningEffect && <small role="status">No room on prev track</small>}
             </div>
           )}
         </div>
@@ -407,13 +265,13 @@ export function EntryCueControls({
         <div className={hasCustomFade ? 'cue-row active' : 'cue-row'} data-testid="cue-row-fade">
           <div className="cue-row-head">
             <span className={hasCustomFade ? 'te-led accent' : 'te-led off'} aria-hidden="true" />
-            <span className="cue-row-title">独立淡入淡出</span>
+            <span className="cue-row-title">Audio Fade</span>
             <span className="cue-row-meta mono">
-              {hasCustomFade ? `IN ${fadeIn}s / OUT ${fadeOut}s` : `全局 ${globalAudio}s`}
+              {hasCustomFade ? `IN ${fadeIn}s / OUT ${fadeOut}s` : `Global ${globalAudio}s`}
             </span>
             <Switch
               checked={hasCustomFade}
-              label="启用独立淡入淡出"
+              label="Enable Custom Audio Fade"
               onChange={enabled => {
                 if (enabled) {
                   updateActiveSongField('audio_fade_in', globalAudio);
@@ -429,7 +287,7 @@ export function EntryCueControls({
             <div className="cue-row-body overlay-fields">
               <div className="overlay-grid">
                 <NumberField
-                  label="淡入时长（秒）"
+                  label="Fade In (s)"
                   min={0}
                   max={15}
                   step={0.1}
@@ -437,7 +295,7 @@ export function EntryCueControls({
                   set={value => updateActiveSongField('audio_fade_in', value)}
                 />
                 <NumberField
-                  label="淡出时长（秒）"
+                  label="Fade Out (s)"
                   min={0}
                   max={15}
                   step={0.1}
@@ -458,7 +316,7 @@ function round2(value: number) {
 }
 
 export function ClipOverlayControls({
-  clipCurrentSec = 0,
+  clipCurrentSec,
   onSeekClipSec,
   onPreview,
 }: {
@@ -467,16 +325,19 @@ export function ClipOverlayControls({
   onPreview: (frame: number) => void;
 }) {
   const { save } = useEditorSave();
-  const { activeClip, playlist, updateClipOverlays, isSaving } = useStudioStore();
+  const { activeClip, playlist, updateClipOverlays, isSaving, beginHistoryTransaction, commitHistoryTransaction } = useStudioStore();
+  const trimCurrentSec = usePlaybackTime();
+  const resolvedClipSec = clipCurrentSec ?? Math.max(0, trimCurrentSec - parseSec(activeClip?.start));
   const fps = playlist.fps || 60;
   const duration = activeClip ? getSongDurationSecs(activeClip.start, activeClip.end) : 0;
   const frames = Math.max(fps, Math.round(duration * fps));
   const clipDuration = Math.max(0.1, frames / fps);
-  const playheadSec = Math.max(0, Math.min(clipDuration, clipCurrentSec));
+  const playheadSec = Math.max(0, Math.min(clipDuration, resolvedClipSec));
   const layers = activeClip?.overlays ?? [];
   const available = useAvailableOverlayAssets(layers.flatMap(layer => layer.path ? [layer.path] : []));
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [loading, setLoading] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState('');
   const alive = useRef(true);
   const dragRef = useRef<{
@@ -599,6 +460,9 @@ export function ClipOverlayControls({
     event.currentTarget.setPointerCapture(event.pointerId);
     const layer = index >= 0 ? layers[index] : undefined;
     if (index >= 0) setSelectedIdx(index);
+    if (mode !== 'scrub') {
+      beginHistoryTransaction();
+    }
     dragRef.current = {
       pointerId: event.pointerId,
       mode,
@@ -642,11 +506,15 @@ export function ClipOverlayControls({
   };
 
   const endDrag = (event: ReactPointerEvent<HTMLElement>) => {
-    if (dragRef.current?.pointerId !== event.pointerId) return;
+    const drag = dragRef.current;
+    if (drag?.pointerId !== event.pointerId) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     dragRef.current = null;
+    if (drag.mode !== 'scrub') {
+      commitHistoryTransaction();
+    }
   };
 
   const selectedLayer = safeSelectedIdx >= 0 ? layers[safeSelectedIdx] : null;
@@ -656,17 +524,37 @@ export function ClipOverlayControls({
   const frameStep = 1 / fps;
 
   return (
-    <Bay title="片段叠加" right={<TactileButton size="xs" disabled={isSaving} onClick={() => void save()}>保存叠加</TactileButton>}>
+    <Bay
+      title="Overlays"
+      right={<IconKey icon="save" label="Save overlays" size="xs" disabled={isSaving} onClick={() => void save()} />}
+    >
       <div className="overlay-fields">
         <div className="overlay-actions">
-          <TactileButton size="xs" onClick={addBlur}>添加模糊</TactileButton>
-          {!isPublicDemo && <label className="overlay-field overlay-upload-label">上传图片 / GIF / MP4
-            <input type="file" aria-label="上传叠加素材" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4" multiple disabled={loading}
-              onChange={event => {
-                if (event.target.files?.length) void addFiles(event.target.files);
-                event.target.value = '';
-              }} />
-          </label>}
+          <IconKey icon="blend" label="Add blur" size="xs" onClick={addBlur} />
+          {!isPublicDemo && (
+            <>
+              <IconKey
+                icon="upload"
+                label="Upload image / GIF / MP4"
+                size="xs"
+                disabled={loading}
+                onClick={() => uploadInputRef.current?.click()}
+              />
+              <input
+                ref={uploadInputRef}
+                type="file"
+                className="overlay-upload-input"
+                aria-label="上传叠加素材"
+                accept=".png,.jpg,.jpeg,.webp,.gif,.mp4"
+                multiple
+                disabled={loading}
+                onChange={event => {
+                  if (event.target.files?.length) void addFiles(event.target.files);
+                  event.target.value = '';
+                }}
+              />
+            </>
+          )}
         </div>
         {loading && <small role="status">正在上传素材…</small>}
         {error && <small role="alert">{error}</small>}
@@ -676,10 +564,18 @@ export function ClipOverlayControls({
             {playheadSec.toFixed(2)}s / {clipDuration.toFixed(1)}s
           </span>
           <div className="overlay-nudge-group">
-            <TactileButton size="xs" onClick={() => seekSec(playheadSec - 0.1, true)}>-0.1s</TactileButton>
-            <TactileButton size="xs" onClick={() => seekSec(playheadSec - frameStep, true)}>-1F</TactileButton>
-            <TactileButton size="xs" onClick={() => seekSec(playheadSec + frameStep, true)}>+1F</TactileButton>
-            <TactileButton size="xs" onClick={() => seekSec(playheadSec + 0.1, true)}>+0.1s</TactileButton>
+            <TactileButton className="icon-key" size="xs" title="后退 0.1 秒" aria-label="后退 0.1 秒" onClick={() => seekSec(playheadSec - 0.1, true)}>
+              <ChevronsLeft size={14} strokeWidth={2} aria-hidden="true" />
+            </TactileButton>
+            <TactileButton className="icon-key" size="xs" title="后退 1 帧" aria-label="后退 1 帧" onClick={() => seekSec(playheadSec - frameStep, true)}>
+              <ChevronLeft size={14} strokeWidth={2} aria-hidden="true" />
+            </TactileButton>
+            <TactileButton className="icon-key" size="xs" title="前进 1 帧" aria-label="前进 1 帧" onClick={() => seekSec(playheadSec + frameStep, true)}>
+              <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+            </TactileButton>
+            <TactileButton className="icon-key" size="xs" title="前进 0.1 秒" aria-label="前进 0.1 秒" onClick={() => seekSec(playheadSec + 0.1, true)}>
+              <ChevronsRight size={14} strokeWidth={2} aria-hidden="true" />
+            </TactileButton>
           </div>
         </div>
 
@@ -706,7 +602,7 @@ export function ClipOverlayControls({
 
           <div className="overlay-lanes">
             {layers.length === 0 ? (
-              <div className="overlay-empty mono">在播放头处点击「添加模糊」或上传素材</div>
+              <div className="overlay-empty mono">NO OVERLAYS</div>
             ) : (
               layers.map((layer, index) => {
                 const leftPct = Math.max(0, Math.min(100, (layer.start / clipDuration) * 100));
@@ -726,8 +622,13 @@ export function ClipOverlayControls({
                       title={layer.kind === 'blur' ? '背景模糊' : layer.label || layer.kind}
                       onClick={() => setSelectedIdx(index)}
                     >
-                      <span className="mono">{index + 1}</span>
-                      <span>{layer.kind === 'blur' ? '模糊' : (layer.label || layer.kind)}</span>
+                      <span className="overlay-lane-kind-icon" aria-hidden="true">
+                        {layer.kind === 'blur' ? <Icon name="blend" size={11} />
+                          : layer.kind === 'image' ? <Icon name="image" size={11} />
+                          : layer.kind === 'gif' ? <Sparkles size={11} strokeWidth={2} />
+                          : <Film size={11} strokeWidth={2} />}
+                      </span>
+                      <span className="mono">#{index + 1}</span>
                     </button>
                     <div
                       className="overlay-track"
@@ -778,20 +679,40 @@ export function ClipOverlayControls({
         </div>
 
         {selectedLayer && safeSelectedIdx >= 0 && (
-          <fieldset className="overlay-layer overlay-fields" key={safeSelectedIdx}>
-            <legend>{safeSelectedIdx + 1} · {selectedLayer.kind === 'blur' ? '背景模糊' : selectedLayer.label || selectedLayer.kind}</legend>
+          <fieldset
+            className="overlay-layer overlay-fields"
+            key={safeSelectedIdx}
+            aria-label={`${safeSelectedIdx + 1} · ${selectedLayer.kind === 'blur' ? '背景模糊' : selectedLayer.label || selectedLayer.kind}`}
+          >
+            <legend title={selectedLayer.label || undefined}>
+              #{safeSelectedIdx + 1} · {selectedLayer.kind === 'blur' ? 'Blur' : selectedLayer.kind === 'image' ? 'Image' : selectedLayer.kind === 'gif' ? 'GIF' : 'Video'}
+            </legend>
             <div className="overlay-actions">
-              <TactileButton size="xs" data-testid="overlay-stamp-in" onClick={() => stampIn(safeSelectedIdx)}>
-                设为入点 IN
+              <TactileButton
+                className="icon-key mono"
+                size="xs"
+                aria-label="设为入点 IN"
+                title="设为入点 IN"
+                data-testid="overlay-stamp-in"
+                onClick={() => stampIn(safeSelectedIdx)}
+              >
+                I
               </TactileButton>
-              <TactileButton size="xs" data-testid="overlay-stamp-out" onClick={() => stampOut(safeSelectedIdx)}>
-                设为出点 OUT
+              <TactileButton
+                className="icon-key mono"
+                size="xs"
+                aria-label="设为出点 OUT"
+                title="设为出点 OUT"
+                data-testid="overlay-stamp-out"
+                onClick={() => stampOut(safeSelectedIdx)}
+              >
+                O
               </TactileButton>
               <PreviewButton frame={selectedSpan && !selectedMissing ? visibleFrame(selectedSpan, fps) : undefined} onPreview={onPreview} />
             </div>
             <div className="overlay-grid">
-              <NumberField label="开始（秒）" value={selectedLayer.start} step={0.01} max={selectedLayer.end - 0.01} set={start => change(safeSelectedIdx, { start })} />
-              <NumberField label="结束（秒）" value={selectedLayer.end} step={0.01} min={selectedLayer.start + 0.01} set={end => change(safeSelectedIdx, { end })} />
+              <NumberField label="Start (s)" value={selectedLayer.start} step={0.01} max={selectedLayer.end - 0.01} set={start => change(safeSelectedIdx, { start })} />
+              <NumberField label="End (s)" value={selectedLayer.end} step={0.01} min={selectedLayer.start + 0.01} set={end => change(safeSelectedIdx, { end })} />
             </div>
             {selectedLayer.kind === 'blur'
               ? (() => {
@@ -818,9 +739,9 @@ export function ClipOverlayControls({
                   setBlurTextTiming(pIdx, rel);
                 };
                 return <>
-                  <NumberField label="模糊强度" value={selectedLayer.blur ?? 32} min={0} max={64} step={1} set={blur => change(safeSelectedIdx, { blur })} />
+                  <NumberField label="Blur" value={selectedLayer.blur ?? 32} min={0} max={64} step={1} set={blur => change(safeSelectedIdx, { blur })} />
                   <div className="switch-row">
-                    <span>模糊文案（空行分页）</span>
+                    <span>Blur Copy</span>
                     <Segmented
                       value={blurTextMode}
                       onChange={setBlurTextMode}
@@ -833,8 +754,8 @@ export function ClipOverlayControls({
                   <textarea
                     className="te-textarea"
                     rows={3}
-                    aria-label="模糊文案"
-                    placeholder="在模糊时段居中显示文案，留空则仅模糊背景"
+                    aria-label="Blur Copy"
+                    placeholder="Centered copy · empty line to paginate"
                     value={blurText}
                     onChange={event => {
                       const nextText = event.target.value;
@@ -868,30 +789,39 @@ export function ClipOverlayControls({
                           />
                         </div>
                       ))}
-                      <small className="mono">单位：秒（相对模糊起点 {selectedLayer.start.toFixed(1)}s）</small>
                     </div>
                   )}
                 </>;
               })()
               : <>
-                <div className="switch-row"><span>铺满画面</span>
-                  <Switch checked={Boolean(selectedLayer.full)} label="铺满画面" onChange={full => change(safeSelectedIdx, { full })} />
+                <div className="switch-row"><span>Fill Frame</span>
+                  <Switch checked={Boolean(selectedLayer.full)} label="Fill Frame" onChange={full => change(safeSelectedIdx, { full })} />
                 </div>
                 {!selectedLayer.full && <div className="overlay-grid">
-                  <NumberField label="水平位置（%）" value={selectedLayer.x ?? 50} max={100} step={1} set={x => change(safeSelectedIdx, { x })} />
-                  <NumberField label="垂直位置（%）" value={selectedLayer.y ?? 50} max={100} step={1} set={y => change(safeSelectedIdx, { y })} />
-                  <NumberField label="宽度（%）" value={selectedLayer.width ?? 45} min={1} max={100} step={1} set={width => change(safeSelectedIdx, { width })} />
+                  <NumberField label="X (%)" value={selectedLayer.x ?? 50} max={100} step={1} set={x => change(safeSelectedIdx, { x })} />
+                  <NumberField label="Y (%)" value={selectedLayer.y ?? 50} max={100} step={1} set={y => change(safeSelectedIdx, { y })} />
+                  <NumberField label="W (%)" value={selectedLayer.width ?? 45} min={1} max={100} step={1} set={width => change(safeSelectedIdx, { width })} />
                 </div>}
               </>}
-            {!selectedSpan && <small role="status">这个时段不在当前片段内。</small>}
-            {selectedMissing && <small role="alert">素材文件缺失，请重新上传。</small>}
+            {!selectedSpan && <small role="status">Outside clip range</small>}
+            {selectedMissing && <small role="alert">Missing asset</small>}
             <div className="overlay-actions">
-              <TactileButton size="xs" disabled={safeSelectedIdx === 0} onClick={() => move(safeSelectedIdx, -1)}>后移</TactileButton>
-              <TactileButton size="xs" disabled={safeSelectedIdx === layers.length - 1} onClick={() => move(safeSelectedIdx, 1)}>前移</TactileButton>
-              <TactileButton size="xs" onClick={() => {
-                updateClipOverlays(current => current.filter((_, i) => i !== safeSelectedIdx));
-                setSelectedIdx(Math.max(0, safeSelectedIdx - 1));
-              }}>移除</TactileButton>
+              <TactileButton className="icon-key" size="xs" aria-label="后移" title="后移" disabled={safeSelectedIdx === 0} onClick={() => move(safeSelectedIdx, -1)}>
+                <ArrowUp size={14} strokeWidth={2} aria-hidden="true" />
+              </TactileButton>
+              <TactileButton className="icon-key" size="xs" aria-label="前移" title="前移" disabled={safeSelectedIdx === layers.length - 1} onClick={() => move(safeSelectedIdx, 1)}>
+                <ArrowDown size={14} strokeWidth={2} aria-hidden="true" />
+              </TactileButton>
+              <IconKey
+                icon="trash"
+                label="移除"
+                variant="danger"
+                size="xs"
+                onClick={() => {
+                  updateClipOverlays(current => current.filter((_, i) => i !== safeSelectedIdx));
+                  setSelectedIdx(Math.max(0, safeSelectedIdx - 1));
+                }}
+              />
             </div>
           </fieldset>
         )}

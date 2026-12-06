@@ -2,7 +2,7 @@ import { useEditorSave } from '../state/editorSave';
 import { PresetEncoder } from '../components/ui/PresetEncoder';
 import { FxMenuReadout } from '../components/ui/FxMenuReadout';
 import type { StagePresetController, StagePresetDraft } from '../state/useStagePresetDraft';
-import { expandPlaylistSegments } from '../../../remotion/src/utils/segments';
+import { usePlaylistSegments } from '../state/usePlaylistSegments';
 import { stageSelection, type FxPreset } from '../state/fxPreset';
 import { TrackDeleteKey, TrackDetailsFields } from '../components/TrackDetailsFields';
 import { EntryCueControls } from '../components/OverlayControls';
@@ -91,7 +91,7 @@ export function StageFxView({ embedded = false, compact = false, children, draft
   const txActive = transitionStyle !== 'inherit';
   const pendingTransition = draft?.transition;
   const fps = playlist.fps || 60;
-  const segments = expandPlaylistSegments(playlist, fps);
+  const segments = usePlaylistSegments(fps);
   const entryIndex = segments.findIndex(segment => segment.songIndex === activeIdx);
   const previous = segments[entryIndex - 1];
   const canPreviewTransition = entryIndex > 0 || Boolean(segments[entryIndex]?.lyricGlowFrames);
@@ -250,7 +250,6 @@ export function StageFxView({ embedded = false, compact = false, children, draft
                   <div className="fx-block-title">
                     <span>SUBTITLES &amp; CONTRAST</span>
                   </div>
-                  <span className="te-tag">STAGE HUD</span>
                 </div>
 
                 <div className="switch-row">

@@ -1,11 +1,11 @@
 import { useEditorSave } from '../state/editorSave';
-import { useCallback, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   defaultVisualParams,
   visualParamControls,
   type VisualParamKey,
 } from '../../../remotion/src/utils/visualParams';
-import { expandPlaylistSegments, LYRIC_GLOW_DEFAULT, LYRIC_GLOW_MAX, LYRIC_GLOW_MIN, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
+import { LYRIC_GLOW_DEFAULT, LYRIC_GLOW_MAX, LYRIC_GLOW_MIN, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
 import { canDecodeAudioUrl } from '../../../remotion/src/utils/audioSources';
 import {
   VISUAL_EFFECT_OPTIONS,
@@ -13,7 +13,9 @@ import {
   type VisualModifierId,
 } from '../types/studio';
 import { parseFxPreset, readFxPreset, type FxPreset } from '../state/fxPreset';
+import { usePlaylistSegments } from '../state/usePlaylistSegments';
 import { useStudioStore } from '../state/useStudioStore';
+import { downloadJsonFile, useFloatingPanel } from './useFloatingPanel';
 import { FxMenuReadout } from './ui/FxMenuReadout';
 import { RotaryKnob } from './ui/RotaryKnob';
 import { TactileButton } from './ui/TactileButton';
@@ -90,35 +92,6 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   wave_style: { label: '波形形态', unit: '', tone: 'blue' },
 };
 
-function clampWidth(value: number) {
-  const maxAllowed = typeof window === 'undefined'
-    ? MAX_WIDTH
-    : Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(window.innerWidth * 0.45)));
-  return Math.max(MIN_WIDTH, Math.min(maxAllowed, Math.round(value)));
-}
-
-function clampHeight(value: number) {
-  const maxAllowed = typeof window === 'undefined'
-    ? 1040
-    : Math.max(MIN_HEIGHT, window.innerHeight - 32);
-  return Math.max(MIN_HEIGHT, Math.min(maxAllowed, Math.round(value)));
-}
-
-function readStoredSize(): { width: number; height: number | null } {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(SIZE_STORAGE_KEY) || 'null');
-    if (Array.isArray(raw) && raw.length === 2 && Number.isFinite(raw[0])) {
-      return {
-        width: clampWidth(Number(raw[0])),
-        height: typeof raw[1] === 'number' && Number.isFinite(raw[1]) ? clampHeight(raw[1]) : null,
-      };
-    }
-  } catch {
-    return { width: DEFAULT_WIDTH, height: null };
-  }
-  return { width: DEFAULT_WIDTH, height: null };
-}
-
 export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview }: {
   hidden: boolean;
   draft: FxPreset | null;
@@ -133,56 +106,16 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
   const { save: saveEditor } = useEditorSave();
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ target: symbol; text: string } | null>(null);
-  const [panelSize, setPanelSize] = useState(readStoredSize);
-  const [resizing, setResizing] = useState(false);
-  const [moving, setMoving] = useState(false);
-  const [moved, setMoved] = useState(false);
-  const asideRef = useRef<HTMLElement>(null);
-  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; startWidth: number; startHeight: number } | null>(null);
-  const moveOffsetRef = useRef({ x: 0, y: 0 });
-  const moveDragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-
-  const applyMove = useCallback((x: number, y: number) => {
-    const aside = asideRef.current;
-    if (!aside) return;
-    const rect = aside.getBoundingClientRect();
-    const left = rect.left - moveOffsetRef.current.x;
-    const top = rect.top - moveOffsetRef.current.y;
-    const viewport = document.documentElement;
-    const nextX = Math.max(-left, Math.min(x, viewport.clientWidth - left - rect.width));
-    const nextY = Math.max(-top, Math.min(y, viewport.clientHeight - top - rect.height - 8));
-    moveOffsetRef.current = { x: nextX, y: nextY };
-    aside.style.setProperty('--fx-companion-x', `${nextX}px`);
-    aside.style.setProperty('--fx-companion-y', `${nextY}px`);
-    setMoved(nextX !== 0 || nextY !== 0);
-  }, []);
-
-  useLayoutEffect(() => {
-    const aside = asideRef.current;
-    const host = aside?.parentElement;
-    if (!host || !aside) return;
-    host.style.setProperty('--fx-companion-width', `${panelSize.width}px`);
-    if (panelSize.height !== null) {
-      aside.style.setProperty('--fx-companion-height', `${panelSize.height}px`);
-    } else {
-      aside.style.removeProperty('--fx-companion-height');
-    }
-    return () => {
-      host.style.removeProperty('--fx-companion-width');
-      aside.style.removeProperty('--fx-companion-height');
-    };
-  }, [panelSize]);
-
-  useLayoutEffect(() => {
-    const onWindowResize = () => {
-      if (moveOffsetRef.current.x !== 0 || moveOffsetRef.current.y !== 0) {
-        applyMove(moveOffsetRef.current.x, moveOffsetRef.current.y);
-      }
-    };
-    window.addEventListener('resize', onWindowResize);
-    return () => window.removeEventListener('resize', onWindowResize);
-  }, [applyMove]);
+  const { asideRef, resizing, moving, moved, moveHandlers, resizeHandlers } = useFloatingPanel({
+    storageKey: SIZE_STORAGE_KEY,
+    cssVarPrefix: 'fx-companion',
+    defaultWidth: DEFAULT_WIDTH,
+    minWidth: MIN_WIDTH,
+    maxWidth: MAX_WIDTH,
+    maxWidthViewportRatio: 0.45,
+    minHeight: MIN_HEIGHT,
+  });
 
   const target = fxSelection?.clip ?? fxSelection?.song;
   const preset = activeSong ? draft ?? readFxPreset(activeSong, activeClip) : null;
@@ -200,7 +133,8 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
   const groupBusy = pending || isSaving;
   const showLyricGlow = Boolean(activeSong && resolveIncomingStyle(activeSong, playlist) === 'lyric_glow');
   const fps = playlist.fps || 60;
-  const segments = showLyricGlow ? expandPlaylistSegments(playlist, fps) : [];
+  const allSegments = usePlaylistSegments(fps);
+  const segments = showLyricGlow ? allSegments : [];
   const entryIndex = segments.findIndex(segment => segment.songIndex === activeIdx && segment.clipIndex === 0);
   const glowFrames = segments[entryIndex]?.lyricGlowFrames;
   const returnSeconds = activeSong?.lyric_glow_return ?? LYRIC_GLOW_DEFAULT;
@@ -212,94 +146,6 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
     if (!key) return;
     setFeedback(null);
     onDraft(next, key);
-  };
-
-  const persistSize = (width: number, height: number | null) => {
-    const next = { width: clampWidth(width), height: height === null ? null : clampHeight(height) };
-    setPanelSize(next);
-    try {
-      if (next.width === DEFAULT_WIDTH && next.height === null) {
-        localStorage.removeItem(SIZE_STORAGE_KEY);
-      } else {
-        localStorage.setItem(SIZE_STORAGE_KEY, JSON.stringify([next.width, next.height]));
-      }
-    } catch {
-      return;
-    }
-  };
-
-  const startResize = (event: PointerEvent<HTMLButtonElement>) => {
-    const aside = asideRef.current;
-    if (!aside || event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startWidth: aside.offsetWidth,
-      startHeight: aside.offsetHeight,
-    };
-    setResizing(true);
-  };
-
-  const moveResize = (event: PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    setPanelSize({
-      width: clampWidth(drag.startWidth + (event.clientX - drag.startX)),
-      height: clampHeight(drag.startHeight + (event.clientY - drag.startY)),
-    });
-  };
-
-  const endResize = (event: PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    setResizing(false);
-    persistSize(
-      drag.startWidth + (event.clientX - drag.startX),
-      drag.startHeight + (event.clientY - drag.startY),
-    );
-  };
-
-  const startMove = (event: PointerEvent<HTMLElement>) => {
-    if (event.button !== 0 || !event.isPrimary) return;
-    moveDragRef.current = {
-      pointerId: event.pointerId,
-      x: event.clientX - moveOffsetRef.current.x,
-      y: event.clientY - moveOffsetRef.current.y,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setMoving(true);
-  };
-
-  const onMovePointer = (event: PointerEvent<HTMLElement>) => {
-    const drag = moveDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    applyMove(event.clientX - drag.x, event.clientY - drag.y);
-  };
-
-  const endMove = (event: PointerEvent<HTMLElement>) => {
-    if (moveDragRef.current?.pointerId !== event.pointerId) return;
-    moveDragRef.current = null;
-    setMoving(false);
-  };
-
-  const onMoveKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    const offsets: Partial<Record<string, readonly [number, number]>> = {
-      ArrowLeft: [-16, 0],
-      ArrowRight: [16, 0],
-      ArrowUp: [0, -16],
-      ArrowDown: [0, 16],
-    };
-    const delta = offsets[event.key];
-    if (!delta && event.key !== 'Home') return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (delta) applyMove(moveOffsetRef.current.x + delta[0], moveOffsetRef.current.y + delta[1]);
-    else applyMove(0, 0);
   };
 
   const save = async (scope: 'song' | 'clip' | 'inherit') => {
@@ -340,12 +186,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
 
   const exportPreset = () => {
     if (!preset) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(preset, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'mrv-fx-preset.json';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadJsonFile(preset, 'mrv-fx-preset.json');
   };
 
   const resetAllParams = () => {
@@ -489,13 +330,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
           tabIndex={0}
           title="拖拽移动副机位置，双击复位"
           aria-label="拖拽移动 FX 副机，双击复位"
-          onPointerDown={startMove}
-          onPointerMove={onMovePointer}
-          onPointerUp={endMove}
-          onPointerCancel={endMove}
-          onLostPointerCapture={endMove}
-          onDoubleClick={() => applyMove(0, 0)}
-          onKeyDown={onMoveKeyDown}
+          {...moveHandlers}
         >
           <strong>FX 副机</strong>
           <span className="fx-companion-badges">
@@ -520,9 +355,9 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
           </span>
         </header>
         <div className="fx-companion-display">
-          <strong>{activeSong?.title || '等待曲目'}</strong>
-          <span>{target ? fxSelection?.clip ? `片段 ${activeClipIdx + 1} · ${clipOverride ? '独立设置' : '跟随曲目'}` : '曲目' : '在主机选择曲目'}</span>
-          {draft && <span className="fx-companion-draft">正在预览 · 未应用</span>}
+          <strong>{activeSong?.title || 'NO TRACK'}</strong>
+          <span>{target ? fxSelection?.clip ? `CLIP ${activeClipIdx + 1} · ${clipOverride ? 'CUSTOM' : 'INHERIT'}` : 'TRACK' : 'SELECT TRACK'}</span>
+          {draft && <span className="fx-companion-draft">PREVIEW · UNSAVED</span>}
         </div>
         {preset && (
           <div className="fx-companion-preset">
@@ -619,11 +454,11 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                         disabled={groupBusy} testId="fx-lyric-glow-return"
                         onChange={seconds => updateActiveSongField('lyric_glow_return', seconds)} />
                     </div>
-                    {!glowFrames && <p className="fx-companion-missing">当前片段没有可用的入场时段。</p>}
+                    {!glowFrames && <p className="fx-companion-missing">当前片段无可用入场时段</p>}
                     {glowFrames != null && glowFrames < Math.round(returnSeconds * fps) && (
-                      <p className="fx-companion-missing">当前片段可用时长为 {(glowFrames / fps).toFixed(2)} 秒。</p>
+                      <p className="fx-companion-missing">可用时长 {(glowFrames / fps).toFixed(2)}s</p>
                     )}
-                    {Boolean(glowFrames) && !hasLyrics && <p className="fx-companion-missing">此曲目暂无可用歌词，入场时显示暗化画面。</p>}
+                    {Boolean(glowFrames) && !hasLyrics && <p className="fx-companion-missing">无歌词，入场仅暗化</p>}
                     <div className="fx-companion-actions">
                       <TactileButton size="xs" disabled={!glowFrames} onClick={previewLyricGlow}>定位到入场</TactileButton>
                       <TactileButton size="xs" onClick={() => void saveEditor()}>保存入场设置</TactileButton>
@@ -883,27 +718,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
         data-testid="fx-companion-resizer"
         aria-label="调整 FX 副机尺寸"
         title="拖拽右下角调整尺寸，双击恢复默认"
-        onPointerDown={startResize}
-        onPointerMove={moveResize}
-        onPointerUp={endResize}
-        onPointerCancel={endResize}
-        onDoubleClick={() => persistSize(DEFAULT_WIDTH, null)}
-        onKeyDown={event => {
-          const aside = asideRef.current;
-          if (!aside) return;
-          if (event.key === 'Home') {
-            event.preventDefault();
-            persistSize(DEFAULT_WIDTH, null);
-            return;
-          }
-          if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          persistSize(
-            aside.offsetWidth + (event.key === 'ArrowRight' ? 24 : event.key === 'ArrowLeft' ? -24 : 0),
-            aside.offsetHeight + (event.key === 'ArrowDown' ? 24 : event.key === 'ArrowUp' ? -24 : 0),
-          );
-        }}
+        {...resizeHandlers}
       />
     </aside>
   );

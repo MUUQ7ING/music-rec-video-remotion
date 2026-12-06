@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import {
   DEFAULT_HUD_PARAMS,
   HUD_CARD_PRESETS,
@@ -14,6 +14,7 @@ import {
 import type { HudStyleParams } from '../types/studio';
 import { buildHudPreset, hasHudOverride, parseHudPreset, type HudDraft, type HudScope } from '../state/hudPreset';
 import { useStudioStore } from '../state/useStudioStore';
+import { downloadJsonFile, useFloatingPanel } from './useFloatingPanel';
 import { RotaryKnob } from './ui/RotaryKnob';
 import { TactileButton } from './ui/TactileButton';
 import '../styles/fx-companion.css';
@@ -63,35 +64,6 @@ const colorFields: Array<{ key: 'index_color' | 'reason_color' | 'title_color'; 
   { key: 'title_color', label: '歌名色' },
 ];
 
-function clampWidth(value: number) {
-  const maxAllowed = typeof window === 'undefined'
-    ? MAX_WIDTH
-    : Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(window.innerWidth * 0.38)));
-  return Math.max(MIN_WIDTH, Math.min(maxAllowed, Math.round(value)));
-}
-
-function clampHeight(value: number) {
-  const maxAllowed = typeof window === 'undefined'
-    ? 1040
-    : Math.max(MIN_HEIGHT, window.innerHeight - 32);
-  return Math.max(MIN_HEIGHT, Math.min(maxAllowed, Math.round(value)));
-}
-
-function readStoredSize(): { width: number; height: number | null } {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(SIZE_STORAGE_KEY) || 'null');
-    if (Array.isArray(raw) && raw.length === 2 && Number.isFinite(raw[0])) {
-      return {
-        width: clampWidth(Number(raw[0])),
-        height: typeof raw[1] === 'number' && Number.isFinite(raw[1]) ? clampHeight(raw[1]) : null,
-      };
-    }
-  } catch {
-    return { width: DEFAULT_WIDTH, height: null };
-  }
-  return { width: DEFAULT_WIDTH, height: null };
-}
-
 export function HudCompanion({
   hidden,
   scope,
@@ -110,60 +82,16 @@ export function HudCompanion({
   const { playlist, activeSong, activeIdx, activeSongToken, applyHudStyle, isSaving } = useStudioStore();
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [panelSize, setPanelSize] = useState(readStoredSize);
-  const [resizing, setResizing] = useState(false);
-  const [moving, setMoving] = useState(false);
-  const [moved, setMoved] = useState(false);
-  const asideRef = useRef<HTMLElement>(null);
-  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; startWidth: number; startHeight: number } | null>(null);
-  const moveOffsetRef = useRef({ x: 0, y: 0 });
-  const moveDragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-
-  const applyMove = useCallback((x: number, y: number) => {
-    const aside = asideRef.current;
-    if (!aside) return;
-    const rect = aside.getBoundingClientRect();
-    const left = rect.left - moveOffsetRef.current.x;
-    const top = rect.top - moveOffsetRef.current.y;
-    const viewport = document.documentElement;
-    const nextX = Math.max(-left, Math.min(x, viewport.clientWidth - left - rect.width));
-    const nextY = Math.max(-top, Math.min(y, viewport.clientHeight - top - rect.height - 8));
-    moveOffsetRef.current = { x: nextX, y: nextY };
-    aside.style.setProperty('--hud-companion-x', `${nextX}px`);
-    aside.style.setProperty('--hud-companion-y', `${nextY}px`);
-    setMoved(nextX !== 0 || nextY !== 0);
-  }, []);
-
-  useLayoutEffect(() => {
-    const aside = asideRef.current;
-    const host = aside?.parentElement;
-    if (!host || !aside) return;
-    host.style.setProperty('--hud-companion-width', `${panelSize.width}px`);
-    if (panelSize.height !== null) {
-      aside.style.setProperty('--hud-companion-height', `${panelSize.height}px`);
-    } else {
-      aside.style.removeProperty('--hud-companion-height');
-    }
-    return () => {
-      host.style.removeProperty('--hud-companion-width');
-      aside.style.removeProperty('--hud-companion-height');
-    };
-  }, [panelSize]);
-
-  useLayoutEffect(() => {
-    const onWindowResize = () => {
-      if (moveOffsetRef.current.x !== 0 || moveOffsetRef.current.y !== 0) {
-        applyMove(moveOffsetRef.current.x, moveOffsetRef.current.y);
-      }
-      setPanelSize(current => ({
-        width: clampWidth(current.width),
-        height: current.height === null ? null : clampHeight(current.height),
-      }));
-    };
-    window.addEventListener('resize', onWindowResize);
-    return () => window.removeEventListener('resize', onWindowResize);
-  }, [applyMove]);
+  const { asideRef, resizing, moving, moved, moveHandlers, resizeHandlers } = useFloatingPanel({
+    storageKey: SIZE_STORAGE_KEY,
+    cssVarPrefix: 'hud-companion',
+    defaultWidth: DEFAULT_WIDTH,
+    minWidth: MIN_WIDTH,
+    maxWidth: MAX_WIDTH,
+    maxWidthViewportRatio: 0.38,
+    minHeight: MIN_HEIGHT,
+  });
 
   const effectiveScope: HudScope = scope === 'song' && activeSong ? 'song' : 'global';
   const songHasOverride = hasHudOverride(activeSong?.hud_style);
@@ -246,14 +174,7 @@ export function HudCompanion({
   };
 
   const handleExport = () => {
-    const payload = JSON.stringify(buildHudPreset(current), null, 2);
-    const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `hud-preset-${effectiveScope}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadJsonFile(buildHudPreset(current), `hud-preset-${effectiveScope}.json`);
     setFeedback('已导出 HUD 预设 JSON');
   };
 
@@ -271,120 +192,6 @@ export function HudCompanion({
       setFeedback('已载入 HUD 预设（未保存）');
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : '预设文件格式无效');
-    }
-  };
-
-  const persistSize = (size: { width: number; height: number | null }) => {
-    try {
-      localStorage.setItem(SIZE_STORAGE_KEY, JSON.stringify([size.width, size.height]));
-    } catch {
-      return;
-    }
-  };
-
-  const startMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target as Element).closest('button')) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    moveDragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
-    setMoving(true);
-  };
-
-  const stepMove = (event: PointerEvent<HTMLDivElement>) => {
-    const drag = moveDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
-    applyMove(moveOffsetRef.current.x + dx, moveOffsetRef.current.y + dy);
-  };
-
-  const endMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (moveDragRef.current?.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    moveDragRef.current = null;
-    setMoving(false);
-  };
-
-  const resetMove = () => {
-    moveOffsetRef.current = { x: 0, y: 0 };
-    asideRef.current?.style.removeProperty('--hud-companion-x');
-    asideRef.current?.style.removeProperty('--hud-companion-y');
-    setMoved(false);
-  };
-
-  const startResize = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || !asideRef.current) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const rect = asideRef.current.getBoundingClientRect();
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startWidth: rect.width,
-      startHeight: rect.height,
-    };
-    setResizing(true);
-  };
-
-  const moveResize = (event: PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const next = {
-      width: clampWidth(drag.startWidth + (event.clientX - drag.startX)),
-      height: clampHeight(drag.startHeight + (event.clientY - drag.startY)),
-    };
-    setPanelSize(next);
-  };
-
-  const endResize = (event: PointerEvent<HTMLButtonElement>) => {
-    if (dragRef.current?.pointerId !== event.pointerId) return;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    dragRef.current = null;
-    setResizing(false);
-    persistSize(panelSize);
-  };
-
-  const resetSize = () => {
-    const next = { width: DEFAULT_WIDTH, height: null };
-    setPanelSize(next);
-    try {
-      localStorage.removeItem(SIZE_STORAGE_KEY);
-    } catch {
-      return;
-    }
-  };
-
-  const resizeByKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const step = event.shiftKey ? 32 : 16;
-    if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      const next = { ...panelSize, width: clampWidth(panelSize.width + step) };
-      setPanelSize(next);
-      persistSize(next);
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      const next = { ...panelSize, width: clampWidth(panelSize.width - step) };
-      setPanelSize(next);
-      persistSize(next);
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const baseHeight = panelSize.height ?? Math.round(asideRef.current?.getBoundingClientRect().height || 760);
-      const next = {
-        ...panelSize,
-        height: clampHeight(baseHeight + (event.key === 'ArrowDown' ? step : -step)),
-      };
-      setPanelSize(next);
-      persistSize(next);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      resetSize();
     }
   };
 
@@ -424,11 +231,7 @@ export function HudCompanion({
           className="fx-companion-header"
           data-testid="hud-companion-move"
           title="拖动移动副机，双击回位"
-          onPointerDown={startMove}
-          onPointerMove={stepMove}
-          onPointerUp={endMove}
-          onPointerCancel={endMove}
-          onDoubleClick={resetMove}
+          {...moveHandlers}
         >
           <strong>MRV-03 HUD</strong>
           <div className="fx-companion-badges">
@@ -459,7 +262,7 @@ export function HudCompanion({
             data-testid="hud-scope-global"
             onClick={() => onScopeChange('global')}
           >
-            合辑全局
+            Global
           </TactileButton>
           <TactileButton
             size="sm"
@@ -468,7 +271,7 @@ export function HudCompanion({
             data-testid="hud-scope-song"
             onClick={() => onScopeChange('song')}
           >
-            当前曲目{songHasOverride ? ' ●' : ''}
+            Track{songHasOverride ? ' ●' : ''}
           </TactileButton>
         </div>
 
@@ -476,10 +279,10 @@ export function HudCompanion({
           <span>{activeLayoutLabel} · {activePresetLabel}</span>
           <span className={dirty ? 'fx-companion-draft' : undefined}>
             {dirty
-              ? '草稿预览中 · Cmd+S 保存'
+              ? 'PREVIEW · ⌘S TO SAVE'
               : effectiveScope === 'song' && songHasOverride
-                ? '当前曲目使用独立覆盖样式'
-                : '与已保存样式一致'}
+                ? 'TRACK OVERRIDE'
+                : 'SYNCED'}
           </span>
         </div>
       </div>
@@ -490,7 +293,7 @@ export function HudCompanion({
             <summary className="fx-companion-card-head">
               <span className="fx-companion-card-title">
                 <span className="fx-companion-card-code">01</span>
-                <span>卡片形态与材质</span>
+                <span>Card &amp; Material</span>
               </span>
               <span className="fx-companion-card-code">CARD</span>
             </summary>
@@ -563,8 +366,8 @@ export function HudCompanion({
                 </div>
               </div>
 
-              <div className="hud-option-group" role="group" aria-label="推荐理由文本框尺寸">
-                <span className="fx-companion-matrix-label">推荐理由文本框尺寸 · 0 为自动</span>
+              <div className="hud-option-group" role="group" aria-label="Copy box size">
+                <span className="fx-companion-matrix-label">COPY BOX (0 AUTO)</span>
                 <div className="fx-companion-controls">
                   {renderKnob('reason_width')}
                   {renderKnob('reason_height')}
@@ -765,12 +568,7 @@ export function HudCompanion({
         data-testid="hud-companion-resize"
         aria-label="调整卡片副机尺寸，双击恢复默认"
         title="拖动调整卡片副机尺寸，双击恢复默认"
-        onPointerDown={startResize}
-        onPointerMove={moveResize}
-        onPointerUp={endResize}
-        onPointerCancel={endResize}
-        onDoubleClick={resetSize}
-        onKeyDown={resizeByKey}
+        {...resizeHandlers}
       />
     </aside>
   );

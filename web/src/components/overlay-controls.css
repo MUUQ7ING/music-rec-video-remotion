@@ -1,70 +1,36 @@
-.tab-strip [role='tab'] {
-  overflow: visible;
-}
-
-.tab-label-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.tab-corner-badge {
-  position: absolute;
-  top: -6px;
-  right: -11px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: var(--accent, #ff5c2b);
-  color: #fff;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 14px;
-  text-align: center;
-  pointer-events: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-}
-
-.tab-corner-dot {
-  position: absolute;
-  top: -2px;
-  right: -7px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent, #ff5c2b);
-  pointer-events: none;
-}
-
+@layer components {
 .cue-stack {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .cue-transition-slot {
   display: grid;
   gap: 6px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--border-hair, rgba(128, 128, 128, 0.22));
 }
 
 .cue-row {
-  border: 1px solid var(--border-hair, rgba(128, 128, 128, 0.24));
+  border: 0;
   border-radius: 6px;
-  background: var(--bg-well, rgba(0, 0, 0, 0.04));
+  background: transparent;
   overflow: hidden;
+  transition: background-color 140ms ease;
+}
+
+.cue-row:hover {
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
 
 .cue-row.active {
-  border-color: var(--border-strong, rgba(128, 128, 128, 0.45));
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
 }
 
 .cue-row-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 9px;
+  padding: 6px 8px;
   min-width: 0;
 }
 
@@ -86,8 +52,7 @@
 }
 
 .cue-row-body {
-  padding: 8px 9px 9px;
-  border-top: 1px solid var(--border-hair, rgba(128, 128, 128, 0.2));
+  padding: 4px 8px 10px;
 }
 
 .overlay-fields, .overlay-field {
@@ -108,6 +73,25 @@
   gap: 6px;
   align-items: center;
 }
+
+.overlay-upload-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.overlay-lane-kind-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  opacity: 0.78;
+}
 .overlay-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
@@ -115,14 +99,15 @@
 }
 .overlay-layer {
   min-width: 0;
-  margin: 0;
-  border: 1px solid var(--border-strong, currentColor);
-  border-radius: 6px;
-  padding: 9px;
+  margin: 4px 0 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--border-hair, rgba(128, 128, 128, 0.25)) 65%, transparent);
+  border-radius: 0;
+  padding: 10px 0 0;
 }
 .overlay-layer legend {
   max-width: 100%;
-  padding: 0 5px;
+  padding: 0 8px 0 0;
   font-size: 0.85em;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -133,10 +118,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--border-hair, rgba(128, 128, 128, 0.25));
-  border-radius: 6px;
-  background: var(--bg-well, rgba(0, 0, 0, 0.05));
+  padding: 2px 0;
 }
 
 .overlay-playhead-readout {
@@ -153,17 +135,17 @@
 .overlay-timeline {
   display: grid;
   gap: 4px;
-  padding: 6px 8px 8px;
-  border: 1px solid var(--border-hair, rgba(128, 128, 128, 0.25));
+  padding: 8px;
+  border: 0;
   border-radius: 6px;
-  background: var(--bg-well, rgba(0, 0, 0, 0.04));
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
   user-select: none;
 }
 
 .overlay-ruler-row,
 .overlay-lane {
   display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
+  grid-template-columns: 44px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
@@ -363,4 +345,5 @@
 
 .overlay-handle-end::after {
   right: 2px;
+}
 }

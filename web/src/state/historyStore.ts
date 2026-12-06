@@ -3,6 +3,7 @@ import { createExternalStore } from './externalStore';
 import { equalPlaylistValue } from './playlistChanges';
 
 export const MAX_HISTORY_ENTRIES = 50;
+export const DEFAULT_COALESCE_WINDOW_MS = 600;
 
 export interface HistoryState {
   past: PlaylistConfig[];
@@ -26,6 +27,11 @@ function clonePlaylist(playlist: PlaylistConfig): PlaylistConfig {
     : (JSON.parse(JSON.stringify(playlist)) as PlaylistConfig);
 }
 
+function structuralSignature(playlist: PlaylistConfig): string {
+  const songs = playlist.songs || [];
+  return songs.map((song, idx) => `${song.song_id || idx}:${(song.clips || []).length}`).join('|');
+}
+
 function createState(
   past: PlaylistConfig[],
   present: PlaylistConfig | null,
@@ -43,10 +49,22 @@ function createState(
   };
 }
 
-export function createHistoryStore(maxEntries = MAX_HISTORY_ENTRIES) {
+export function createHistoryStore(
+  maxEntries = MAX_HISTORY_ENTRIES,
+  coalesceWindowMs = DEFAULT_COALESCE_WINDOW_MS,
+) {
   const store = createExternalStore<HistoryState>(EMPTY_HISTORY);
   let transactionDepth = 0;
   let transactionStart: PlaylistConfig | null = null;
+  let lastPushAt = 0;
+  let lastCoalesceKey: string | undefined;
+  let lastStructuralSig: string | null = null;
+
+  const resetCoalesce = (playlist: PlaylistConfig | null) => {
+    lastPushAt = 0;
+    lastCoalesceKey = undefined;
+    lastStructuralSig = playlist ? structuralSignature(playlist) : null;
+  };
 
   return {
     subscribe: store.subscribe,
@@ -57,33 +75,58 @@ export function createHistoryStore(maxEntries = MAX_HISTORY_ENTRIES) {
     get canRedo() {
       return store.getSnapshot().canRedo;
     },
-    pushSnapshot(playlist: PlaylistConfig) {
-      const cloned = clonePlaylist(playlist);
+    pushSnapshot(playlist: PlaylistConfig, coalesceKey?: string) {
       const current = store.getSnapshot();
       if (transactionDepth > 0) {
         if (transactionStart === null) {
-          transactionStart = current.present ?? cloned;
+          transactionStart = current.present ? clonePlaylist(current.present) : clonePlaylist(playlist);
         }
-        store.set(createState(current.past, cloned, current.future, maxEntries));
+        store.set(createState(current.past, playlist, current.future, maxEntries));
         return;
       }
       if (current.present === null) {
+        const cloned = clonePlaylist(playlist);
+        resetCoalesce(cloned);
         store.set(createState([], cloned, [], maxEntries));
         return;
       }
-      if (equalPlaylistValue(current.present, cloned)) {
+      if (equalPlaylistValue(current.present, playlist)) {
         return;
       }
-      store.set(createState([...current.past, current.present], cloned, [], maxEntries));
+      const now = Date.now();
+      const nextSig = structuralSignature(playlist);
+      const canCoalesce =
+        coalesceWindowMs > 0 &&
+        current.past.length > 0 &&
+        lastPushAt > 0 &&
+        now - lastPushAt <= coalesceWindowMs &&
+        nextSig === lastStructuralSig &&
+        (coalesceKey === undefined || coalesceKey === lastCoalesceKey);
+
+      if (canCoalesce) {
+        lastPushAt = now;
+        store.set(createState(current.past, playlist, [], maxEntries));
+        return;
+      }
+
+      const snapshotForPast = clonePlaylist(current.present);
+      lastPushAt = now;
+      lastCoalesceKey = coalesceKey;
+      lastStructuralSig = nextSig;
+      store.set(createState([...current.past, snapshotForPast], playlist, [], maxEntries));
     },
     replacePresent(playlist: PlaylistConfig) {
       const cloned = clonePlaylist(playlist);
       const current = store.getSnapshot();
+      resetCoalesce(cloned);
       store.set(createState(current.past, cloned, current.future, maxEntries));
     },
     beginTransaction() {
       if (transactionDepth === 0) {
-        transactionStart = store.getSnapshot().present;
+        const present = store.getSnapshot().present;
+        transactionStart = present ? clonePlaylist(present) : null;
+        lastPushAt = 0;
+        lastCoalesceKey = undefined;
       }
       transactionDepth += 1;
     },
@@ -94,8 +137,9 @@ export function createHistoryStore(maxEntries = MAX_HISTORY_ENTRIES) {
       const start = transactionStart;
       transactionStart = null;
       const current = store.getSnapshot();
+      resetCoalesce(current.present);
       if (start && current.present && !equalPlaylistValue(start, current.present)) {
-        store.set(createState([...current.past, start], current.present, [], maxEntries));
+        store.set(createState([...current.past, start], clonePlaylist(current.present), [], maxEntries));
       }
     },
     undo(): PlaylistConfig | null {
@@ -105,7 +149,8 @@ export function createHistoryStore(maxEntries = MAX_HISTORY_ENTRIES) {
       if (current.past.length === 0 || current.present === null) return null;
       const previous = current.past[current.past.length - 1];
       const nextPast = current.past.slice(0, -1);
-      const nextFuture = [current.present, ...current.future];
+      const nextFuture = [clonePlaylist(current.present), ...current.future];
+      resetCoalesce(previous);
       store.set(createState(nextPast, previous, nextFuture, maxEntries));
       return clonePlaylist(previous);
     },
@@ -115,14 +160,16 @@ export function createHistoryStore(maxEntries = MAX_HISTORY_ENTRIES) {
       const current = store.getSnapshot();
       if (current.future.length === 0 || current.present === null) return null;
       const next = current.future[0];
-      const nextPast = [...current.past, current.present];
+      const nextPast = [...current.past, clonePlaylist(current.present)];
       const nextFuture = current.future.slice(1);
+      resetCoalesce(next);
       store.set(createState(nextPast, next, nextFuture, maxEntries));
       return clonePlaylist(next);
     },
     clear() {
       transactionDepth = 0;
       transactionStart = null;
+      resetCoalesce(null);
       store.set(EMPTY_HISTORY);
     },
   };

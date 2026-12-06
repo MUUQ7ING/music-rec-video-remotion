@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import { IconKey } from './ui/IconKey';
 
 export function MonitorScreen({ currentTime, duration, label, meter, children, aspectRatio, stageRef, onTogglePlayback }: {
-  currentTime: string;
+  currentTime: ReactNode;
   duration: string;
   label: string;
   meter: ReactNode;

@@ -1,16 +1,52 @@
+@layer components {
 .workbench-top-controls {
   position: fixed;
-  top: 8px;
-  right: 34px;
-  z-index: 35;
+  inset: 8px 34px auto;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.workbench-top-controls :is(button, dialog, .project-display, .tools-menu) {
+  pointer-events: auto;
+}
+
+.workbench-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .workbench-top-controls { inset-inline: 8px; }
+  .workbench-actions { gap: 6px; }
+}
+
+.workbench-control-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workbench-top-controls .icon-key {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+}
+
+.workbench-top-controls .tools-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
 .workbench-top-btn,
 .workstation-view-switch,
 .workstation-front {
+  height: 24px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
   padding: 3px 9px;
@@ -126,3 +162,4 @@
 }
 
 .shell.workstation-modal-host { display: contents; }
+}

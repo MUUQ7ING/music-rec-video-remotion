@@ -176,7 +176,7 @@
   transform: var(--light-key-travel) !important;
 }
 
-[data-theme="light"] .shell :is(.seq-input, .te-input, .te-select, .te-textarea, .knob-value) {
+[data-theme="light"] .shell :is(.te-input, .te-select, .te-textarea, .knob-value) {
   --field-face: var(--light-field-face);
   background-color: var(--field-face);
   background-image: var(--grain);
@@ -186,16 +186,15 @@
 }
 
 [data-theme="light"] .shell .reason-textarea { --field-face: var(--matte-panel-face); }
-[data-theme="light"] .shell .seq-input { --field-face: var(--matte-shell-face); }
 
-[data-theme="light"] .shell :is(.seq-input, .te-input, .te-select, .te-textarea):focus,
+[data-theme="light"] .shell :is(.te-input, .te-select, .te-textarea):focus,
 [data-theme="light"] .shell .knob-value:focus-within {
   background-color: var(--field-face);
   border-color: var(--ink-dim);
   box-shadow: var(--light-recess);
 }
 
-[data-theme="light"] .shell :is(.scrubber-track, .screen-bezel, .te-switch, .fx-encoder-readout, .sequence-monitor > .reason-col, .asset-diagnostics .telemetry-row, .stage-focus-foot) {
+[data-theme="light"] .shell :is(.scrubber-track, .screen-bezel, .te-switch, .fx-encoder-readout, .asset-diagnostics .telemetry-row, .stage-focus-foot) {
   box-shadow: var(--light-recess);
 }
 

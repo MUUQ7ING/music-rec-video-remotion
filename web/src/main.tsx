@@ -11,6 +11,9 @@ import './styles/matte-shell.css';
 import './styles/workstation-lighting.css';
 import './styles/workstation-3d.css';
 import './styles/nothing-dark.css';
+import './styles/track-editor.css';
+import './styles/sequence-editor.css';
+import './styles/workstation-layout.css';
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>

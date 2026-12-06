@@ -5,6 +5,9 @@ import { coverSrc, formatSongDuration } from '../utils/time';
 import { SafeImage } from './ui/SafeImage';
 import { Segmented } from './ui/Segmented';
 import { TactileButton } from './ui/TactileButton';
+import { IconKey } from './ui/IconKey';
+
+const rackExpandedKey = 'mrv_rack_expanded';
 
 export function TrackRack({ followSelection = false }: { followSelection?: boolean }) {
   const {
@@ -30,7 +33,15 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
   const previousSelection = useRef({ activeIdx, activeView, filteredSongs, followSelection });
   const scrollKey = `mrv_rack_scroll:${playlist.project_id ?? 'default'}:${rackFilter}`;
   const [compactRack, setCompactRack] = useState(false);
-  const [rackOverride, setRackOverride] = useState<boolean>();
+  const [rackOverride, setRackOverride] = useState<boolean | undefined>(() => {
+    try {
+      const saved = localStorage.getItem(rackExpandedKey);
+      if (saved === 'true' || saved === 'false') return saved === 'true';
+    } catch {
+      // The rack can still be toggled when browser storage is unavailable.
+    }
+    return undefined;
+  });
   const rackExpanded = rackOverride ?? !compactRack;
 
   useLayoutEffect(() => {
@@ -42,7 +53,6 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
       if (next === compact) return;
       compact = next;
       setCompactRack(next);
-      setRackOverride(undefined);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -114,7 +124,15 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
           aria-label={rackExpanded ? 'Collapse track rack' : 'Expand track rack'}
           aria-expanded={rackExpanded}
           title={rackExpanded ? 'Collapse track rack' : 'Expand track rack'}
-          onClick={() => setRackOverride(!rackExpanded)}
+          onClick={() => {
+            const expanded = !rackExpanded;
+            setRackOverride(expanded);
+            try {
+              localStorage.setItem(rackExpandedKey, String(expanded));
+            } catch {
+              // Keep the current choice for this page.
+            }
+          }}
         >
           {rackExpanded ? '‹' : '›'}
         </TactileButton>
@@ -172,7 +190,7 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
 
           return (
             <TactileButton customLayout
-              key={`${idx}-${song.netease_id || song.title}`}
+              key={song.song_id || `${idx}-${song.netease_id || song.title}`}
               active={isActive}
               aria-pressed={isActive}
               draggable
@@ -243,17 +261,15 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
 
       <div className="rack-footer">
         <span>
-          {readyCount}/{totalCount} READY · ↑↓ SWITCH
+          {readyCount}/{totalCount} READY
         </span>
-        <TactileButton
-          size="sm"
+        <IconKey
+          icon="plus"
           data-testid="add-track-btn"
-          aria-label="Add track"
+          label="Add track"
           title="新增空白曲目"
           onClick={() => addEmptySong()}
-        >
-          <span aria-hidden="true">+</span><span className="rack-add-label">NEW</span>
-        </TactileButton>
+        />
       </div>
     </aside>
   );

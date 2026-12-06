@@ -5,8 +5,9 @@ import type { HudDraft } from '../state/hudPreset';
 import { isPublicDemo } from '../api/publicDemo';
 import { ReasonPanel } from './ReasonPanel';
 import { ColumnDivider } from './ColumnDivider';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Player, type PlayerRef } from '@remotion/player';
+import { createExternalStore } from '../state/externalStore';
 import { SequenceMix, type MixReading } from './SequenceMix';
 import { SequenceTape } from './SequenceTape';
 import { MixMeterStrip } from './MeterStrip';
@@ -22,6 +23,16 @@ import { useStudioStore } from '../state/useStudioStore';
 import { IntroGlobalView } from '../views/IntroGlobalView';
 import { StageFxView } from '../views/StageFxView';
 import { Bay } from './ui/Bay';
+import { PanelLegend } from './ui/PanelLegend';
+import { Segmented } from './ui/Segmented';
+
+function SequenceTimecode({ positionStore, fps }: {
+  positionStore: ReturnType<typeof createExternalStore<number>>;
+  fps: number;
+}) {
+  const position = useSyncExternalStore(positionStore.subscribe, positionStore.getSnapshot);
+  return <>{fmtSec(position / fps)}</>;
+}
 
 export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxDraft = null, hudDraft = null, songHudDraft = null, onFxDraftChange, previewRequest, onPreviewApplied, stagePreset }: {
   full?: boolean;
@@ -43,11 +54,18 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const { playlist, activeSong, activeClip, activeClipIdx, activeClips, activeIdx, activeView, selectSong, switchTrimClip, trimLoopPlaying, setClipReasonTiming, rackFilter, setRackFilter } = useStudioStore();
   const localPlayer = useRef<PlayerRef>(null);
   const player = transportRef ?? localPlayer;
-  const [position, setPosition] = useState(0);
+  const [positionStore] = useState(() => createExternalStore(0));
+  const [playingSegmentIdx, setPlayingSegmentIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [sequenceLoop, setSequenceLoop] = useState(false);
   const [clipZoom, setClipZoom] = useState(false);
-  const [mix, setMix] = useState<MixReading | null>(null);
+  const [mixStore] = useState(() => createExternalStore<MixReading | null>(null));
+  const [inspectorTab, setInspectorTab] = useState<'clip' | 'effects'>('clip');
+  const inspectorRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (inspectorRef.current) inspectorRef.current.scrollTop = 0;
+  }, [inspectorTab, activeView]);
   const draft = full ? stagePreset?.draft ?? null : trackDraft;
   const previewSong = full ? null : activeSong;
   const previewClip = full ? null : activeClip;
@@ -116,13 +134,18 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   }, [transitionDraft, incoming, incomingTransition, player]);
 
   const introFrames = getIntroFrames(inputProps.playlist.intro, segments[0]?.durationFrames ?? 0, fps);
-  const onIntro = activeView === 'intro' && position < introFrames;
-  const playingSegmentIndex = onIntro ? -1 : segments.findIndex(segment => position < segment.next);
-  const previousSegment = segments[playingSegmentIndex - 1];
-  const nextSegment = segments[playingSegmentIndex + 1];
+  const onIntro = activeView === 'intro' && playingSegmentIdx === -1;
+  const previousSegment = segments[playingSegmentIdx - 1];
+  const nextSegment = segments[playingSegmentIdx + 1];
   const selectionFromPlayhead = useRef<{ songIndex: number; clipIndex: number } | null>(null);
   const timelineRef = useRef({ segments, activeIdx, activeClipIdx, activeView, rackFilter, songs: playlist.songs, introFrames, selectedStart: chosen?.start });
   timelineRef.current = { segments, activeIdx, activeClipIdx, activeView, rackFilter, songs: playlist.songs, introFrames, selectedStart: chosen?.start };
+
+  const resolveSegmentIdx = useCallback((frame: number) => {
+    const timeline = timelineRef.current;
+    if (timeline.activeView === 'intro' && frame < timeline.introFrames) return -1;
+    return timeline.segments.findIndex(segment => frame < segment.next);
+  }, []);
 
   const followFrame = useCallback((frame: number) => {
     const timeline = timelineRef.current;
@@ -212,7 +235,9 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     if (!full || !instance) return;
     const sync = () => {
       const frame = instance.getCurrentFrame();
-      setPosition(frame);
+      positionStore.set(frame);
+      const segIdx = resolveSegmentIdx(frame);
+      setPlayingSegmentIdx(prev => (prev === segIdx ? prev : segIdx));
       if (instance.isPlaying()) followFrame(frame);
     };
     const play = () => setPlaying(true);
@@ -230,16 +255,18 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       instance.removeEventListener('pause', pause);
       instance.removeEventListener('ended', pause);
     };
-  }, [followFrame, full, player]);
+  }, [followFrame, full, player, positionStore, resolveSegmentIdx]);
 
   useLayoutEffect(() => {
     if (!previewRequest || !player.current) return;
     const frame = Math.min(Math.max(0, frames - 1), previewRequest.frame);
     player.current.pause();
     player.current.seekTo(frame);
-    setPosition(frame);
+    positionStore.set(frame);
+    const segIdx = resolveSegmentIdx(frame);
+    setPlayingSegmentIdx(prev => (prev === segIdx ? prev : segIdx));
     onPreviewApplied?.();
-  }, [frames, onPreviewApplied, player, previewRequest]);
+  }, [frames, onPreviewApplied, player, positionStore, previewRequest, resolveSegmentIdx]);
 
   const width = playlist.resolution?.width || 1920;
   const height = playlist.resolution?.height || 1080;
@@ -247,7 +274,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const initialFrame = !full && initialSourceSec !== undefined
     ? Math.max(0, Math.min(Math.max(1, frames) - 1, Math.round((initialSourceSec - sourceStart) * fps)))
     : 0;
-  const mixCallback = full ? setMix : onMix;
+  const mixCallback = full ? mixStore.set : onMix;
   const playerInputProps = useMemo(
     () => ({ ...inputProps, onMix: mixCallback }),
     [inputProps, mixCallback],
@@ -277,17 +304,18 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   if (!full) return transportRef ? preview : <Bay title="FX Preview">{preview}</Bay>;
 
   return (
-    <div className="deck-body full-edit">
+    <div className="deck-body full-edit sequence-review">
       <div className="sequence-monitor">
         <div className="monitor-module-header">
           <h2 className="print-legend">Monitor</h2>
+          <MonitorFullscreenKey target=".sequence-monitor" />
         </div>
         <MonitorScreen
-          currentTime={fmtSec(position / fps)}
+          currentTime={<SequenceTimecode positionStore={positionStore} fps={fps} />}
           duration={fmtSec(frames / fps)}
           label={activeView === 'song' && chosen ? `SEQUENCE · Clip ${selectedSegmentIndex + 1}/${segments.length}` : 'SEQUENCE'}
           aspectRatio={width / height}
-          meter={<MixMeterStrip mix={mix} />}
+          meter={<MixMeterStrip mixStore={mixStore} />}
           onTogglePlayback={() => player.current?.toggle()}
         >
           {preview}
@@ -297,7 +325,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
             segments={segments}
             fps={fps}
             frames={frames}
-            position={position}
+            positionStore={positionStore}
             selectedIndex={activeView === 'song' ? selectedSegmentIndex : -1}
             zoomed={clipZoom}
             onSeek={seekSequence}
@@ -318,6 +346,8 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                 aria-pressed={sequenceLoop}
                 onClick={() => setSequenceLoop(!sequenceLoop)}
               />
+            </div>
+            <div className="transport-btns sequence-clip-transport" role="group" aria-label="Clip navigation">
               <IconKey
                 icon="jump-in"
                 label="Previous clip"
@@ -330,7 +360,6 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                 disabled={!nextSegment}
                 onClick={seekNext}
               />
-              <MonitorFullscreenKey target=".sequence-monitor" />
               {activeView === 'song' && chosen && (
                 <IconKey
                   icon={clipZoom ? 'zoom-out' : 'zoom-in'}
@@ -342,36 +371,45 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
             </div>
           </div>
         </div>
-        {activeView === 'song' && chosen && (
-          <ReasonPanel
-            bilingual={false}
-            clipTime={Math.max(0, (position - chosen.start) / fps)}
-            onStamp={index => {
-              const current = player.current?.getCurrentFrame() ?? chosen.start;
-              const clipFrame = Math.max(0, Math.min(chosen.durationFrames - 1, current - chosen.start));
-              setClipReasonTiming(index, Math.round(clipFrame / fps * 10) / 10);
-            }}
+      </div>
+
+      <div className="full-inspector" data-testid="sequence-review-inspector">
+        <ColumnDivider side="sequence" />
+        {activeView === 'song' && (
+          <Segmented
+            className="sequence-inspector-tabs"
+            value={inspectorTab}
+            onChange={setInspectorTab}
+            options={[
+              { value: 'clip', label: 'Clip & Copy' },
+              { value: 'effects', label: 'FX & Cue' },
+            ]}
           />
         )}
-      </div>
-      <div className="full-inspector">
-        <ColumnDivider side="sequence" />
-        <div className="song-inspector">
-          {activeView === 'intro' ? <IntroGlobalView embedded onPreview={frame => player.current?.seekTo(frame)} /> : (
-            <StageFxView embedded compact draft={draft} onDraftChange={stagePreset?.onDraftChange}
+        <div className="song-inspector" ref={inspectorRef}>
+          {activeView === 'intro' ? (
+            <IntroGlobalView embedded onPreview={frame => player.current?.seekTo(frame)} />
+          ) : inspectorTab === 'effects' ? (
+            <StageFxView
+              embedded
+              draft={draft}
+              onDraftChange={stagePreset?.onDraftChange}
               onSequencePreview={frame => {
                 player.current?.pause();
                 player.current?.seekTo(frame);
-              }} fxDraft={fxDraft} onFxDraftChange={onFxDraftChange}>
-            {chosen && (
+              }}
+              fxDraft={fxDraft}
+              onFxDraftChange={onFxDraftChange}
+            />
+          ) : chosen ? (
+            <div className="sequence-clip-editor">
               <Bay
-                title={`CLIP ${activeClipIdx + 1} / ${activeClips.length}`}
+                title={<PanelLegend label="当前片段" legend={`Clip ${activeClipIdx + 1} / ${activeClips.length}`} />}
                 className="sequence-clip"
-              >
-                <strong>{chosen.song.title}</strong>
-                {activeClips.length > 1 && (
+                testId="selected-sequence-clip"
+                right={activeClips.length > 1 && (
                   <select
-                    className="te-select"
+                    className="te-select sequence-clip-selector"
                     aria-label="Selected clip"
                     value={activeClipIdx}
                     onChange={event => switchTrimClip(Number(event.target.value))}
@@ -381,14 +419,24 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                     ))}
                   </select>
                 )}
+              >
+                <strong>{chosen.song.title}</strong>
                 <dl className="sequence-clip-times">
                   <div><dt>Sequence</dt><dd>{fmtSec(chosen.start / fps)}–{fmtSec((chosen.start + chosen.durationFrames) / fps)}</dd></div>
                   <div><dt>Source</dt><dd>{chosen.clip.start}–{chosen.clip.end}</dd></div>
                 </dl>
               </Bay>
-            )}
-            </StageFxView>
-          )}
+              <ReasonPanel
+                bilingual={false}
+                getClipTime={() => Math.max(0, (positionStore.getSnapshot() - chosen.start) / fps)}
+                onStamp={index => {
+                  const current = player.current?.getCurrentFrame() ?? chosen.start;
+                  const clipFrame = Math.max(0, Math.min(chosen.durationFrames - 1, current - chosen.start));
+                  setClipReasonTiming(index, Math.round(clipFrame / fps * 10) / 10);
+                }}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

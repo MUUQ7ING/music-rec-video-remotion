@@ -18,7 +18,8 @@ export function useWorkstationMove() {
 
     const rect = shell.getBoundingClientRect();
     const left = rect.left - offset.current.x;
-    const top = rect.top - offset.current.y;
+    const workbenchScroll = shell.closest<HTMLElement>('.fx-workbench')?.scrollTop ?? 0;
+    const top = rect.top + workbenchScroll - offset.current.y;
     const viewport = document.documentElement;
     const nextX = Math.max(-left, Math.min(x, viewport.clientWidth - left - rect.width));
     const nextY = Math.max(-top, Math.min(y, viewport.clientHeight - top - rect.height - 8));

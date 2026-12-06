@@ -1,7 +1,7 @@
 import { diffPlaylist, equalPlaylistValue, rebasePlaylist } from './playlistChanges';
 import { createCandidateStore } from './candidateStore';
 import { createExternalStore } from './externalStore';
-import { createHistoryStore } from './historyStore';
+import { createHistoryStore, type HistoryStore } from './historyStore';
 import { isPublicDemo } from '../api/publicDemo';
 import {
   createContext,
@@ -354,7 +354,8 @@ export interface StudioStoreContextValue {
   theme: ThemeMode;
   toggleTheme: () => void;
   playlist: PlaylistConfig;
-  status: StatusState;
+  statusStore: ReturnType<typeof createExternalStore<StatusState>>;
+  historyStore: HistoryStore;
   dirty: boolean;
   saveState: SaveState;
   saveError: string | null;
@@ -407,8 +408,8 @@ export interface StudioStoreContextValue {
   retrySave: () => Promise<boolean>;
   undo: () => void;
   redo: () => void;
-  canUndo: boolean;
-  canRedo: boolean;
+  beginHistoryTransaction: () => void;
+  commitHistoryTransaction: () => void;
   addEmptySong: () => Promise<void>;
   deleteSong: (idx: number) => Promise<void>;
   reorderSongs: (fromIdx: number, toIdx: number) => Promise<void>;
@@ -519,7 +520,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [hydrated, setHydrated] = useState(false);
   const [playlist, setPlaylist] = useState<PlaylistConfig>(EMPTY_PLAYLIST);
-  const [status, setStatus] = useState<StatusState>(EMPTY_STATUS);
+  const [statusStore] = useState(() => createExternalStore<StatusState>(EMPTY_STATUS));
   const [dirty, setDirty] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -550,10 +551,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const [candidateStore] = useState(createCandidateStore);
   const [historyStore] = useState(createHistoryStore);
-  const { canUndo, canRedo } = useSyncExternalStore(
-    historyStore.subscribe,
-    historyStore.getSnapshot,
-  );
   const [sourceGalleryOpen, setSourceGalleryOpen] = useState(false);
   const [uploadingLocal, setUploadingLocal] = useState(false);
 
@@ -766,7 +763,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             const workspace = JSON.parse(sessionStorage.getItem(workspaceStorageKey(data.project_id)) ?? 'null');
             setFullEdit(workspace?.mode === 'sequence');
             const tab: unknown = workspace?.tab;
-            if (tab === 'trim' || tab === 'overlays' || tab === 'source' || tab === 'stage') setActiveTab(tab);
+            if (tab === 'trim' || tab === 'copy') setActiveTab('trim');
+            else if (tab === 'overlays' || tab === 'source' || tab === 'stage') setActiveTab(tab);
           } catch {
           }
         }
@@ -980,6 +978,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     applyHistorySnapshot(historyStore.redo());
   }, [applyHistorySnapshot, historyStore]);
 
+  const beginHistoryTransaction = useCallback(() => {
+    historyStore.beginTransaction();
+  }, [historyStore]);
+
+  const commitHistoryTransaction = useCallback(() => {
+    historyStore.commitTransaction();
+  }, [historyStore]);
+
   const retrySave = useCallback(async () => {
     const hadPendingMediaSync = mediaSyncEpochRef.current > committedMediaSyncEpochRef.current;
     const hadPendingLyricsReload = pendingLyricsReloadRef.current;
@@ -1041,10 +1047,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const activeClip = activeClips[clampedClipIdx] || null;
   const activeSongToken = activeSong ? getSongToken(activeSong) : null;
-  const fxSelection = activeSong && activeClip ? {
-    song: getSongToken(activeSong),
-    clip: activeClips.length > 1 ? getClipToken(activeClip) : null,
-  } : null;
+  const hasActiveClip = Boolean(activeClip);
+  const activeClipToken = activeClip && activeClips.length > 1 ? getClipToken(activeClip) : null;
+  const fxSelection = useMemo<FxSelection | null>(
+    () => (activeSongToken && hasActiveClip ? { song: activeSongToken, clip: activeClipToken } : null),
+    [activeSongToken, hasActiveClip, activeClipToken],
+  );
 
   const activeMediaUrl = useMemo(() => {
     if (mediaSyncPending || !activeSong || (!activeSong.has_file && !activeSong.has_normalized)) {
@@ -2114,12 +2122,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [commitPlaylist, loadLyrics, remapCandidateCaches]);
 
   const applyStatus = useCallback((data: StatusState) => {
-    setStatus(data);
+    statusStore.set(data);
     const isBusy = Boolean(data.is_downloading || data.is_rendering);
     const finished = wasBusyRef.current && !isBusy;
     wasBusyRef.current = isBusy;
     if (finished) void syncPlaylist(true);
-  }, [syncPlaylist]);
+  }, [statusStore, syncPlaylist]);
 
   const openRemotionStudio = useCallback(async () => {
     dismissToast();
@@ -2164,10 +2172,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const clearLogs = useCallback(async () => {
     try {
       await clearLogsApi();
-      setStatus((prev) => ({ ...prev, logs: [] }));
+      statusStore.set({ ...statusStore.getSnapshot(), logs: [] });
     } catch {
     }
-  }, []);
+  }, [statusStore]);
 
   const importNetease = useCallback(
     async (url: string, limit: number, append: boolean): Promise<boolean> => {
@@ -2438,12 +2446,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     };
   }, [closeBiliModal, showBiliModal, showTools]);
 
-  const value: StudioStoreContextValue = {
+  const value = useMemo<StudioStoreContextValue>(() => ({
     hydrated,
     theme,
     toggleTheme,
     playlist,
-    status,
+    statusStore,
+    historyStore,
     dirty,
     saveState,
     saveError,
@@ -2496,8 +2505,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     retrySave,
     undo,
     redo,
-    canUndo,
-    canRedo,
+    beginHistoryTransaction,
+    commitHistoryTransaction,
     addEmptySong,
     deleteSong,
     reorderSongs,
@@ -2578,7 +2587,139 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     refreshNeteaseAudioCfg: fetchNeteaseAudioCfg,
     downloadNeteaseAudioSingle,
     downloadNeteaseAudioBatch,
-  };
+  }), [
+    hydrated,
+    theme,
+    toggleTheme,
+    playlist,
+    statusStore,
+    historyStore,
+    dirty,
+    saveState,
+    saveError,
+    isSaving,
+    openingStudio,
+    rackFilter,
+    activeView,
+    activeIdx,
+    fullEdit,
+    activeTab,
+    clampedClipIdx,
+    fxSelection,
+    activeSongToken,
+    mediaVersion,
+    mediaSyncPending,
+    filteredSongs,
+    activeSong,
+    activeClips,
+    activeClip,
+    activeMediaUrl,
+    activeSourceMode,
+    totalDurationStr,
+    readyCount,
+    missingCount,
+    introPageCount,
+    playback,
+    trimTotalSec,
+    isPlaying,
+    trimLoopPlaying,
+    lyricsLines,
+    loadingLyrics,
+    showLogs,
+    showTools,
+    toast,
+    dismissToast,
+    notify,
+    notifyError,
+    selectSong,
+    selectIntro,
+    stepTrack,
+    setSequenceName,
+    savePlaylist,
+    retrySave,
+    undo,
+    redo,
+    beginHistoryTransaction,
+    commitHistoryTransaction,
+    addEmptySong,
+    deleteSong,
+    reorderSongs,
+    switchTrimClip,
+    addTrimClip,
+    removeTrimClip,
+    setTrimPoint,
+    nudgeTrim,
+    setScrubPoint,
+    setClipReason,
+    setClipReasonMode,
+    setClipReasonTiming,
+    stampClipReasonTiming,
+    onVideoLoaded,
+    onVideoTimeUpdate,
+    setTrimCurrentSec,
+    onVideoPlayState,
+    togglePlay,
+    seekTo,
+    seekBy,
+    nudgeLyricsOffset,
+    resetLyricsOffset,
+    alignLyricToCurrent,
+    refetchLyrics,
+    syncLyrics,
+    updateActiveSongField,
+    bindMusicSong,
+    setClipVisualEffect,
+    commitEditorDrafts,
+    applyFxPreset,
+    applyHudStyle,
+    toggleVisualModifier,
+    updateIntroField,
+    setIntroBgMode,
+    updateGlobalTransition,
+    updateOutro,
+    updateClipOverlays,
+    candidateStore,
+    setCustomQuery,
+    sourceGalleryOpen,
+    openCandidateGallery,
+    setPlatform,
+    searchCandidates,
+    showCandidateGallery,
+    sourceCanPlayVideo,
+    setSourceMode,
+    adoptCandidate,
+    uploadingLocal,
+    uploadLocalFile,
+    downloadSingle,
+    downloadAll,
+    runPreprocess,
+    analyzeAllVisuals,
+    openRemotionStudio,
+    renderRemotionVideo,
+    cancelRemotionRender,
+    clearLogs,
+    showNeteaseModal,
+    importingNetease,
+    importNetease,
+    biliUser,
+    showBiliModal,
+    biliQrLoading,
+    biliQrUrl,
+    biliQrMessage,
+    openBiliModal,
+    closeBiliModal,
+    generateBiliQr,
+    logoutBili,
+    showNeteaseAudioModal,
+    updateShowNeteaseAudioModal,
+    neteaseAudioCfg,
+    savingNeteaseAudioCfg,
+    openNeteaseAudioModal,
+    saveNeteaseAudioCfg,
+    fetchNeteaseAudioCfg,
+    downloadNeteaseAudioSingle,
+    downloadNeteaseAudioBatch,
+  ]);
 
   return (
     <StudioStoreContext.Provider value={value}>
@@ -2598,6 +2739,16 @@ export function useStudioStore(): StudioStoreContextValue {
 export function usePlaybackTime(): number {
   const { playback } = useStudioStore();
   return useSyncExternalStore(playback.subscribe, playback.getSnapshot);
+}
+
+export function useStudioStatus(): StatusState {
+  const { statusStore } = useStudioStore();
+  return useSyncExternalStore(statusStore.subscribe, statusStore.getSnapshot);
+}
+
+export function useHistoryState(): { canUndo: boolean; canRedo: boolean } {
+  const { historyStore } = useStudioStore();
+  return useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot);
 }
 
 export function useActiveCandidates() {

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { createExternalStore } from '../state/externalStore';
 import { useStudioStore } from '../state/useStudioStore';
 import {
   IDLE_METER_SNAPSHOT,
@@ -91,13 +92,24 @@ export function MeterStrip() {
   />;
 }
 
-export function MixMeterStrip({ mix }: { mix: MixReading | null }) {
+const noopSubscribe = () => () => {};
+const getNullMix = () => null;
+
+export function MixMeterStrip({ mix, mixStore }: {
+  mix?: MixReading | null;
+  mixStore?: ReturnType<typeof createExternalStore<MixReading | null>>;
+}) {
+  const storeMix = useSyncExternalStore(
+    mixStore ? mixStore.subscribe : noopSubscribe,
+    mixStore ? mixStore.getSnapshot : getNullMix,
+  );
+  const reading = mixStore ? storeMix : (mix ?? null);
   return <MeterDisplay
-    left={dbToSegments(mix?.left ?? -60)}
-    right={dbToSegments(mix?.right ?? -60)}
-    signal={Boolean(mix && (mix.left > -60 || mix.right > -60))}
-    clipping={mix?.clip ?? false}
-    status={<span>{mix ? 'MIX · dBFS' : 'MIX · —'}</span>}
+    left={dbToSegments(reading?.left ?? -60)}
+    right={dbToSegments(reading?.right ?? -60)}
+    signal={Boolean(reading && (reading.left > -60 || reading.right > -60))}
+    clipping={reading?.clip ?? false}
+    status={<span>{reading ? 'MIX · dBFS' : 'MIX · —'}</span>}
   />;
 }
 

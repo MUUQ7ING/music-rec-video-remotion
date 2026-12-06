@@ -6,7 +6,12 @@ import { useStudioStore } from '../state/useStudioStore';
 import { parseSec, splitReasonParagraphs, syncTimingsArray } from '../utils/time';
 import { Segmented } from './ui/Segmented';
 
-export function ReasonPanel({ onStamp, bilingual = true, clipTime }: { onStamp?: (index: number) => void; bilingual?: boolean; clipTime?: number } = {}) {
+export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }: {
+  onStamp?: (index: number) => void;
+  bilingual?: boolean;
+  clipTime?: number;
+  getClipTime?: () => number;
+} = {}) {
   const { save } = useEditorSave();
   const {
     playback,
@@ -30,7 +35,7 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime }: { onStamp?:
     timingMode: () => setClipReasonMode(reasonMode === 'manual' ? 'auto' : 'manual'),
     stamp: reasonMode === 'manual' && paragraphs.length > 1 ? () => {
       const focused = document.activeElement?.closest<HTMLElement>('[data-paragraph-index]');
-      const elapsed = clipTime ?? Math.max(0, playback.getSnapshot() - parseSec(activeClip.start));
+      const elapsed = getClipTime ? getClipTime() : (clipTime ?? Math.max(0, playback.getSnapshot() - parseSec(activeClip.start)));
       const effectiveTimings = syncTimingsArray(timings, paragraphs.length, Math.max(4, parseSec(activeClip.end) - parseSec(activeClip.start)));
       const current = effectiveTimings.reduce((best, time, index) =>
         time <= elapsed && (effectiveTimings[best] === undefined || effectiveTimings[best] <= time) ? index : best, -1);

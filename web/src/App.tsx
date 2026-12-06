@@ -1,6 +1,9 @@
 import { createPortal } from 'react-dom';
 import { ShortcutProvider, useShortcutActions } from './state/shortcuts';
-import { Segmented } from '@andeus/ui';
+import { isPublicDemo } from './api/publicDemo';
+import { BatchTools } from './components/BatchDrawer';
+import { ConsoleToggle } from './components/ConsoleDrawer';
+import { WorkbenchProject } from './components/ProjectSelector';
 import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
 import { WorkstationResize } from './components/WorkstationResize';
 import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
@@ -8,13 +11,16 @@ import type { FxEdit, FxPreset } from './state/fxPreset';
 import { EditorSaveContext } from './state/editorSave';
 import type { HudDraft, HudScope } from './state/hudPreset';
 import { useStagePresetDraft } from './state/useStagePresetDraft';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
+import { ShortcutSettings } from './components/ShortcutSettings';
+import { DeckEditControls } from './components/DeckEditControls';
 import { Topbar } from './components/Topbar';
 import { TrackRack } from './components/TrackRack';
+import { IconKey } from './components/ui/IconKey';
 import { Toast } from './components/ui/Toast';
 import { ControlTooltip } from './components/ui/ControlTooltip';
-import { StudioProvider, useStudioStore } from './state/useStudioStore';
+import { StudioProvider, useStudioStatus, useStudioStore } from './state/useStudioStore';
 import { formatEstimatedExportSize, formatSongDuration } from './utils/time';
 import { EmptyStateView } from './views/EmptyStateView';
 import { IntroGlobalView } from './views/IntroGlobalView';
@@ -55,7 +61,8 @@ function readHudOpen() {
   }
 }
 
-function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseCompanion, onCloseHud }: {
+function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseCompanion, onCloseHud, children }: {
+  children: ReactNode;
   shellRef: RefObject<HTMLDivElement | null>;
   projected: boolean;
   companionHidden: boolean;
@@ -83,7 +90,6 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     activeSong,
     activeSongToken,
     activeClips,
-    activeClip,
     fxSelection,
     commitEditorDrafts,
     toast,
@@ -101,18 +107,6 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   const sequenceEdit = fullEdit && songs.length > 0;
   const stagePreset = useStagePresetDraft(fxSelection);
   const editingTrack = activeView === 'song' && activeSong;
-  const overlayCount = activeClip?.overlays?.length ?? 0;
-  const hasStageCue = Boolean(
-    activeSong && (
-      (activeSong.transition_style && activeSong.transition_style !== 'inherit') ||
-      activeSong.incoming_black ||
-      activeSong.incoming_warning ||
-      activeSong.audio_fade_in != null ||
-      activeSong.audio_fade_out != null ||
-      (activeSong.visual_effect && activeSong.visual_effect !== 'mv') ||
-      (activeSong.visual_modifiers?.length ?? 0) > 0
-    ),
-  );
   const fxTarget = fxSelection?.clip ?? fxSelection?.song;
   const fxDraft = fxTarget ? fxDrafts.get(fxTarget)?.preset ?? null : null;
   const setFxDraft = useCallback((preset: FxPreset | null, target = fxTarget) => {
@@ -136,17 +130,17 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     else if (current.get(hudDraftKey) === hudDraft) next.delete(hudDraftKey);
     return next;
   });
-  const flushEditorDrafts = () => {
+  const flushEditorDrafts = useCallback(() => {
     if (!fxDrafts.size && !hudDrafts.size && !stagePreset.edits.length) return;
     commitEditorDrafts({ fx: [...fxDrafts.values()], hud: [...hudDrafts.values()], stage: stagePreset.edits });
     setFxDrafts(current => new Map([...current].filter(([key, value]) => fxDrafts.get(key) !== value)));
     setHudDrafts(current => new Map([...current].filter(([key, value]) => hudDrafts.get(key) !== value)));
     stagePreset.clearSaved(stagePreset.edits);
-  };
-  const saveEditor = (options?: { silent?: boolean; successMessage?: string }) => {
+  }, [commitEditorDrafts, fxDrafts, hudDrafts, stagePreset.clearSaved, stagePreset.edits]);
+  const saveEditor = useCallback((options?: { silent?: boolean; successMessage?: string }) => {
     flushEditorDrafts();
     return savePlaylist(options);
-  };
+  }, [flushEditorDrafts, savePlaylist]);
 
   useShortcutActions(!hydrated ? {} : {
     save: () => void saveEditor(editingTrack && activeTab === 'trim'
@@ -168,15 +162,17 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     </Suspense>
   ) : null;
 
-  const editorSaveValue = {
-    hasDrafts: Boolean(fxDrafts.size || hudDrafts.size || stagePreset.edits.length),
+  const hasDrafts = Boolean(fxDrafts.size || hudDrafts.size || stagePreset.edits.length);
+  const editorSaveValue = useMemo(() => ({
+    hasDrafts,
     flush: flushEditorDrafts,
     save: saveEditor,
-  };
+  }), [hasDrafts, flushEditorDrafts, saveEditor]);
 
   if (!hydrated) {
     return (
       <EditorSaveContext.Provider value={editorSaveValue}>
+        {children}
         <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
           <div key="workstation-shell" ref={shellRef} className="shell" />
         </div>
@@ -186,94 +182,56 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
 
   const workstation = (
     <div key="workstation-shell" ref={shellRef} className="shell">
-      <Topbar fullEdit={fullEdit} onFullEditChange={setFullEdit} />
+      <Topbar />
 
       <div className="workspace">
         <TrackRack followSelection={sequenceEdit} />
         <ColumnDivider side="rack" />
 
         <main className="deck">
-          {(sequenceEdit || editingTrack) && (
-            <div className="deck-bar">
+          <div className="deck-bar deck-command-bar">
+            {(sequenceEdit || editingTrack) && (
               <div className="deck-bar-left">
                 <div className="deck-id">
                   <span className="deck-index">
                     {editingTrack ? String(activeIdx + 1).padStart(2, '0') : '00'}
                   </span>
                   <div className="deck-title-wrap">
-                    <div className="deck-title" data-testid="deck-title">
+                    <div className="deck-title" data-testid="deck-title" title={editingTrack ? activeSong.title : undefined}>
                       {editingTrack ? activeSong.title || '未命名曲目' : '开场白 & 全局转场'}
                     </div>
                     {editingTrack && (
-                      <div className="deck-sub">
+                      <div className="deck-sub" title={activeSong.artist || undefined}>
                         {activeSong.artist || '未知歌手'} · {formatSongDuration(activeSong)}
                       </div>
                     )}
                   </div>
                 </div>
-
-                {!sequenceEdit && (
-                  <>
-                    <span className="deck-bar-sep" />
-
-                    <div className="tab-strip andeus-tabs">
-                      <Segmented
-                        size="s"
-                        value={activeTab}
-                        onChange={setActiveTab}
-                        options={[
-                          { value: 'trim', label: <span className="tab-label-wrap" data-testid="tab-trim">Lyrics &amp; Copy</span> },
-                          {
-                            value: 'overlays',
-                            label: (
-                              <span className="tab-label-wrap" data-testid="tab-overlays">
-                                Overlays
-                                {overlayCount > 0 && (
-                                  <span className="tab-corner-badge mono" data-testid="tab-overlays-count">
-                                    {overlayCount > 99 ? '99+' : overlayCount}
-                                  </span>
-                                )}
-                              </span>
-                            ),
-                          },
-                          {
-                            value: 'stage',
-                            label: (
-                              <span className="tab-label-wrap" data-testid="tab-stage">
-                                Stage &amp; FX
-                                {hasStageCue && <span className="tab-corner-dot" aria-hidden="true" />}
-                              </span>
-                            ),
-                          },
-                          { value: 'source', label: <span className="tab-label-wrap" data-testid="tab-source">Source</span> },
-                        ]}
-                      />
-                    </div>
-                  </>
-                )}
               </div>
+            )}
 
-              {sequenceEdit ? (
-                <div className="deck-bar-right mono">
-                  <span>{songs.length} {songs.length === 1 ? 'TRACK' : 'TRACKS'}</span>
-                  <span>· {playlist.fps || 60} FPS</span>
-                  <span title="预计导出 MP4 大小，实际大小取决于画面内容" data-testid="export-size-estimate">
-                    · ≈ {formatEstimatedExportSize(playlist)}
-                  </span>
-                </div>
-              ) : activeSong && (
-                <div className="deck-bar-right mono">
-                  <span>
-                    {activeSong.has_file && activeSong.file_size_mb
-                      ? `${activeSong.file_size_mb}MB`
-                      : 'NO MEDIA'}
-                  </span>
-                  {activeSong.has_normalized ? <span>· -14 LUFS</span> : null}
-                  {activeClips.length > 1 ? <span>· {activeClips.length} CLIPS</span> : null}
-                </div>
-              )}
-            </div>
-          )}
+            {sequenceEdit ? (
+              <div className="deck-bar-right mono">
+                <span>{songs.length} {songs.length === 1 ? 'TRACK' : 'TRACKS'}</span>
+                <span>· {playlist.fps || 60} FPS</span>
+                <span title="预计导出 MP4 大小，实际大小取决于画面内容" data-testid="export-size-estimate">
+                  · ≈ {formatEstimatedExportSize(playlist)}
+                </span>
+              </div>
+            ) : editingTrack && (
+              <div className="deck-bar-right mono">
+                <span>
+                  {activeSong.has_file && activeSong.file_size_mb
+                    ? `${activeSong.file_size_mb}MB`
+                    : 'NO MEDIA'}
+                </span>
+                {activeSong.has_normalized ? <span>· -14 LUFS</span> : null}
+                {activeClips.length > 1 ? <span>· {activeClips.length} CLIPS</span> : null}
+              </div>
+            )}
+
+            <DeckEditControls fullEdit={fullEdit} onFullEditChange={setFullEdit} />
+          </div>
           {sequenceEdit ? (
             <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full stagePreset={stagePreset} previewRequest={sequencePreview} onPreviewApplied={() => setSequencePreview(undefined)} fxDraft={fxDraft} hudDraft={globalHudDraft} songHudDraft={songHudDraft} onFxDraftChange={setFxDraft} /></Suspense>
           ) : songs.length === 0 && activeView !== 'intro' ? (
@@ -305,6 +263,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
 
   return (
     <EditorSaveContext.Provider value={editorSaveValue}>
+    {children}
     <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
       {workstation}
       {!hudHidden && (
@@ -332,6 +291,44 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
       )}
     </div>
     </EditorSaveContext.Provider>
+  );
+}
+
+function WorkbenchTasks() {
+  const status = useStudioStatus();
+  const active = status.is_rendering || status.is_downloading;
+  const progress = Math.max(0, Math.min(100, Math.round(status.progress_percent || 0)));
+
+  return (
+    <div className="workbench-control-group" role="group" aria-label="Tasks">
+      {!isPublicDemo && <BatchTools />}
+      <ConsoleToggle />
+      {active && (
+        <span
+          className="workbench-task-progress"
+          role="progressbar"
+          aria-label={status.is_rendering ? 'Export progress' : 'Download progress'}
+          aria-valuenow={progress}
+        >{progress}%</span>
+      )}
+    </div>
+  );
+}
+
+function WorkbenchPreferences() {
+  const { theme, toggleTheme } = useStudioStore();
+
+  return (
+    <div className="workbench-control-group" role="group" aria-label="Preferences">
+      <IconKey
+        size="xs"
+        icon={theme === 'light' ? 'moon' : 'sun'}
+        label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+        data-testid="theme-toggle"
+        onClick={toggleTheme}
+      />
+      <ShortcutSettings />
+    </div>
   );
 }
 
@@ -392,60 +389,68 @@ export function App() {
           hudHidden={view !== 'flat' || !hudOpen}
           onCloseCompanion={() => setCompanionVisible(false)}
           onCloseHud={() => setHudVisible(false)}
-        />
+        >
+          <section className="workbench-top-controls" data-testid="workbench-top-controls" aria-label="Workbench controls">
+            <WorkbenchProject />
+            <div className="workbench-actions">
+              <WorkbenchTasks />
+              {error && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
+              <div className="workbench-control-group" role="group" aria-label="View">
+                {view === 'flat' && (
+                  <>
+                    <button
+                      type="button"
+                      className="workbench-top-btn"
+                      data-testid="hud-companion-toggle"
+                      aria-label={hudOpen ? 'Close HUD Companion' : 'Open HUD Companion'}
+                      aria-pressed={hudOpen}
+                      onClick={() => setHudVisible(!hudOpen)}
+                    >
+                      HUD
+                    </button>
+                    <button
+                      type="button"
+                      className="workbench-top-btn"
+                      data-testid="fx-companion-toggle"
+                      aria-label={companionOpen ? 'Close FX Companion' : 'Open FX Companion'}
+                      aria-pressed={companionOpen}
+                      onClick={() => setCompanionVisible(!companionOpen)}
+                    >
+                      FX
+                    </button>
+                  </>
+                )}
+                {desktop && (
+                  <button
+                    type="button"
+                    className="workstation-view-switch"
+                    data-testid="workstation-view-switch"
+                    aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'}
+                    aria-pressed={view === 'projected'}
+                    onClick={() => {
+                      setError(false);
+                      setView(view === 'flat' ? 'loading' : 'flat');
+                    }}
+                  >
+                    {view === 'flat' ? '3D' : '2D'}
+                  </button>
+                )}
+                {view !== 'flat' && (
+                  <button
+                    className="workstation-front"
+                    type="button"
+                    data-testid="workstation-front"
+                    onClick={() => reset3dRef.current()}
+                  >
+                    正面
+                  </button>
+                )}
+              </div>
+              <WorkbenchPreferences />
+            </div>
+          </section>
+        </StudioShell>
         <ControlTooltip />
-        <div className="workbench-top-controls" data-testid="workbench-top-controls">
-          {error && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
-          {view === 'flat' && (
-            <>
-              <button
-                type="button"
-                className="workbench-top-btn"
-                data-testid="hud-companion-toggle"
-                aria-label={hudOpen ? '关闭卡片副机' : '打开卡片副机'}
-                aria-pressed={hudOpen}
-                onClick={() => setHudVisible(!hudOpen)}
-              >
-                卡片副机
-              </button>
-              <button
-                type="button"
-                className="workbench-top-btn"
-                data-testid="fx-companion-toggle"
-                aria-label={companionOpen ? '关闭 FX 副机' : '打开 FX 副机'}
-                aria-pressed={companionOpen}
-                onClick={() => setCompanionVisible(!companionOpen)}
-              >
-                FX 副机
-              </button>
-            </>
-          )}
-          {desktop && (
-            <button
-              type="button"
-              className="workstation-view-switch"
-              data-testid="workstation-view-switch"
-              aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'}
-              aria-pressed={view === 'projected'}
-              onClick={() => {
-                setError(false);
-                setView(view === 'flat' ? 'loading' : 'flat');
-              }}
-            >
-              {view === 'flat' ? '3D' : '2D'}
-            </button>
-          )}
-          {view !== 'flat' && (
-            <button
-              className="workstation-front"
-              type="button"
-              data-testid="workstation-front"
-              onClick={() => reset3dRef.current()}
-            >
-              正面
-            </button>
-          )}
-        </div>
         {view !== 'flat' && (
           <Suspense fallback={<span className="workstation-view-status" role="status">正在载入 3D…</span>}>
             <WorkstationViewport shellRef={shellRef} onReady={onReady} onFailure={onFailure} resetRef={reset3dRef} />

@@ -1,13 +1,36 @@
+import { IconKey } from './ui/IconKey';
 import { TactileButton } from './ui/TactileButton';
 import { useEffect, useRef, useState } from 'react';
 import { fetchYoutubeCookiesApi, importYoutubeCookiesApi } from '../api/client';
-import { useStudioStore } from '../state/useStudioStore';
+import { useStudioStatus, useStudioStore } from '../state/useStudioStore';
 
-export function BatchDrawer() {
+export function BatchTools() {
+  const { showTools, setShowTools, biliUser, neteaseAudioCfg } = useStudioStore();
+  const authReady = biliUser.logged_in && neteaseAudioCfg.netease_logged_in;
+
+  return (
+    <div className="tools-wrap workbench-batch">
+      <IconKey
+        icon="grid"
+        className="task-key"
+        label="Batch tools"
+        active={showTools}
+        aria-expanded={showTools}
+        aria-controls="workbench-batch-tools"
+        led={authReady ? 'green' : 'amber'}
+        data-testid="batch-menu-btn"
+        onClick={() => setShowTools(prev => !prev)}
+      />
+      <BatchDrawer />
+    </div>
+  );
+}
+
+function BatchDrawer() {
+  const status = useStudioStatus();
   const {
     showTools,
     setShowTools,
-    status,
     biliUser,
     neteaseAudioCfg,
     setShowNeteaseModal,
@@ -16,9 +39,9 @@ export function BatchDrawer() {
     downloadAll,
     runPreprocess,
     analyzeAllVisuals,
-    selectIntro,
   } = useStudioStore();
 
+  const panel = useRef<HTMLDivElement>(null);
   const cookieInput = useRef<HTMLInputElement>(null);
   const [cookiesReady, setCookiesReady] = useState(false);
   const [importingCookies, setImportingCookies] = useState(false);
@@ -26,6 +49,8 @@ export function BatchDrawer() {
 
   useEffect(() => {
     if (!showTools) return;
+    const menu = panel.current;
+    if (menu && !menu.matches(':popover-open')) menu.showPopover();
     let active = true;
     fetchYoutubeCookiesApi().then(data => {
       if (active) setCookiesReady(data.configured);
@@ -38,7 +63,7 @@ export function BatchDrawer() {
   const busy = Boolean(status.is_downloading || status.is_rendering);
 
   return (
-    <div className="tools-menu" data-testid="batch-menu-panel">
+    <div ref={panel} id="workbench-batch-tools" className="tools-menu" popover="manual" data-testid="batch-menu-panel" role="region" aria-label="Batch tools">
       <div className="tools-section-label">IMPORT &amp; AUTH</div>
       <TactileButton customLayout
         type="button"
@@ -69,8 +94,8 @@ export function BatchDrawer() {
       </TactileButton>
 
       <TactileButton customLayout type="button" className="tools-item" disabled={busy || importingCookies} onClick={() => cookieInput.current?.click()}>
-        <span>{importingCookies ? '正在导入…' : '导入 YouTube Cookies'}</span>
-        <span className={cookiesReady ? 'te-led green' : 'te-led off'} aria-label={cookiesReady ? '已导入' : '未导入'} />
+        <span>{importingCookies ? 'Importing…' : 'YouTube Cookies'}</span>
+        <span className={cookiesReady ? 'te-led green' : 'te-led off'} aria-label={cookiesReady ? 'Imported' : 'Not imported'} />
       </TactileButton>
       <input hidden ref={cookieInput} type="file" accept=".txt,text/plain" aria-label="YouTube cookies.txt" onChange={async event => {
         const input = event.currentTarget;
@@ -82,9 +107,9 @@ export function BatchDrawer() {
         try {
           const result = await importYoutubeCookiesApi(file);
           setCookiesReady(result.configured);
-          setCookieMessage('已导入，可重新下载 YouTube 视频。');
+          setCookieMessage('Cookies imported');
         } catch (error) {
-          setCookieMessage(error instanceof Error ? error.message : '导入失败');
+          setCookieMessage(error instanceof Error ? error.message : 'Import failed');
         } finally {
           setImportingCookies(false);
         }
@@ -99,7 +124,7 @@ export function BatchDrawer() {
         disabled={busy}
         onClick={() => downloadAll()}
       >
-        <span>↓ 批量下载全部曲目</span>
+        <span>Download All Tracks</span>
         <span className="mono">MV</span>
       </TactileButton>
       <TactileButton customLayout
@@ -108,7 +133,7 @@ export function BatchDrawer() {
         disabled={busy}
         onClick={() => runPreprocess()}
       >
-        <span>素材预处理 (封面 / -14 LUFS)</span>
+        <span>Preprocess (-14 LUFS)</span>
         <span className="mono">NORM</span>
       </TactileButton>
       <TactileButton customLayout
@@ -117,23 +142,10 @@ export function BatchDrawer() {
         disabled={busy}
         onClick={() => analyzeAllVisuals()}
       >
-        <span>视觉亮度分析与双语歌词</span>
+        <span>Analyze &amp; Lyrics</span>
         <span className="mono">LRC</span>
       </TactileButton>
 
-      <div className="tools-sep" />
-      <div className="tools-section-label">SEQUENCE</div>
-      <TactileButton customLayout
-        type="button"
-        className="tools-item"
-        onClick={() => {
-          setShowTools(false);
-          selectIntro();
-        }}
-      >
-        <span>开场白与全局默认转场</span>
-        <span className="mono">00</span>
-      </TactileButton>
     </div>
   );
 }

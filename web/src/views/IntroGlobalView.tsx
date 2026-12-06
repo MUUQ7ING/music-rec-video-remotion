@@ -117,9 +117,9 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                       value={intro.bg_mode || 'blur_first_song'}
                       onChange={setIntroBgMode}
                       options={[
-                        { value: 'blur_first_song', label: 'BLUR TRK 01', icon: 'blend', tooltip: '首曲背景模糊 · Blur Track 01' },
-                        { value: 'black', label: 'BLACK', icon: 'stop', tooltip: '纯黑背景 · Black' },
-                        { value: 'image', label: 'IMAGE', icon: 'image', tooltip: '自定义图片 · Image' },
+                        { value: 'blur_first_song', label: 'BLUR TRK 01', icon: 'blend', tooltip: '首曲模糊' },
+                        { value: 'black', label: 'BLACK', icon: 'stop', tooltip: '纯黑' },
+                        { value: 'image', label: 'IMAGE', icon: 'image', tooltip: '自定义图片' },
                       ]}
                     />
                   </div>
@@ -147,11 +147,9 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                   <label className="field-label" htmlFor="intro-copy">
                     <PanelLegend label="开场白文案" legend="Intro Copy" />
                   </label>
-                  <span id="intro-copy-hint" className="field-label">用空行分页</span>
                 </div>
                 <textarea
                   id="intro-copy"
-                  aria-describedby="intro-copy-hint"
                   rows={6}
                   className="te-textarea"
                   data-testid="intro-text-input"
@@ -159,7 +157,7 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                   onChange={(e) =>
                     updateIntroField({ text: e.target.value }, { recalc: true })
                   }
-                  placeholder="输入开场白内容…"
+                  placeholder="Intro copy (blank line to paginate)…"
                 />
               </div>
             </div>

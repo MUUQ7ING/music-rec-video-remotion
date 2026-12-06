@@ -44,7 +44,7 @@
   --module-relief: none;
   --module-recess: none;
   --recess: none;
-  grid-template-rows: var(--workspace-header-height) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--workspace-header-height), max-content) minmax(0, 1fr) auto;
   background: var(--surface-shell);
 }
 
@@ -58,7 +58,7 @@
   --module-relief: none;
   --module-recess: none;
   --recess: none;
-  background: var(--bg-chassis);
+  background: var(--surface-shell);
   border-color: var(--border);
   box-shadow: none;
 }
@@ -109,13 +109,6 @@
 
 [data-theme="dark"] .shell .rack-item.active :is(.rack-num, .rack-song, .rack-dur) { color: var(--ink); }
 [data-theme="dark"] .shell .rack-item.active :is(.rack-artist, .rack-dots, .drag-grip) { color: var(--ink-dim); }
-
-[data-theme="dark"] .shell .topbar .save-chip {
-  border: 1px solid var(--border);
-  background: transparent;
-}
-
-[data-theme="dark"] .shell .save-chip.dirty:not(.error) { --led-red: var(--ink-dim); }
 
 [data-theme="dark"] .shell .monitor-time { font-family: var(--font-mono); }
 [data-theme="dark"] .shell .monitor-playhead {
@@ -178,16 +171,20 @@
 [data-theme="dark"] .shell .scrubber-range { background: var(--tape-selection); border-color: var(--tape-selection-edge); }
 [data-theme="dark"] .shell .scrubber-handle { background: #e8e8e8; box-shadow: none; }
 
-[data-theme="dark"] .shell .te-btn:not(.te-btn-ghost) {
+[data-theme="dark"] :is(.shell, .workbench-top-controls) .te-btn:not(.te-btn-ghost) {
   --andeus-bw: 1px;
   --andeus-bc: var(--border);
+  --shadow-control: none;
+  --shadow-control-press: none;
   border: 1px solid var(--border);
+  box-shadow: none;
 }
 
-[data-theme="dark"] .shell .te-btn:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed="true"]):not(:disabled) {
+[data-theme="dark"] :is(.shell, .workbench-top-controls) .te-btn:not(.te-btn-ghost):is(:active, .is-pressed, [aria-pressed="true"]):not(:disabled) {
   --andeus-bc: var(--border-ink);
   transform: translateY(1px);
   border-color: var(--border-ink);
+  box-shadow: none;
 }
 
 [data-theme="dark"] .shell .te-btn-accent:not(.te-btn-ghost) {
@@ -213,7 +210,7 @@
 [data-theme="dark"] .shell .te-switch[aria-checked="true"] { background: #e8e8e8; }
 [data-theme="dark"] .shell .te-switch[aria-checked="true"] .switch-thumb { background: #111; }
 
-[data-theme="dark"] .shell .task-console-key[data-rendering="true"] .te-led.accent { background: var(--signal-render); }
+[data-theme="dark"] .workbench-top-controls .task-console-key[data-rendering="true"] .te-led.accent { background: var(--signal-render); }
 [data-theme="dark"] .shell .task-console[data-rendering="true"] progress { accent-color: var(--signal-render); }
 
 [data-theme="dark"] .shell .task-console progress {
@@ -245,8 +242,6 @@
 [data-theme="dark"] .print-status { padding-inline: 0; }
 
 @media (max-width: 640px) {
-  [data-theme="dark"] .shell { grid-template-rows: auto minmax(0, 1fr) auto; }
-
   [data-theme="dark"] .shell .monitor-playhead { font-size: clamp(21px, 6.4cqw, 30px); }
 
   [data-theme="dark"] .shell :is(.monitor-col, .sequence-monitor) .monitor-glass-heading {
@@ -257,20 +252,4 @@
 
   [data-theme="dark"] .shell .monitor-duration { font-size: 9px; }
 }
-}
-
-[data-theme="dark"] .fx-companion {
-  background: var(--surface-shell);
-  border-color: var(--border);
-  box-shadow: none;
-}
-
-[data-theme="dark"] .fx-companion :is(.fx-companion-preset, .fx-companion-matrix-group, .fx-companion-card, .fx-companion-footer) {
-  border-color: var(--border);
-}
-
-[data-theme="dark"] .fx-companion .fx-mod-chip[aria-pressed="true"] {
-  background: var(--bg-panel-alt);
-  color: var(--ink);
-  outline-color: #e8e8e8;
 }

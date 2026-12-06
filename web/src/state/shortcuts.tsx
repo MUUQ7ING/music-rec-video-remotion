@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 export const shortcutGroups = [
   { label: '工作台', commands: [
@@ -110,18 +110,33 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
     return () => { handlers.current.delete(getHandlers); };
   }, []);
 
-  const rebind = (action: Action, chord: string) => {
+  const rebind = useCallback((action: Action, chord: string) => {
     const conflicting = chord && commands.find(([id]) => id !== action && binding(id) === chord);
     if (conflicting) return `该按键已用于「${conflicting[1]}」`;
     setOverrides(current => ({ ...current, [action]: chord }));
-  };
+  }, [binding]);
+
+  const reset = useCallback(() => setOverrides({}), []);
 
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(overrides)); } catch {}
   }, [overrides]);
 
   useEffect(() => {
+    let pointerControl: Element | null = null;
+    const controlSelector = 'button, a[href], [role="button"], [role="switch"], [role="checkbox"], input[type="checkbox"], input[type="radio"]';
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      pointerControl = target?.closest(controlSelector) ?? null;
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (pointerControl && target !== pointerControl && !pointerControl.contains(target)) {
+        pointerControl = null;
+      }
+    };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') pointerControl = null;
       if (event.defaultPrevented || event.isComposing || !event.key || open) return;
       const chord = shortcutChord(event);
       if (!chord) return;
@@ -129,13 +144,19 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
       if (!action || document.querySelector('dialog[open], .modal-mask, [role="dialog"][aria-modal="true"]')) return;
       if (document.fullscreenElement && !fullscreenActions.has(action)) return;
       const target = event.target instanceof Element ? event.target : null;
-      const editing = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="separator"]');
-      if (editing && !(action === 'save' && (event.ctrlKey || event.metaKey))) return;
-      const focusedButton = target?.closest('button, a[href], [role="button"]');
+      const isPlaySpace = (action === 'play' || action === 'playTrack') && event.key === ' ';
+      const textEditing = target?.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="color"]), textarea, select, [contenteditable]:not([contenteditable="false"])');
+      if (textEditing && !(action === 'save' && (event.ctrlKey || event.metaKey))) return;
+      const sliderOrSeparator = target?.closest('input[type="range"], [role="slider"], [role="separator"]');
+      if (sliderOrSeparator && !isPlaySpace && !(action === 'save' && (event.ctrlKey || event.metaKey))) return;
+      const focusedButton = target?.closest(controlSelector);
       const activationKey = event.key === ' ' || event.key === 'Enter';
       const playFromSelection = (action === 'play' || action === 'playTrack') && activationKey &&
         focusedButton?.matches('.rack-song-item[aria-pressed="true"], [role="tab"][aria-selected="true"]');
-      if (!playFromSelection && focusedButton && activationKey) return;
+      const playFromPointerButton = isPlaySpace && Boolean(focusedButton) &&
+        (pointerControl === focusedButton || !focusedButton!.matches(':focus-visible')) &&
+        !focusedButton!.closest('[role="menu"]');
+      if (!playFromSelection && !playFromPointerButton && focusedButton && activationKey) return;
 
       const handle = action === 'help' ? () => setOpen(true)
         : [...handlers.current].reverse().map(get => get()[action]).find(Boolean);
@@ -143,11 +164,22 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
       event.preventDefault();
       if (!event.repeat || repeating.has(action)) handle();
     };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('focusin', onFocusIn, true);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('focusin', onFocusIn, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [binding, open]);
 
-  return <ShortcutContext.Provider value={{ binding, rebind, reset: () => setOverrides({}), open, setOpen, register }}>{children}</ShortcutContext.Provider>;
+  const contextValue = useMemo<ShortcutContextValue>(
+    () => ({ binding, rebind, reset, open, setOpen, register }),
+    [binding, rebind, reset, open, register],
+  );
+
+  return <ShortcutContext.Provider value={contextValue}>{children}</ShortcutContext.Provider>;
 }
 
 export function useShortcuts() {

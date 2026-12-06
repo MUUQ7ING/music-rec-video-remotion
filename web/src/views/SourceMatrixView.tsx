@@ -1,3 +1,4 @@
+import { LyricSource } from '../components/LyricSource';
 import { useEditorSave } from '../state/editorSave';
 import { CandidatePicker } from '../components/CandidatePicker';
 import { Icon } from '../components/ui/Icon';
@@ -251,17 +252,17 @@ export function SourceMatrixView() {
           options={[
             {
               value: 'video_url',
-              label: '视频链接',
+              label: 'Video URL',
               testId: 'source-mode-video_url',
             },
             {
               value: 'netease_cover',
-              label: '封面合成',
+              label: 'Cover Video',
               testId: 'source-mode-netease_cover',
             },
             {
               value: 'local',
-              label: '本地视频',
+              label: 'Local File',
               testId: 'source-mode-local',
             },
           ]}
@@ -488,7 +489,7 @@ export function SourceMatrixView() {
                                   <div className="mono">
                                     {lockedCandidate?.title || activeSong.title}
                                   </div>
-                                  <span className="source-preview-note">下载后可在这里预览</span>
+                                  <span className="source-preview-note">Preview after download</span>
                                 </div>
                               </>
                             )}
@@ -570,7 +571,7 @@ export function SourceMatrixView() {
                       onDrop={handleDrop}
                     >
                       <Icon name="upload" size={24} />
-                      <span className="mono">{uploadingLocal ? '上传中…' : '拖放或点击选择本地视频（MP4 / MOV / MKV）'}</span>
+                      <span className="mono">{uploadingLocal ? 'Uploading…' : 'Drop or choose video'}</span>
                     </TactileButton>
                   )}
                 </div>
@@ -602,6 +603,7 @@ export function SourceMatrixView() {
             </details>
           )}
 
+          <LyricSource />
           <Bay title={<PanelLegend label="素材状态" legend="Media Status" />} testId="source-media-status">
             <div className="telemetry-list">
               <div className="telemetry-row">

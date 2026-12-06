@@ -3,14 +3,17 @@ import { useShortcutActions } from '../state/shortcuts';
 import type { StagePresetController, StagePresetKind } from '../state/useStagePresetDraft';
 import type { FxPreset } from '../state/fxPreset';
 import type { HudDraft } from '../state/hudPreset';
+import { Film } from 'lucide-react';
 import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
 import { StageFxView } from './StageFxView';
 import { ColumnDivider } from '../components/ColumnDivider';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ClipOverlayControls } from '../components/OverlayControls';
 import { LyricsPanel } from '../components/LyricsPanel';
+import { MonitorFullscreenKey } from '../components/MonitorFullscreenKey';
+import { Segmented } from '../components/ui/Segmented';
 import { MonitorScreen } from '../components/MonitorScreen';
 import type { MixReading } from '../components/SequenceMix';
 import { MeterStrip, MixMeterStrip } from '../components/MeterStrip';
@@ -19,11 +22,21 @@ import { TapeScrubber } from '../components/TapeScrubber';
 import type { PlayerRef } from '@remotion/player';
 import { SafeImage } from '../components/ui/SafeImage';
 import { TactileButton } from '../components/ui/TactileButton';
+import { createExternalStore } from '../state/externalStore';
 import { usePlaybackTime, useStudioStore } from '../state/useStudioStore';
 import { releaseMeterGraph } from '../utils/audioMeter';
 import { coverSrc, fmtSec, parseSec } from '../utils/time';
 
 const TrackCompositionPreview = lazy(() => import('../components/TrackCompositionPreview'));
+const lyricsSplitKey = 'mrv_side_split';
+const minLyricsSplit = 28;
+const maxLyricsSplit = 72;
+const clampLyricsSplit = (value: number) => Math.max(minLyricsSplit, Math.min(maxLyricsSplit, value));
+
+function MonitorPlaybackTime() {
+  const trimCurrentSec = usePlaybackTime();
+  return <>{fmtSec(trimCurrentSec)}</>;
+}
 
 export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null, onFxDraftChange, onSequencePreview, stagePreset }: {
   fxDraft: FxPreset | null;
@@ -36,6 +49,7 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
   const {
     activeIdx,
     activeTab,
+    setActiveTab,
     activeSong,
     activeClips,
     activeClipIdx,
@@ -58,7 +72,6 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
     onVideoTimeUpdate,
     onVideoPlayState,
   } = useStudioStore();
-  const trimCurrentSec = usePlaybackTime();
 
   const [showEffect, setShowEffect] = useState(isPublicDemo);
   const [overlayPreview, setOverlayPreview] = useState<{ frame: number }>();
@@ -69,7 +82,7 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
     setOverlayPreview({ frame });
   };
   const [effectPlaying, setEffectPlaying] = useState(false);
-  const [effectMix, setEffectMix] = useState<MixReading | null>(null);
+  const [effectMixStore] = useState(() => createExternalStore<MixReading | null>(null));
   const monitorStageRef = useRef<HTMLDivElement>(null);
   const effectPlayer = useRef<PlayerRef>(null);
   const fxInitialSecRef = useRef<number | undefined>(undefined);
@@ -106,42 +119,29 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
     player.seekTo(Math.max(0, Math.min(frames - 1, Math.round((seconds - start) * fps))));
   };
 
-  const initialSplit = (() => {
-    const v = parseFloat(localStorage.getItem('mrv_side_split') || '50');
-    return Number.isFinite(v) ? Math.max(22, Math.min(78, v)) : 50;
-  })();
+  const inspectorRef = useRef<HTMLDivElement>(null);
+  const lyricsCopyRef = useRef<HTMLDivElement>(null);
+  const [lyricsSplit, setLyricsSplit] = useState(() => {
+    try {
+      const stored = Number.parseFloat(localStorage.getItem(lyricsSplitKey) ?? '');
+      if (Number.isFinite(stored)) return clampLyricsSplit(stored);
+    } catch {
+    }
+    return 50;
+  });
 
-  const [sideSplitPct, setSideSplitPct] = useState(initialSplit);
-  const [draggingSplit, setDraggingSplit] = useState(false);
-  const sideStackRef = useRef<HTMLDivElement | null>(null);
-  const draggingRef = useRef(false);
+  const resizeLyricsCopy = (value: number) => {
+    const next = clampLyricsSplit(value);
+    setLyricsSplit(next);
+    try {
+      localStorage.setItem(lyricsSplitKey, String(next));
+    } catch {
+    }
+  };
 
   useLayoutEffect(() => {
-    if (sideStackRef.current) sideStackRef.current.scrollTop = 0;
+    if (inspectorRef.current) inspectorRef.current.scrollTop = 0;
   }, [activeTab]);
-
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      if (!draggingRef.current || !sideStackRef.current) return;
-      const pct = Math.max(22, Math.min(78, editingRatio(sideStackRef.current, e, 'y') * 100));
-      setSideSplitPct(Math.round(pct * 10) / 10);
-    };
-    const onUp = () => {
-      if (!draggingRef.current) return;
-      draggingRef.current = false;
-      setDraggingSplit(false);
-      setSideSplitPct((cur) => {
-        localStorage.setItem('mrv_side_split', String(cur));
-        return cur;
-      });
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-  }, []);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -149,21 +149,6 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
       releaseMeterGraph(el);
     };
   }, [activeMediaUrl, videoRef]);
-
-  const startSplitDrag = (e: ReactMouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    draggingRef.current = true;
-    setDraggingSplit(true);
-  };
-
-  const resetSideSplit = () => {
-    setSideSplitPct(50);
-    localStorage.setItem('mrv_side_split', '50');
-  };
-
-  const sideStackStyle = {
-    gridTemplateRows: `calc(${sideSplitPct}% - var(--module-seam) / 2) var(--module-seam) calc(${100 - sideSplitPct}% - var(--module-seam) / 2)`,
-  };
 
   const openEffectPreview = useCallback(() => {
     const video = videoRef.current;
@@ -187,9 +172,9 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
   const sourcePosition = () => {
     if (showEffect) {
       const player = effectPlayer.current;
-      return player ? parseSec(activeClip?.start) + player.getCurrentFrame() / (playlist.fps || 60) : trimCurrentSec;
+      return player ? parseSec(activeClip?.start) + player.getCurrentFrame() / (playlist.fps || 60) : playback.getSnapshot();
     }
-    return videoRef.current?.currentTime ?? trimCurrentSec;
+    return videoRef.current?.currentTime ?? playback.getSnapshot();
   };
 
   const toggleEffectPreview = () => {
@@ -256,63 +241,34 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
 
   return (
     <div className="deck-body fill-mode">
-      <div className="trim-grid">
+      <div className="trim-grid track-editor-grid">
         <section className="monitor-col" aria-label="Monitor and trim">
           <div className="monitor-module-header">
             <h2 className="print-legend">Monitor</h2>
-            <div className="clip-strip">
-              <div className="clip-list" ref={clipListRef}>
-                {activeClips.map((clip, cIdx) => (
-                  <TactileButton customLayout
-                    key={cIdx}
-                    type="button"
-                    data-testid={`clip-pill-${cIdx}`}
-                    title={`切换到片段 ${cIdx + 1} (${clip.start}–${clip.end})`}
-                    active={cIdx === activeClipIdx}
-                    aria-pressed={cIdx === activeClipIdx}
-                    className={cIdx === activeClipIdx ? 'clip-pill active' : 'clip-pill'}
-                    onClick={() => switchTrimClip(cIdx)}
-                  >
-                    <span>CLIP {cIdx + 1}</span>
-                    <span>
-                      {clip.start}–{clip.end}
-                    </span>
-                  </TactileButton>
-                ))}
-              </div>
-              <IconKey icon="plus" label="Add clip" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
-              {activeClips.length > 1 && (
-                <IconKey
-                  icon="trash"
-                  label="Delete clip"
-                  variant="danger"
-                  size="xs"
-                  data-testid="del-clip-btn"
-                  onClick={() => removeTrimClip(activeClipIdx)}
-                />
-              )}
+            <div className="monitor-controls">
+              <TactileButton
+                className="icon-key"
+                aria-label={showEffect ? 'Source Preview' : 'FX Preview'}
+                data-testid="monitor-fx-btn"
+                active={showEffect}
+                aria-pressed={showEffect}
+                onClick={event => {
+                  toggleEffectPreview();
+                  if (event.detail > 0) focusMonitor();
+                }}
+              >
+                FX
+              </TactileButton>
+              <MonitorFullscreenKey target=".monitor-col" />
             </div>
-            <TactileButton
-              className="icon-key"
-              aria-label={showEffect ? 'Source Preview' : 'FX Preview'}
-              size="xs"
-              active={showEffect}
-              aria-pressed={showEffect}
-              onClick={event => {
-                toggleEffectPreview();
-                if (event.detail > 0) focusMonitor();
-              }}
-            >
-              FX
-            </TactileButton>
           </div>
 
           <MonitorScreen
             stageRef={monitorStageRef}
-            currentTime={fmtSec(trimCurrentSec)}
+            currentTime={<MonitorPlaybackTime />}
             duration={trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}
             label={`${showEffect ? 'FX' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
-            meter={showEffect ? <MixMeterStrip mix={effectMix} /> : <MeterStrip />}
+            meter={showEffect ? <MixMeterStrip mixStore={effectMixStore} /> : <MeterStrip />}
             onTogglePlayback={togglePlayback}
           >
             <div className="monitor-picture" hidden={showEffect}>
@@ -357,49 +313,119 @@ export function MonitorTrimView({ fxDraft, hudDraft = null, songHudDraft = null,
                     initiallyPlaying={fxInitialPlayingRef.current}
                     onPlaybackChange={onEffectPlaybackChange}
                     onSourceTimeChange={onFxTimeUpdate}
-                    onMix={setEffectMix}
+                    onMix={effectMixStore.set}
                   />
                 </Suspense>
               </div>
             )}
           </MonitorScreen>
-          <TapeScrubber previewTransport={showEffect ? { playing: effectPlaying, toggle: togglePlayback, seek: seekEffect, currentTime: sourcePosition } : undefined} />
+          <TapeScrubber
+            previewTransport={showEffect ? { playing: effectPlaying, toggle: togglePlayback, seek: seekEffect, currentTime: sourcePosition } : undefined}
+            clips={(
+              <div className="clip-strip">
+                <div className="clip-list" ref={clipListRef}>
+                  {activeClips.map((clip, cIdx) => (
+                    <TactileButton customLayout
+                      key={cIdx}
+                      type="button"
+                      data-testid={`clip-pill-${cIdx}`}
+                      aria-label={`切换到片段 ${cIdx + 1} (${clip.start}–${clip.end})`}
+                      title={`片段 ${cIdx + 1} · ${clip.start}–${clip.end}`}
+                      active={cIdx === activeClipIdx}
+                      aria-pressed={cIdx === activeClipIdx}
+                      className={cIdx === activeClipIdx ? 'clip-pill active' : 'clip-pill'}
+                      onClick={() => switchTrimClip(cIdx)}
+                    >
+                      <Film size={13} strokeWidth={2} aria-hidden="true" />
+                      <span className="mono">{cIdx + 1}</span>
+                    </TactileButton>
+                  ))}
+                </div>
+                <IconKey icon="plus" label="Add clip" size="xs" data-testid="add-clip-btn" onClick={() => addTrimClip()} />
+                {activeClips.length > 1 && (
+                  <IconKey
+                    icon="trash"
+                    label="Delete clip"
+                    variant="danger"
+                    size="xs"
+                    data-testid="del-clip-btn"
+                    onClick={() => removeTrimClip(activeClipIdx)}
+                  />
+                )}
+              </div>
+            )}
+          />
         </section>
 
-        <div ref={sideStackRef} className="side-stack" style={activeTab === 'trim' ? sideStackStyle : { gridTemplateRows: 'minmax(0, 1fr)' }}>
+        <div className="side-stack">
           <ColumnDivider side="editor" />
-          {activeTab === 'overlays' ? (
-            <div className="song-inspector">
+          <Segmented
+            className="track-panel-tabs"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'trim', label: 'Lyrics & Copy', testId: 'tab-trim' },
+              { value: 'overlays', label: 'Overlays', testId: 'tab-overlays' },
+              { value: 'stage', label: 'FX', testId: 'tab-stage' },
+              { value: 'source', label: 'Source', testId: 'tab-source' },
+            ]}
+          />
+          <div className="song-inspector track-inspector" ref={inspectorRef}>
+            {activeTab === 'overlays' ? (
               <ClipOverlayControls
                 key={`${playlist.project_id}:${activeSong?.song_id}:${activeClipIdx}`}
-                clipCurrentSec={Math.max(0, trimCurrentSec - parseSec(activeClip?.start))}
-                onSeekClipSec={(clipSec) => {
+                onSeekClipSec={clipSec => {
                   const targetSourceSec = parseSec(activeClip?.start) + clipSec;
                   if (showEffect) seekEffect(targetSourceSec);
                   else seekTo(targetSourceSec);
                 }}
                 onPreview={previewOverlay}
               />
-            </div>
-          ) : activeTab !== 'trim' ? (
-            <div className="song-inspector">
-              {activeTab === 'source' ? <SourceMatrixView /> : (
-                <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} onPointerApply={focusMonitor}
-                  onModifierApply={() => { if (!showEffect) openEffectPreview(); }}
-                  fxDraft={fxDraft} onFxDraftChange={onFxDraftChange} onSequencePreview={onSequencePreview} />
-              )}
-            </div>
-          ) : <>
-          <LyricsPanel onPreviewSeek={showEffect ? seekEffect : undefined} />
-          <div
-            className={draggingSplit ? 'side-splitter active' : 'side-splitter'}
-            data-testid="side-splitter"
-            onMouseDown={startSplitDrag}
-            onDoubleClick={resetSideSplit}
-            title="拖拽调整歌词与文案区高度，双击恢复 50/50"
-          />
-          <ReasonPanel />
-          </>}
+            ) : activeTab === 'source' ? (
+              <SourceMatrixView />
+            ) : activeTab === 'stage' ? (
+              <StageFxView embedded draft={stagePreset.draft} onDraftChange={browseStagePreset} onPointerApply={focusMonitor}
+                onModifierApply={() => { if (!showEffect) openEffectPreview(); }}
+                fxDraft={fxDraft} onFxDraftChange={onFxDraftChange} onSequencePreview={onSequencePreview} />
+            ) : (
+              <div
+                ref={lyricsCopyRef}
+                className="lyrics-copy-stack"
+                style={{ '--lyrics-share': `${lyricsSplit}fr`, '--copy-share': `${100 - lyricsSplit}fr` } as CSSProperties}
+              >
+                <LyricsPanel onPreviewSeek={showEffect ? seekEffect : undefined} />
+                <div
+                  className="side-splitter"
+                  data-testid="side-splitter"
+                  role="separator"
+                  tabIndex={0}
+                  aria-label="调整歌词和文案区高度"
+                  aria-orientation="horizontal"
+                  aria-valuemin={minLyricsSplit}
+                  aria-valuemax={maxLyricsSplit}
+                  aria-valuenow={Math.round(lyricsSplit)}
+                  onPointerDown={event => {
+                    if (event.button !== 0) return;
+                    event.preventDefault();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  }}
+                  onPointerMove={event => {
+                    if (lyricsCopyRef.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
+                      resizeLyricsCopy(editingRatio(lyricsCopyRef.current, event, 'y') * 100);
+                    }
+                  }}
+                  onDoubleClick={() => resizeLyricsCopy(50)}
+                  onKeyDown={event => {
+                    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Home') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    resizeLyricsCopy(event.key === 'Home' ? 50 : lyricsSplit + (event.key === 'ArrowUp' ? -4 : 4));
+                  }}
+                />
+                <ReasonPanel />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

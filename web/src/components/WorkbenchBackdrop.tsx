@@ -64,7 +64,6 @@ export function WorkbenchBackdrop({ shellRef }: { shellRef: RefObject<HTMLDivEle
         <span className="workbench-crosshair" />
         <span className="workbench-crosshair" />
         <span className="workbench-crosshair" />
-        <span className="workbench-label">MRV-02 · WORKBENCH</span>
         <span className="workbench-coordinates">
           X <span ref={xRef} className="workbench-digits">000</span> / Y <span ref={yRef} className="workbench-digits">000</span>
         </span>

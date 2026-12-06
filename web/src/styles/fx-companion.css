@@ -1,3 +1,4 @@
+@layer components {
 .fx-workbench {
   height: 100%;
   overflow: hidden auto;
@@ -174,8 +175,7 @@
 }
 
 .fx-companion-footer {
-  padding-top: 8px;
-  border-top: 1px solid var(--border-hair);
+  padding-top: 6px;
 }
 
 .fx-companion-header,
@@ -270,10 +270,10 @@
 .fx-companion-draft { color: var(--monitor-signal); }
 
 .fx-companion-preset {
-  padding: 6px 8px;
-  border: 1px solid var(--border-hair);
-  border-radius: 7px;
-  background: var(--module-face);
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
 }
 
 .fx-companion-preset-meta {
@@ -301,11 +301,11 @@
 
 .fx-companion-matrix-group {
   display: grid;
-  gap: 5px;
-  padding: 7px 8px 8px;
-  border: 1px solid var(--border-hair);
-  border-radius: 7px;
-  background: var(--module-face);
+  gap: 6px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
 }
 
 .fx-companion-matrix-label {
@@ -329,14 +329,14 @@
 
 .fx-companion-cards {
   display: grid;
-  gap: 7px;
+  gap: 6px;
 }
 
 .fx-companion-card {
   min-width: 0;
-  border: 1px solid var(--border-hair);
-  border-radius: 7px;
-  background: var(--module-face);
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
   overflow: hidden;
 }
 
@@ -351,14 +351,10 @@
 
 .fx-companion-card-head::-webkit-details-marker { display: none; }
 
-.fx-companion-card[open] > .fx-companion-card-head {
-  border-bottom: 1px solid var(--border-hair);
-}
-
 .fx-companion-card-body {
   min-width: 0;
   margin: 0;
-  padding: 8px 9px 9px;
+  padding: 2px 9px 10px;
   border: 0;
   display: grid;
   gap: 8px;
@@ -521,4 +517,5 @@
   border-radius: 4px;
   background: transparent;
   cursor: pointer;
+}
 }

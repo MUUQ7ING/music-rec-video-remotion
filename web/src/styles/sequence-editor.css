@@ -1,0 +1,111 @@
+@layer components {
+.shell .full-edit.sequence-review {
+  --sequence-controls-space: 184px;
+}
+
+.shell .sequence-review .sequence-monitor .monitor-module-header {
+  justify-content: space-between;
+  min-height: 34px;
+}
+
+.shell .sequence-review .sequence-transport .transport-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.shell .sequence-review .sequence-clip-transport {
+  margin-inline-start: auto;
+}
+
+.shell .sequence-review .full-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shell .sequence-review .full-inspector .song-inspector {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.shell .sequence-review .sequence-inspector-tabs {
+  flex: 0 0 auto;
+  padding-inline: 6px;
+}
+
+.shell .sequence-review .sequence-inspector-tabs [role="tablist"] {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+}
+
+.shell .sequence-review .sequence-inspector-tabs [role="tab"] {
+  flex: 1 1 0;
+}
+
+.shell .sequence-review .sequence-clip-editor {
+  display: grid;
+  grid-template-rows: auto minmax(210px, 1fr);
+  gap: 6px;
+  min-height: 100%;
+  min-width: 0;
+}
+
+.shell .sequence-review .sequence-clip-editor .sequence-clip {
+  margin-bottom: 0;
+}
+
+.shell .sequence-review .sequence-clip-selector {
+  max-width: 146px;
+  margin-top: 0;
+}
+
+.shell .sequence-review .sequence-clip-times {
+  margin-bottom: 0;
+}
+
+.shell .sequence-review .sequence-clip-editor .reason-textarea {
+  min-height: 110px;
+}
+
+@media (max-width: 1060px) {
+  .shell .full-edit.sequence-review {
+    grid-template-rows: max-content max-content;
+    gap: 12px 0;
+  }
+
+  .shell .sequence-review .full-inspector .song-inspector {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .shell .sequence-review .sequence-clip-editor {
+    min-height: 0;
+  }
+
+  .shell .sequence-review .sequence-monitor :is(.screen-bezel, .screen-frame) {
+    flex: none;
+    min-height: 0;
+  }
+}
+
+@media (min-width: 1061px) {
+  .shell .sequence-review .sequence-monitor {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .shell .sequence-review .sequence-monitor .screen-bezel { min-height: 150px; }
+
+  .shell .sequence-review .sequence-monitor .screen-stage:not(:fullscreen) {
+    flex: 1 1 0;
+    max-height: none;
+  }
+
+  .shell .sequence-review .sequence-tape-track { height: 44px; }
+}
+}

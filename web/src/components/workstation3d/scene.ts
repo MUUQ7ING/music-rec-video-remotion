@@ -8,22 +8,41 @@ import { createWorkstationMaterials, setupStudioLighting } from './materials';
 export type WorkstationPose = { yaw: number; pitch: number; zoom: number; x: number; y: number };
 export const initialPose: WorkstationPose = { yaw: -28, pitch: 15, zoom: 1, x: 0, y: 0 };
 
-function updateProjection(shell: HTMLElement, camera: THREE.PerspectiveCamera, body: THREE.Group, width: number, height: number) {
+interface ProjectionScratch {
+  viewport: THREE.Matrix4;
+  face: THREE.Matrix4;
+  projectionMatrix: THREE.Matrix4;
+  transform: THREE.Matrix4;
+  corner: THREE.Vector3;
+}
+
+function updateProjection(
+  shell: HTMLElement,
+  camera: THREE.PerspectiveCamera,
+  body: THREE.Group,
+  width: number,
+  height: number,
+  scratch: ProjectionScratch,
+) {
   const origin = layoutPosition(shell);
-  const viewport = new THREE.Matrix4().set(
+  scratch.viewport.set(
     width / 2, 0, 0, width / 2,
     0, -height / 2, 0, height / 2,
     0, 0, 1, 0,
     0, 0, 0, 1,
   );
-  const face = new THREE.Matrix4().set(
+  scratch.face.set(
     1, 0, 0, -shell.offsetWidth / 2,
     0, -1, 0, shell.offsetHeight / 2,
     0, 0, 1, 0,
     0, 0, 0, 1,
   );
-  const matrix = viewport.multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse)
-    .multiply(body.matrixWorld).multiply(face);
+  const matrix = scratch.projectionMatrix
+    .copy(scratch.viewport)
+    .multiply(camera.projectionMatrix)
+    .multiply(camera.matrixWorldInverse)
+    .multiply(body.matrixWorld)
+    .multiply(scratch.face);
   const m = matrix.elements;
   const factor = m[15];
   workstationProjections.set(shell, (x, y) => {
@@ -36,7 +55,7 @@ function updateProjection(shell: HTMLElement, camera: THREE.PerspectiveCamera, b
     const determinant = a * d - b * c;
     return { x: (tx * d - b * ty) / determinant, y: (a * ty - tx * c) / determinant };
   });
-  const transform = new THREE.Matrix4().makeTranslation(-origin.x, -origin.y, 0).multiply(matrix);
+  const transform = scratch.transform.makeTranslation(-origin.x, -origin.y, 0).multiply(matrix);
   const projection = `matrix3d(${transform.elements.map(entry => entry / factor).join(',')})`;
   const panel = shell.querySelector<HTMLElement>('.task-console');
   if (!panel) return { projection, canvasClip: '' };
@@ -46,7 +65,7 @@ function updateProjection(shell: HTMLElement, camera: THREE.PerspectiveCamera, b
   const bottom = y + panel.offsetHeight;
   const panelCorners = [[x, y], [right, y], [right, bottom], [x, bottom]]
     .map(([px, py]) => {
-      const point = new THREE.Vector3(px, py, 0).applyMatrix4(matrix);
+      const point = scratch.corner.set(px, py, 0).applyMatrix4(matrix);
       return `${point.x.toFixed(2)}px ${point.y.toFixed(2)}px`;
     });
   const canvasClip = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${panelCorners.join(', ')}, ${panelCorners[0]})`;
@@ -78,12 +97,24 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
 
   let lastWidth = 0;
   let lastHeight = 0;
-  let lastDark = false;
+  let lastDark: boolean | null = null;
   let lastViewportWidth = 0;
   let lastViewportHeight = 0;
   let lastPixelRatio = 0;
   let lastProjection = '';
   let lastShadowKey = '';
+
+  const scratchCorners = Array.from({ length: 8 }, () => new THREE.Vector3());
+  const scratchPoint = new THREE.Vector3();
+  const scratchCameraLocal = new THREE.Vector3();
+  const scratchInvMatrix = new THREE.Matrix4();
+  const projectionScratch: ProjectionScratch = {
+    viewport: new THREE.Matrix4(),
+    face: new THREE.Matrix4(),
+    projectionMatrix: new THREE.Matrix4(),
+    transform: new THREE.Matrix4(),
+    corner: new THREE.Vector3(),
+  };
 
   return {
     render(pose: WorkstationPose, width: number, height: number, moving: boolean) {
@@ -103,26 +134,46 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
         lastViewportHeight = height;
       }
       const dark = document.documentElement.dataset.theme === 'dark';
-      if (w !== lastWidth || h !== lastHeight || dark !== lastDark) {
+      const themeChanged = dark !== lastDark;
+      if (w !== lastWidth || h !== lastHeight || themeChanged) {
         chassis.rebuild(w, h, dark);
         hardware.layout(w, h);
         floor.scale.set(w + 320, h + 320, 1);
         lastWidth = w;
         lastHeight = h;
+      }
+      if (themeChanged) {
+        lighting.setTheme(dark);
+        materials.applyTheme(dark);
+        hardware.applyTheme(dark);
+        floorMaterial.opacity = dark ? 0.36 : 0.24;
         lastDark = dark;
       }
 
       body.rotation.set(THREE.MathUtils.degToRad(pose.pitch), THREE.MathUtils.degToRad(pose.yaw), 0, 'YXZ');
       body.position.set(0, 0, 0);
-      const corners = [-w / 2 - 8, w / 2 + 8].flatMap(x => [-h / 2 - 2, h / 2 + 2].flatMap(y =>
-        [14, -CHASSIS_DEPTH].map(z => new THREE.Vector3(x, y, z))));
+      const halfW = w / 2 + 8;
+      const halfH = h / 2 + 2;
+      scratchCorners[0].set(-halfW, -halfH, 14);
+      scratchCorners[1].set(-halfW, -halfH, -CHASSIS_DEPTH);
+      scratchCorners[2].set(-halfW, halfH, 14);
+      scratchCorners[3].set(-halfW, halfH, -CHASSIS_DEPTH);
+      scratchCorners[4].set(halfW, -halfH, 14);
+      scratchCorners[5].set(halfW, -halfH, -CHASSIS_DEPTH);
+      scratchCorners[6].set(halfW, halfH, 14);
+      scratchCorners[7].set(halfW, halfH, -CHASSIS_DEPTH);
       const projectedBounds = () => {
         body.updateMatrixWorld();
-        const projected = corners.map(point => point.clone().applyMatrix4(body.matrixWorld).project(camera));
-        return {
-          x: Math.max(...projected.map(point => Math.abs(point.x))) * width / 2,
-          y: Math.max(...projected.map(point => Math.abs(point.y))) * height / 2,
-        };
+        let maxX = 0;
+        let maxY = 0;
+        for (let i = 0; i < 8; i++) {
+          scratchPoint.copy(scratchCorners[i]).applyMatrix4(body.matrixWorld).project(camera);
+          const ax = Math.abs(scratchPoint.x);
+          const ay = Math.abs(scratchPoint.y);
+          if (ax > maxX) maxX = ax;
+          if (ay > maxY) maxY = ay;
+        }
+        return { x: maxX * width / 2, y: maxY * height / 2 };
       };
       let scale = Math.min(1, (width - 56) / w, (height - 100) / h);
       for (let pass = 0; pass < 4; pass++) {
@@ -140,17 +191,14 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
         0,
       );
       body.updateMatrixWorld();
-      const cameraLocal = camera.position.clone().applyMatrix4(body.matrixWorld.clone().invert());
+      scratchInvMatrix.copy(body.matrixWorld).invert();
+      const cameraLocal = scratchCameraLocal.copy(camera.position).applyMatrix4(scratchInvMatrix);
       const facingFront = cameraLocal.z > 1e-6;
-      lighting.setTheme(dark);
-      materials.applyTheme(dark);
-      hardware.applyTheme(dark);
-      floorMaterial.opacity = dark ? 0.36 : 0.24;
       controls.update(w, h, dark, cameraLocal);
       let canvasClip = '';
       if (facingFront) {
         delete shell.dataset.workstationBackside;
-        const mapping = updateProjection(shell, camera, body, width, height);
+        const mapping = updateProjection(shell, camera, body, width, height, projectionScratch);
         canvasClip = mapping.canvasClip;
         if (mapping.projection !== lastProjection) {
           lastProjection = mapping.projection;

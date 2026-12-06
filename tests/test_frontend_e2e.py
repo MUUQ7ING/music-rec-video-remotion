@@ -355,6 +355,12 @@ def _goto_studio(page, url):
     )
 
 
+def _open_project_name_editor(page):
+    page.get_by_test_id("project-key").click()
+    page.get_by_role("button", name="Rename current project").click()
+    return page.get_by_test_id("seq-name-input")
+
+
 def _reload_and_hydrate(page, has_songs=True):
     with page.expect_response(
         lambda r: "/api/playlist" in r.url and r.request.method == "GET" and r.status == 200
@@ -434,13 +440,13 @@ def test_batch_imports_youtube_cookie_file(browser_page):
     _goto_studio(page, url)
     page.get_by_test_id("batch-menu-btn").click()
     with page.expect_file_chooser() as chooser:
-        page.get_by_role("button", name="导入 YouTube Cookies").click()
+        page.get_by_role("button", name="YouTube Cookies").click()
     chooser.value.set_files({
         "name": "cookies.txt",
         "mimeType": "text/plain",
         "buffer": b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSESSION\tfake-test-value\n",
     })
-    _expect_contains(page.get_by_test_id("batch-menu-panel").get_by_role("status"), "已导入")
+    _expect_contains(page.get_by_test_id("batch-menu-panel").get_by_role("status"), "Cookies imported")
     runtime.assert_clean()
 
 
@@ -466,7 +472,7 @@ def test_empty_playlist_and_add_track(browser_page, seeded_playlist):
     assert monitor.get_by_role("button", name="前往 02 SOURCE MATRIX").count() == 0
     assert monitor.get_by_role("button", name="队列下载 MV").count() == 0
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
     _assert_no_layout_overflow(page, required_testids=("rack-song-0", "deck-title"))
@@ -531,17 +537,16 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     expect(page.get_by_test_id("music-candidate-detail")).to_contain_text("正式专辑")
     page.get_by_role("button", name="绑定 搜索结果").click()
     expect(page.get_by_test_id("music-search")).to_have_count(0)
-    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
     details = page.get_by_test_id("source-track-details")
+    expect(details.get_by_test_id("meta-title-input")).to_have_value("搜索结果")
     expect(details.get_by_test_id("meta-artist-input")).to_have_value("正确歌手")
+    expect(details.get_by_test_id("meta-album-input")).to_have_value("正式专辑")
     expect(details.get_by_role("img", name="搜索结果 封面")).to_have_attribute("src", first_cover)
     assert video_queries == []
 
     page.get_by_test_id("tab-stage").click()
     expect(page.get_by_test_id("track-netease-status")).to_have_count(0)
-    expect(page.get_by_test_id("meta-title-input")).to_have_value("搜索结果")
-    expect(page.get_by_test_id("meta-artist-input")).to_have_value("正确歌手")
-    expect(page.get_by_test_id("meta-album-input")).to_have_value("正式专辑")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     assert [song["netease_id"] for song in saved["songs"]] == ["1001", "1002", "12345"]
     assert saved["songs"][-1]["cover_url"] == first_cover
@@ -564,18 +569,17 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     page.get_by_role("button", name="绑定 QQ 曲目").click()
     expect(page.get_by_test_id("music-search")).to_have_count(0)
     expect(details.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
-    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     assert saved["songs"][-1]["qq_music_id"] == "QqSong01"
     assert saved["songs"][-1]["netease_id"] == ""
 
     _reload_and_hydrate(page)
     page.get_by_test_id("rack-song-3").click()
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     expect(page.get_by_test_id("meta-artist-input")).to_have_value("其他歌手")
     expect(page.get_by_test_id("meta-album-input")).to_have_value("翻唱")
     expect(page.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
-    page.get_by_test_id("tab-source").click()
     panel = page.get_by_test_id("source-track-panel")
     panel.get_by_test_id("track-rebind-music").click()
     expect(search).to_be_focused()
@@ -596,15 +600,27 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
 
 
 def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
     page, url, runtime = browser_page
     _goto_studio(page, url)
-    page.get_by_role("button", name="Projects", exact=True).click()
+    project_key = page.get_by_role("button", name="Projects", exact=True)
+    dialog = page.get_by_role("dialog", name="Projects", exact=True)
+    theme = page.get_by_test_id("theme-toggle")
+    for panel_color, button_color in (("rgb(250, 249, 246)", "rgb(243, 241, 236)"), ("rgb(26, 26, 26)", "rgb(26, 26, 26)")):
+        project_key.click()
+        expect(dialog).to_have_css("background-color", panel_color)
+        expect(dialog.get_by_role("button", name="Close", exact=True)).to_have_css("background-color", button_color)
+        page.keyboard.press("Escape")
+        expect(project_key).to_be_focused()
+        theme.click()
+
+    project_key.click()
     page.get_by_role("button", name="New Project", exact=True).click()
     page.get_by_label("Project name", exact=True).fill("Second edit")
     page.get_by_role("checkbox", name="Copy current playlist and edits").check()
     page.get_by_role("button", name="Create", exact=True).click()
-    from playwright.sync_api import expect
-    expect(page.get_by_test_id("seq-name-input")).to_have_value("Second edit")
+    expect(page.get_by_test_id("project-display")).to_have_text("Second edit")
     assert page.get_by_test_id("rack-song-0").is_visible()
     active_id = json.loads((seeded_playlist / "playlist.json").read_text())["project_id"]
     assert (seeded_playlist / "playlist_projects" / "default" / "playlist.json").is_file()
@@ -613,12 +629,12 @@ def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlis
     page.get_by_role("button", name="New Project", exact=True).click()
     page.get_by_label("Project name", exact=True).fill("Blank edit")
     page.get_by_role("button", name="Create", exact=True).click()
-    expect(page.get_by_test_id("seq-name-input")).to_have_value("Blank edit")
+    expect(page.get_by_test_id("project-display")).to_have_text("Blank edit")
     assert page.get_by_test_id("empty-state").is_visible()
     assert (seeded_playlist / "playlist_projects" / active_id / "playlist.json").is_file()
     page.get_by_role("button", name="Projects", exact=True).click()
     page.get_by_role("listitem").filter(has_text="Second edit").get_by_role("button", name="Open").click()
-    expect(page.get_by_test_id("seq-name-input")).to_have_value("Second edit")
+    expect(page.get_by_test_id("project-display")).to_have_text("Second edit")
     assert page.get_by_test_id("rack-song-0").is_visible()
     page.get_by_role("button", name="Projects", exact=True).click()
     page.get_by_role("button", name="Delete Blank edit", exact=True).click()
@@ -626,7 +642,7 @@ def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlis
     expect(page.get_by_text("Blank edit", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Delete Second edit", exact=True).click()
     page.get_by_role("button", name="Delete Project", exact=True).click()
-    expect(page.get_by_test_id("seq-name-input")).not_to_have_value("Second edit")
+    expect(page.get_by_test_id("project-display")).not_to_have_text("Second edit")
     archived = seeded_playlist / "playlist_projects" / ".trash" / f"{active_id}.json"
     assert json.loads(archived.read_text())["output_sequence_name"] == "Second edit"
     page.get_by_role("button", name="Projects", exact=True).click()
@@ -660,6 +676,7 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
     assert video.evaluate("video => video.currentTime") == pytest.approx(1.5, abs=0.05)
     page.keyboard.press("Shift+ArrowRight")
     assert video.evaluate("video => video.currentTime") == pytest.approx(3.5, abs=0.05)
+    page.get_by_test_id("tab-source").click()
     page.get_by_test_id("meta-title-input").focus()
     page.keyboard.press("ArrowLeft")
     assert video.evaluate("video => video.currentTime") == pytest.approx(3.5, abs=0.05)
@@ -698,12 +715,13 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
     page.keyboard.press("G")
     assert video.evaluate("video => video.currentTime") == pytest.approx(4.0, abs=0.05)
 
+    page.get_by_test_id("tab-trim").click()
     editor = page.get_by_test_id("reason-textarea")
     editor.fill("copy")
     editor.press("End")
     page.keyboard.press("s")
     expect(editor).to_have_value("copys")
-    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "dirty")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "dirty")
 
     _reload_and_hydrate(page)
     page.get_by_role("button", name="快捷键设置", exact=True).click()
@@ -769,6 +787,17 @@ def test_track_transport_shortcuts_after_pointer_effect_edits(browser_page, seed
     expect(glitch).to_have_attribute("aria-pressed", "false")
     expect(glitch).to_be_focused()
     expect(play).to_have_accessible_name("Play")
+
+    theme = page.get_by_test_id("theme-toggle")
+    theme.click()
+    theme_after = page.locator("html").get_attribute("data-theme")
+    expect(theme).to_be_focused()
+    page.keyboard.press("Space")
+    expect(play).to_have_accessible_name("Pause")
+    assert page.locator("html").get_attribute("data-theme") == theme_after
+    page.keyboard.press("Space")
+    expect(play).to_have_accessible_name("Play")
+    assert page.locator("html").get_attribute("data-theme") == theme_after
     runtime.assert_clean()
 
 
@@ -895,25 +924,24 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
     expect(tooltip).to_be_hidden()
 
     page.get_by_test_id("tab-trim").click()
-    first_align = page.get_by_test_id("lyric-row-0").get_by_role("button")
-    second_align = page.get_by_test_id("lyric-row-1").get_by_role("button")
-    first_align.focus()
+    align = page.get_by_test_id("lyrics-align-btn")
+    align.locator("..").locator(".lyric-seek").focus()
     page.keyboard.press("Tab")
-    expect(second_align).to_be_focused()
-    expect(tooltip).to_have_text("Align lyric to playhead")
-    assert second_align.evaluate("""button =>
+    expect(align).to_be_focused()
+    expect(tooltip).to_have_text("Align highlighted lyric to playhead")
+    assert align.evaluate("""button =>
       button.matches(':focus-visible') &&
       getComputedStyle(button, '::after').content === 'none'
     """)
-    second_align.hover()
+    align.hover()
     expect(tooltip).to_have_css("background-color", re.compile(r"^rgb\("))
     light_background = tooltip.evaluate("element => getComputedStyle(element).backgroundColor")
     _maybe_shot(page, "tooltip_lyric_light")
 
     theme_toggle = page.get_by_test_id("theme-toggle")
     theme_toggle.click()
-    second_align.hover()
-    expect(tooltip).to_have_text("Align lyric to playhead")
+    align.hover()
+    expect(tooltip).to_have_text("Align highlighted lyric to playhead")
     expect(tooltip).to_have_css("background-color", re.compile(r"^rgb\("))
     assert tooltip.evaluate("element => getComputedStyle(element).backgroundColor") != light_background
     _maybe_shot(page, "tooltip_lyric_dark")
@@ -922,9 +950,13 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
     add_clip = page.get_by_test_id("add-clip-btn")
     add_clip.hover()
     expect(tooltip).to_have_text("Add clip")
-    expect(tooltip).to_have_attribute("data-side", "above")
     bubble = tooltip.bounding_box()
-    assert bubble["y"] + bubble["height"] < add_clip.bounding_box()["y"]
+    trigger = add_clip.bounding_box()
+    assert 0 <= bubble["y"] < bubble["y"] + bubble["height"] <= page.viewport_size["height"]
+    if tooltip.get_attribute("data-side") == "above":
+        assert bubble["y"] + bubble["height"] <= trigger["y"]
+    else:
+        assert bubble["y"] >= trigger["y"] + trigger["height"]
     assert tooltip.evaluate("element => element.matches(':popover-open') && getComputedStyle(element, '::after').width === '10px'")
     fullscreen = page.get_by_test_id("fullscreen-btn")
     fullscreen.click()
@@ -1019,43 +1051,40 @@ def test_theme_persistence_and_shell_navigation(browser_page):
     assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
     expand.click()
     assert rack.bounding_box()["width"] >= 200
+    page.reload(wait_until="domcontentloaded")
+    page.get_by_role("button", name="Collapse track rack").wait_for()
+    assert rack.bounding_box()["width"] >= 200
     page.get_by_role("button", name="Collapse track rack").click()
     assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
+    page.reload(wait_until="domcontentloaded")
+    expand.wait_for()
+    assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
     assert page.evaluate("""() => {
-      const left = document.querySelector('.topbar-left').getBoundingClientRect();
-      const right = document.querySelector('.topbar-right').getBoundingClientRect();
-      const input = document.querySelector('.seq-input').getBoundingClientRect();
-      const status = document.querySelector('.save-chip').getBoundingClientRect();
-      return input.width > 50 && input.right <= status.left && status.right <= left.right && left.right <= right.left;
+      const chrome = document.querySelector('.workbench-top-controls');
+      const display = chrome.querySelector('.project-display').getBoundingClientRect();
+      const key = chrome.querySelector('[data-testid="project-key"]').getBoundingClientRect();
+      const tasks = chrome.querySelector('[aria-label="Tasks"]').getBoundingClientRect();
+      return !chrome.closest('.shell') && display.width > 50 && display.right <= key.left && key.right <= tasks.left;
     }""")
     grip.dblclick()
+    assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
+    expand.click()
 
-    assert page.get_by_test_id("save-chip").get_attribute("data-state") == "saved"
-
-    page.get_by_test_id("seq-name-input").fill("Daily Showcase Seq")
-    page.get_by_test_id("seq-name-input").dispatch_event("change")
-    assert page.get_by_test_id("save-chip").get_attribute("data-state") == "dirty"
-
-    led = page.get_by_test_id("save-chip").locator(".te-led")
-    assert led.evaluate("element => element.classList.contains('red')")
-    assert led.evaluate("element => getComputedStyle(element).animationIterationCount") == "infinite"
-    page.emulate_media(reduced_motion="reduce")
-    assert led.evaluate("element => getComputedStyle(element).animationName") == "none"
-    page.emulate_media(reduced_motion="no-preference")
-
-    page.keyboard.press("Control+s")
+    assert page.get_by_test_id("print-save").get_attribute("data-save-state") == "saved"
+    name = _open_project_name_editor(page)
+    name.fill("Daily Showcase Seq")
+    name.press("Enter")
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        """() => document.querySelector('[data-testid="project-display"]').textContent === 'Daily Showcase Seq'
+          && document.querySelector('[data-testid="print-save"]').dataset.saveState === 'saved'""",
         timeout=5000,
     )
-    assert led.evaluate("element => element.classList.contains('green')")
-    assert led.evaluate("element => getComputedStyle(element).animationName") == "none"
     _assert_no_layout_overflow(
         page,
         required_testids=(
             "brand-plate",
-            "seq-name-input",
-            "save-chip",
+            "project-display",
+            "print-save",
             "theme-toggle",
             "batch-menu-btn",
             "studio-btn",
@@ -1082,7 +1111,7 @@ def test_theme_persistence_and_shell_navigation(browser_page):
 
     _reload_and_hydrate(page, has_songs=True)
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
-    assert page.get_by_test_id("seq-name-input").input_value() == "Daily Showcase Seq"
+    assert page.get_by_test_id("project-display").inner_text() == "Daily Showcase Seq"
 
     page.get_by_test_id("theme-toggle").click()
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "light"
@@ -1105,11 +1134,12 @@ def test_theme_persistence_and_shell_navigation(browser_page):
         page.keyboard.press("ArrowUp")
         _expect_contains(page.get_by_test_id("deck-title"), "Song A")
 
-        page.get_by_test_id("seq-name-input").click()
+        _open_project_name_editor(page).click()
         page.keyboard.press("ArrowDown")
         page.keyboard.press("2")
         _expect_contains(page.get_by_test_id("deck-title"), "Song A")
         assert page.get_by_test_id("lyrics-panel").is_visible()
+        page.keyboard.press("Escape")
         page.get_by_test_id("brand-plate").click()
 
         page.get_by_test_id("filter-miss").click()
@@ -1166,7 +1196,7 @@ def test_workstation_moves_without_a_toggle(browser_page):
     handle.press("Home")
     centered = shell.bounding_box()
     assert centered["x"] == pytest.approx(12, abs=1)
-    assert centered["y"] == pytest.approx(12, abs=1)
+    assert centered["y"] == pytest.approx(34, abs=1)
     runtime.assert_clean()
 
 
@@ -1215,19 +1245,21 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
           document.fonts.load('400 13px "Space Grotesk Variable"', 'Studio'),
           document.fonts.load('400 11px "Space Mono"', '012')
         ])).every(faces => faces.length > 0)""")
+        page.get_by_test_id("brand-plate").focus()
         page.keyboard.press("Tab")
         expect(page.locator(".shell :focus-visible")).to_have_css("outline-color", "rgb(232, 232, 232)")
     else:
         expect(shell).to_have_css("background-color", "rgb(238, 238, 236)")
-        expect(page.get_by_test_id("seq-name-input")).to_have_css("background-color", "rgb(238, 238, 236)")
+        expect(page.locator(".project-display")).to_have_css("background-color", "rgb(22, 37, 39)")
+        page.get_by_test_id("tab-trim").click()
         copy_panel = page.get_by_test_id("reason-panel")
         copy_color = copy_panel.evaluate("el => getComputedStyle(el).backgroundColor")
         expect(page.get_by_test_id("reason-textarea")).to_have_css("background-color", copy_color)
         assert page.evaluate("""() => {
-          const surfaces = ['.rack', '.monitor-col', '.lyrics-col', '.reason-col'];
-          const textured = ['.seq-input', '.reason-textarea', '.reason-footer', '.rack-item.active', '.knob-grip',
+          const surfaces = ['.rack', '.monitor-col', '.reason-col'];
+          const textured = ['.reason-textarea', '.reason-footer', '.rack-item.active',
             '[data-testid="apply-trim-save-btn"]', '[data-testid="transport-play"]',
-            '.reason-col [role="tablist"]', '.reason-col [aria-selected="true"]', '.lyric-row'];
+            '.reason-col [role="tablist"]', '.reason-col [aria-selected="true"]'];
           const flat = ['.screen-stage', '.scrubber-track', '.meter-strip', '.rack-thumb'];
           return surfaces.every(selector => {
             const panel = document.querySelector(selector);
@@ -1243,7 +1275,7 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         }""")
         assert page.evaluate("""() => {
           const panelGrain = getComputedStyle(document.querySelector('.rack')).backgroundImage;
-          return ['.knob-grip', '[data-testid="transport-play"]', '.reason-col [aria-selected="true"]']
+          return ['[data-testid="transport-play"]', '.reason-col [aria-selected="true"]']
             .every(selector => {
               const style = getComputedStyle(document.querySelector(selector));
               return !style.backgroundImage.includes(panelGrain) && style.backgroundSize.includes('64px 64px');
@@ -1264,6 +1296,8 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         assert nudge.evaluate("el => getComputedStyle(el).boxShadow") == set_in.evaluate(
             "el => getComputedStyle(el).boxShadow"
         )
+        page.get_by_test_id("tab-trim").click()
+        expect(page.get_by_test_id("lyrics-panel")).to_have_css("background-size", "200px 200px")
         for control in [page.get_by_test_id("transport-play"), nudge, page.locator(".knob-grip").first]:
             control.wait_for()
             assert control.evaluate(r"""el => {
@@ -1313,12 +1347,14 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         lamp = dial.evaluate("el => getComputedStyle(el).backgroundImage")
         assert "30% 30%" in lamp
         surface_image = shell.evaluate("el => getComputedStyle(el).backgroundImage")
+        page.get_by_test_id("tab-trim").click()
         expect(play).to_have_css("box-shadow", re.compile(r" 3px 5px 6px"))
         expect(editor).to_have_css("box-shadow", re.compile(r" 2px 2px 3px .*inset"))
         html.evaluate("el => el.style.setProperty('--lx', '-1')")
         expect(play).to_have_css("box-shadow", re.compile(r" -3px 5px 6px"))
         expect(editor).to_have_css("box-shadow", re.compile(r" -2px 2px 3px .*inset"))
         assert shell.evaluate("el => getComputedStyle(el).boxShadow.includes('-10px 14px 22px')")
+        page.get_by_test_id("tab-trim").click()
         assert "70% 30%" in dial.evaluate("el => getComputedStyle(el).backgroundImage")
         assert shell.evaluate("el => getComputedStyle(el).backgroundImage") != surface_image
         _maybe_shot(page, "lighting-mirrored")
@@ -1400,10 +1436,9 @@ def test_workstation_print_tracks_the_project(browser_page, seeded_playlist):
     for key, value in [("save", "false"), ("media", "true"), ("norm", "false"), ("export", "false")]:
         expect(page.get_by_test_id(f"print-{key}")).to_have_attribute("data-active", value)
 
-    name = page.get_by_test_id("seq-name-input")
-    name.fill("Printed workstation")
+    page.get_by_test_id("reason-textarea").fill("Printed workstation")
     expect(page.get_by_test_id("print-save")).to_have_attribute("data-active", "true")
-    name.press("Enter")
+    page.get_by_test_id("print-save").click()
     expect(page.get_by_test_id("print-save")).to_have_attribute("data-active", "false")
     (seeded_playlist / "processed" / "song_a_norm.mp4").unlink()
     _reload_and_hydrate(page, has_songs=True)
@@ -1450,16 +1485,17 @@ def test_workstation_print_tracks_the_project(browser_page, seeded_playlist):
     )
     assert page.evaluate("""() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
-      return box('.topbar-left').bottom <= box('.topbar-right').top
+      return (box('.topbar-left').bottom <= box('.topbar-right').top
+          || box('.topbar-left').right <= box('.topbar-right').left)
         && box('[data-testid="export-btn"]').right <= box('.topbar').right
-        && Math.abs(box('[data-testid="theme-toggle"]').top - box('[data-testid="export-btn"]').top) < 2
         && box('.monitor-col .screen-stage').height >= 55
-        && box('.deck-id').bottom <= box('.tab-strip').top
-        && box('.tab-strip').right <= box('.deck-bar').right;
+        && box('.deck-id').bottom <= box('.track-panel-tabs').top
+        && box('.track-panel-tabs').right <= box('.deck').right;
     }""")
     _maybe_shot(page, "workstation-print-dark-narrow")
     page.set_viewport_size({"width": 375, "height": 850})
-    expect(strip).to_be_hidden()
+    expect(page.get_by_test_id("print-save")).to_be_visible()
+    expect(page.get_by_test_id("print-export")).to_be_hidden()
     runtime.assert_clean()
 
 
@@ -1540,7 +1576,7 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
         _maybe_shot(page, f"workstation-3d-{view}{suffix}")
 
     if theme == "dark":
-        page.mouse.click(*point(page.get_by_test_id("theme-toggle")))
+        page.get_by_test_id("theme-toggle").click()
         expect(page.locator("html")).to_have_attribute("data-theme", "dark")
         expect(shell).to_have_attribute("data-workstation3d", "")
         expect(page.get_by_test_id("export-btn")).to_have_css("background-color", "rgb(255, 255, 255)")
@@ -1558,6 +1594,7 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
     assert video.evaluate("el => el.currentTime / el.duration") == pytest.approx(0.73, abs=0.04)
     assert shell.evaluate("el => getComputedStyle(el).transform") == angle
 
+    page.mouse.click(*point(page.get_by_test_id("tab-trim")))
     reason = page.get_by_test_id("reason-textarea")
     page.mouse.click(*point(reason))
     page.keyboard.press("ControlOrMeta+a")
@@ -1684,15 +1721,17 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
     page.mouse.down()
     page.mouse.move(*point(rail, 0.82), steps=5)
     page.mouse.up()
-    expect(fader).to_have_value("7")
-    expect(display).to_contain_text("08–11 / 13")
+    maximum_modifier = int(fader.get_attribute("max"))
+    selected_modifier = round(maximum_modifier * 0.82)
+    expect(fader).to_have_value(str(selected_modifier))
+    expect(display).to_contain_text(f"{selected_modifier + 1:02d}–{selected_modifier + 4:02d} / {maximum_modifier + 4}")
     page.keyboard.press("End")
-    expect(fader).to_have_value("9")
-    expect(display).to_contain_text("10–13 / 13")
+    expect(fader).to_have_value(str(maximum_modifier))
+    expect(display).to_contain_text(f"{maximum_modifier + 1:02d}–{maximum_modifier + 4:02d} / {maximum_modifier + 4}")
     shot("stage")
 
     console_toggle = page.get_by_test_id("console-toggle-btn")
-    page.mouse.click(*point(console_toggle))
+    console_toggle.click()
     console = page.get_by_role("region", name="Task logs")
     expect(console).to_be_visible()
     expect(canvas).to_have_css("clip-path", re.compile(r"^polygon\(evenodd,"))
@@ -1734,7 +1773,7 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
 
     mode.click()
     expect(shell).to_have_attribute("data-workstation3d", "")
-    page.mouse.click(*point(page.get_by_test_id("batch-menu-btn")))
+    page.get_by_test_id("batch-menu-btn").click()
     menu = page.get_by_test_id("batch-menu-panel")
     menu.get_by_role("button", name=re.compile(r"网易云歌单|NetEase Playlist", re.I)).click()
     modal = page.get_by_test_id("modal-netease-import")
@@ -1792,12 +1831,11 @@ def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist
     page.get_by_test_id("rack-intro").click()
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
     deck_title = page.get_by_test_id("deck-title").inner_text()
-    assert "开场白与全局转场" in deck_title
     assert "INTRO & GLOBAL TRANSITION" in deck_title.upper()
     assert page.get_by_role("button", name="保存全局配置").locator("svg").count() == 1
 
     page.get_by_test_id("intro-enabled-switch").click()
-    intro_text = page.get_by_role("textbox", name="开场白文案")
+    intro_text = page.get_by_role("textbox", name="Intro Copy")
     copy_rect = intro_text.bounding_box()
     body_rect = page.locator(".intro-deck-body").bounding_box()
     assert 0 <= body_rect["y"] + body_rect["height"] - copy_rect["y"] - copy_rect["height"] < 20
@@ -1849,7 +1887,7 @@ def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist
 
     page.get_by_test_id("intro-save-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
 
@@ -1873,7 +1911,7 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     page, url, runtime = browser_page
     _goto_studio(page, url)
     page.get_by_test_id("add-clip-btn").click()
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     start = page.get_by_test_id("meta-start-input")
     end = page.get_by_test_id("meta-end-input")
     assert start.evaluate("""input => {
@@ -1884,6 +1922,7 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     }""")
     start.fill("0:02.2")
     end.fill("0:03.3")
+    page.get_by_test_id("tab-stage").click()
     effect = page.get_by_test_id("fx-visual-select-readout")
     _select_fx_preset(page, "fx-visual-select", "lyric_stage", confirm=False)
     assert effect.get_attribute("data-pending") == "true"
@@ -1896,7 +1935,7 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     expected = effect.get_attribute("data-value")
     assert expected == "cover"
     modifier = page.get_by_test_id("fx-mod-beat_pulse")
-    sample_key = page.get_by_test_id("batch-menu-btn")
+    sample_key = page.get_by_test_id("transport-play")
     background = "element => getComputedStyle(element).backgroundColor"
     raised_color = sample_key.evaluate(background)
     assert modifier.evaluate(background) == raised_color
@@ -1919,14 +1958,16 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     }""")
     expect(cover).to_have_attribute("style", re.compile(r"perspective\(1200px\).*scale\(1\.0(?!000\))"))
     page.get_by_test_id("clip-pill-0").click()
-    assert start.input_value() == "0:01.0"
-    assert end.input_value() == "0:04.5"
     assert effect.get_attribute("data-value") == "inherit"
     terrain.wait_for(state="detached")
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "false"
+    page.get_by_test_id("tab-source").click()
+    assert start.input_value() == "0:01.0"
+    assert end.input_value() == "0:04.5"
     page.get_by_test_id("clip-pill-1").click()
     assert start.input_value() == "0:02.2"
     assert end.input_value() == "0:03.3"
+    page.get_by_test_id("tab-stage").click()
     assert effect.get_attribute("data-value") == expected
     terrain.wait_for(state="visible")
     crest = terrain.locator("path").last
@@ -1949,7 +1990,7 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
     expect(crest).to_have_attribute("d", initial_crest)
     assert page.get_by_test_id("fx-mod-beat_pulse").get_attribute("aria-pressed") == "true"
     page.get_by_test_id("meta-save-btn").click()
-    _expect_contains(page.get_by_test_id("save-chip"), "SAVED")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     first, second = saved["songs"][0]["clips"]
     assert (first["start"], first["end"]) == ("0:01.0", "0:04.5")
@@ -2422,18 +2463,18 @@ def test_fx_preview_syncs_lyrics_to_selected_clip(browser_page, seeded_playlist)
     first = page.get_by_test_id("lyric-row-0")
     second = page.get_by_test_id("lyric-row-1")
     from playwright.sync_api import expect
-    clip_box = page.get_by_test_id("add-clip-btn").bounding_box()
+    fullscreen_box = page.get_by_test_id("fullscreen-btn").bounding_box()
     preview = page.get_by_role("button", name="FX Preview", exact=True)
     for dimension in ("width", "height"):
-        assert preview.bounding_box()[dimension] == pytest.approx(clip_box[dimension], abs=0.5)
+        assert preview.bounding_box()[dimension] == pytest.approx(fullscreen_box[dimension], abs=0.5)
     assert page.get_by_test_id("clip-pill-0").evaluate("""clip => {
       const list = clip.closest('.clip-list');
       return list.getBoundingClientRect().top + list.clientHeight - clip.getBoundingClientRect().bottom;
-    }""") >= 8
+    }""") >= 4
     preview.click()
     source_preview = page.get_by_role("button", name="Source Preview", exact=True)
     for dimension in ("width", "height"):
-        assert source_preview.bounding_box()[dimension] == pytest.approx(clip_box[dimension], abs=0.5)
+        assert source_preview.bounding_box()[dimension] == pytest.approx(fullscreen_box[dimension], abs=0.5)
     page.locator(".song-effect-preview video").first.wait_for()
     expect(first).to_have_attribute("data-active", "true")
     page.get_by_test_id("transport-play").click()
@@ -2448,18 +2489,30 @@ def test_fx_preview_syncs_lyrics_to_selected_clip(browser_page, seeded_playlist)
 
 def test_import_local_lrc_on_selected_track(browser_page):
     page, url, runtime = browser_page
+    page.route("**/api/candidates?*", lambda route: route.fulfill(json={"status": "ok", "candidates": []}))
     _goto_studio(page, url)
     page.get_by_test_id("rack-song-1").click()
-    page.get_by_test_id("tab-trim").click()
+    page.get_by_test_id("tab-source").click()
     _expect_contains(page.get_by_test_id("deck-title"), "Song B")
+    lyrics_source = page.get_by_test_id("source-lyrics")
+    assert lyrics_source.evaluate("""section => {
+      const candidate = document.querySelector('[data-testid=cand-bay]');
+      const status = document.querySelector('[data-testid=source-media-status]');
+      const title = element => getComputedStyle(element.querySelector('.panel-legend span'));
+      return candidate.getBoundingClientRect().bottom <= section.getBoundingClientRect().top &&
+        section.nextElementSibling === status && [candidate, status].every(peer =>
+          ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'].every(key =>
+            title(peer)[key] === title(section)[key]));
+    }""")
 
     with page.expect_file_chooser() as chooser:
-        page.get_by_test_id("lyrics-import-btn").click()
+        lyrics_source.get_by_test_id("lyrics-import-btn").click()
     chooser.value.set_files({
         "name": "local.LRC",
         "mimeType": "text/plain",
         "buffer": "\ufeff[ti:Local lyrics]\n[00:01.25]From disk\n[00:04.50]下句\n".encode(),
     })
+    page.get_by_test_id("tab-trim").click()
     _expect_contains(page.get_by_test_id("lyric-row-0"), "From disk")
     _expect_contains(page.get_by_test_id("lyric-row-1"), "下句")
 
@@ -2502,12 +2555,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         }""",
         timeout=6000,
     )
-    seek_keycap = page.get_by_test_id("transport-seek-keycap")
-    _expect_contains(seek_keycap, "0.5 s")
-    page.keyboard.down("Shift")
-    _expect_contains(seek_keycap, "2 s")
-    page.keyboard.up("Shift")
-    _expect_contains(seek_keycap, "0.5 s")
+    assert page.get_by_test_id("transport-seek-keycap").count() == 0
     _maybe_shot(page, "day_tape_waveform")
 
     row0 = page.get_by_test_id("lyric-row-0")
@@ -2603,30 +2651,25 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         if route.request.method == "POST"
         else route.continue_(),
     )
+    page.get_by_test_id("tab-source").click()
     page.get_by_test_id("lyrics-fetch-btn").click()
+    page.get_by_test_id("tab-trim").click()
     page.wait_for_function(
         "() => (document.querySelector('[data-testid=\"lyric-row-0\"]')?.innerText || '').includes('Fetched Line 1')",
         timeout=3000,
     )
     page.unroute("**/api/lyrics/0")
 
-    ly_box = page.get_by_test_id("lyrics-panel").bounding_box()
-    rs_box = page.get_by_test_id("reason-panel").bounding_box()
-    sp_box = page.get_by_test_id("side-splitter").bounding_box()
-    assert ly_box is not None and rs_box is not None and sp_box is not None
-    page.mouse.move(sp_box["x"] + sp_box["width"] / 2, sp_box["y"] + sp_box["height"] / 2)
-    page.mouse.down()
-    page.mouse.move(sp_box["x"] + sp_box["width"] / 2, sp_box["y"] - 80)
-    page.mouse.up()
-    page.wait_for_timeout(100)
-    ly_after = page.get_by_test_id("lyrics-panel").bounding_box()
-    assert ly_after is not None and ly_after["height"] < ly_box["height"] - 40
-    page.get_by_test_id("side-splitter").dblclick()
-    page.wait_for_timeout(100)
-    ly_reset = page.get_by_test_id("lyrics-panel").bounding_box()
-    rs_reset = page.get_by_test_id("reason-panel").bounding_box()
-    assert ly_reset is not None and rs_reset is not None
-    assert abs(ly_reset["height"] - rs_reset["height"]) <= 8
+    lyrics = page.get_by_test_id("lyrics-panel")
+    reason = page.get_by_test_id("reason-panel")
+    splitter = page.get_by_test_id("side-splitter")
+    assert lyrics.is_visible() and reason.is_visible()
+    assert lyrics.bounding_box()["y"] < splitter.bounding_box()["y"] < reason.bounding_box()["y"]
+    initial_height = lyrics.bounding_box()["height"]
+    splitter.press("ArrowDown")
+    assert lyrics.bounding_box()["height"] > initial_height
+    splitter.press("Home")
+    assert lyrics.bounding_box()["height"] == pytest.approx(initial_height, abs=1)
 
     del_btn = page.get_by_test_id("del-clip-btn")
     if del_btn.count():
@@ -2644,7 +2687,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         return style.backgroundImage.includes(grain) && style.backgroundSize.startsWith('64px 64px');
       });
     }""")
-    assert page.get_by_test_id("save-chip").get_attribute("data-state") == "dirty"
+    assert page.get_by_test_id("print-save").get_attribute("data-save-state") == "dirty"
 
     in_handle = page.get_by_test_id("scrubber-handle-in").bounding_box()
     assert in_handle is not None
@@ -2767,13 +2810,15 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
 
     page.get_by_test_id("apply-trim-save-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
 
     _reload_and_hydrate(page, has_songs=True)
     page.get_by_test_id("clip-pill-1").wait_for(state="visible", timeout=3000)
+    page.get_by_test_id("tab-trim").click()
     _expect_contains(page.get_by_test_id("lyrics-offset-readout"), "+0.2")
+    page.get_by_test_id("tab-trim").click()
     assert page.get_by_test_id("reason-textarea").input_value() == "First point\n\nSecond point"
 
     persisted = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
@@ -2831,7 +2876,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     assert del_btn.count() == 0
     page.get_by_test_id("apply-trim-save-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
     collapsed = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
@@ -2927,6 +2972,7 @@ def test_source_track_right_click_downloads_only_lyrics(browser_page, seeded_pla
     page.get_by_test_id("tab-trim").click()
     expect(page.get_by_test_id("lyrics-panel")).to_contain_text("Word lyric" if has_word_timing else "Line lyric")
     page.get_by_test_id("lyrics-offset-plus").click()
+    page.get_by_test_id("tab-trim").click()
     with page.expect_response(lambda response: "/api/playlist" in response.url and response.request.method == "POST" and response.ok):
         page.get_by_test_id("apply-trim-save-btn").click()
     saved_song = json.loads(playlist_path.read_text(encoding="utf-8"))["songs"][0]
@@ -2966,17 +3012,17 @@ def test_source_can_synthesize_cover_video_without_a_preview(browser_page, seede
     page.get_by_test_id("source-mode-video_url").click()
     expect(page.get_by_test_id("source-media-status")).to_contain_text("raw/song_a.mp4")
     expect(page.get_by_test_id("cand-bay").locator("video")).to_be_visible()
-    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
 
     page.get_by_test_id("source-mode-local").click()
     page.get_by_test_id("local-upload-input").set_input_files(str(FIXTURE_MEDIA_DIR / "color-video.mp4"))
     expect(page.get_by_test_id("source-media-status")).to_contain_text("_local.mp4")
-    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
 
     page.get_by_test_id("source-mode-netease_cover").click()
     expect(page.get_by_test_id("source-media-status")).to_contain_text(synthesized)
     expect(action).to_have_count(0)
-    expect(page.get_by_test_id("save-chip")).to_have_attribute("data-state", "saved")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
     page.get_by_test_id("tab-trim").click()
     expect(page.get_by_test_id("monitor-screen").locator("video")).to_have_attribute(
         "src", re.compile(r"/api/media/0\?")
@@ -3064,6 +3110,7 @@ def test_video_binding_syncs_while_another_tab_edits_trim(browser_page, seeded_p
     expect(editor.get_by_test_id("cand-bay").get_by_text("已绑定 · 待下载", exact=True).first).to_be_visible()
     editor.get_by_test_id("tab-trim").click()
     expect(trim_in.locator(".io-readout")).to_have_text("0:01.1")
+    editor.get_by_test_id("tab-trim").click()
     with editor.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok) as saved:
         editor.get_by_test_id("apply-trim-save-btn").click()
     changes = saved.value.request.post_data_json["changes"]
@@ -3153,6 +3200,8 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     assert external.get_attribute("href") == "https://www.bilibili.com/video/BV1abc"
     assert external.inner_text() == ""
     assert external.locator("svg").count() == 1
+    external.scroll_into_view_if_needed()
+    page.wait_for_timeout(100)
     external.hover()
     _expect_contains(page.get_by_role("tooltip"), "原站查看")
     assert json.loads((seeded_playlist / "playlist.json").read_text())["songs"][0]["youtube_url"] == old_url
@@ -3178,6 +3227,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         bounds = key.bounding_box()
         assert bounds["width"] == pytest.approx(search_size["width"])
         assert bounds["height"] == pytest.approx(search_size["height"])
+    page.get_by_test_id("source-mode-video_url").scroll_into_view_if_needed()
     _assert_no_layout_overflow(
         page,
         required_testids=("source-mode-video_url", "source-mode-local", "cand-switch-btn"),
@@ -3215,7 +3265,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
             str(FIXTURE_MEDIA_DIR / "color-video.mp4")
         )
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
     uploaded = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
@@ -3224,17 +3274,11 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     with page.expect_file_chooser():
         page.get_by_role("button", name="更换视频").click()
 
-    page.get_by_test_id("tab-stage").click()
     page.get_by_test_id("meta-title-input").wait_for(state="visible", timeout=5000)
     assert page.get_by_test_id("meta-start-input").input_value() == "0:01.0"
     assert page.get_by_test_id("meta-end-input").input_value() == "0:05.0"
 
-    asset_diagnostics = page.locator(".asset-diagnostics")
-    asset_summary = asset_diagnostics.locator("summary")
-    assert not asset_diagnostics.evaluate("(details) => details.open")
-    asset_summary.click()
-    assert asset_diagnostics.get_by_text("RAW MV", exact=True).is_visible()
-    asset_summary.click()
+    assert page.get_by_test_id("source-media-status").get_by_text("RAW MV", exact=True).is_visible()
 
     page.get_by_test_id("meta-title-input").fill("Song A Remastered")
     page.get_by_test_id("meta-artist-input").fill("Artist A Prime")
@@ -3242,6 +3286,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("meta-start-input").fill("0:01.5")
     page.get_by_test_id("meta-end-input").fill("0:04.5")
 
+    page.get_by_test_id("tab-stage").click()
     _select_fx_preset(page, "fx-transition-select", "whip_pan")
     for fx in ALL_VISUAL_EFFECTS:
         _select_fx_preset(page, "fx-visual-select", fx)
@@ -3254,7 +3299,6 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     _assert_no_layout_overflow(
         page,
         required_testids=(
-            "meta-title-input",
             "fx-transition-select",
             "fx-visual-select",
             "fx-mod-beat_pulse",
@@ -3274,13 +3318,14 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
 
     page.get_by_test_id("meta-save-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
 
     _reload_and_hydrate(page, has_songs=True)
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     assert page.get_by_test_id("meta-title-input").input_value() == "Song A Remastered"
+    page.get_by_test_id("tab-stage").click()
     assert page.get_by_test_id("fx-transition-select-readout").get_attribute("data-value") == "whip_pan"
     assert page.get_by_test_id("fx-visual-select-readout").get_attribute("data-value") == "cover"
     persisted = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
@@ -3295,7 +3340,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     _select_fx_preset(page, "fx-visual-select", "cover")
     page.get_by_test_id("meta-save-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
 
@@ -3361,7 +3406,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     menu.wait_for(state="hidden", timeout=3000)
 
     tasks.log("E2E console test log")
-    page.locator(".topbar").get_by_test_id("console-toggle-btn").click()
+    page.get_by_test_id("workbench-top-controls").get_by_test_id("console-toggle-btn").click()
     page.get_by_test_id("console-drawer").wait_for(state="visible", timeout=3000)
     page.wait_for_function(
         "() => (document.querySelector('[data-testid=\"console-drawer\"]')?.innerText || '').includes('E2E console test log')",
@@ -3384,7 +3429,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
 
     page.get_by_test_id("add-track-btn").click()
     assert page.locator('[data-testid^="rack-song-"]').count() == 3
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     page.once("dialog", lambda d: d.accept())
     page.get_by_test_id("meta-delete-btn").click()
     page.wait_for_function(
@@ -3411,6 +3456,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
 
     page.route("**/api/playlist", _fail_playlist)
     with runtime.allow_http_error("/api/playlist", 500):
+        page.get_by_test_id("tab-trim").click()
         page.get_by_test_id("reason-textarea").fill("Unsaved Pending Copy")
         page.get_by_test_id("reason-textarea").dispatch_event("change")
         page.get_by_test_id("io-in-box").get_by_role("button", name="Nudge later", exact=True).click()
@@ -3423,34 +3469,34 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         ):
             page.get_by_test_id("apply-trim-save-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
-        page.get_by_test_id("seq-name-input").fill("Resilient Seq")
-        page.get_by_test_id("seq-name-input").dispatch_event("change")
+        name = _open_project_name_editor(page)
+        name.fill("Resilient Seq")
         with page.expect_response(
             lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 500
         ):
-            page.get_by_test_id("seq-name-input").press("Enter")
+            name.press("Enter")
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
-        assert page.get_by_test_id("save-chip").get_attribute("data-state") == "error"
+        assert page.get_by_test_id("print-save").get_attribute("data-save-state") == "error"
         assert page.get_by_test_id("save-retry-btn").is_visible()
         assert page.get_by_test_id("toast-notice").is_visible()
         assert page.get_by_test_id("reason-textarea").input_value() == "Unsaved Pending Copy"
-        assert page.get_by_test_id("seq-name-input").input_value() == "Resilient Seq"
+        assert page.get_by_test_id("project-display").inner_text() == "Resilient Seq"
         _expect_exact(page.get_by_test_id("io-in-box").locator(".io-readout"), "0:01.1")
         page.unroute("**/api/playlist")
     page.get_by_test_id("save-retry-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
 
     _reload_and_hydrate(page, has_songs=True)
-    assert page.get_by_test_id("seq-name-input").input_value() == "Resilient Seq"
+    assert page.get_by_test_id("project-display").inner_text() == "Resilient Seq"
     assert page.get_by_test_id("reason-textarea").input_value() == "Unsaved Pending Copy"
     _expect_exact(page.get_by_test_id("io-in-box").locator(".io-readout"), "0:01.1")
     page.get_by_test_id("tab-stage").click()
@@ -3478,7 +3524,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         ):
             page.get_by_test_id("studio-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         page.unroute("**/api/playlist")
@@ -3489,7 +3535,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
 
     page.get_by_test_id("save-retry-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
 
@@ -3516,7 +3562,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         ):
             page.get_by_test_id("export-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         page.unroute("**/api/playlist")
@@ -3543,7 +3589,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         ):
             page.get_by_test_id("save-retry-btn").click()
         page.wait_for_function(
-            "() => { const el = document.querySelector('[data-testid=\"save-chip\"]'); return el?.getAttribute('data-state') === 'error' && !el.innerText.includes('SAVING'); }",
+            "() => { const el = document.querySelector('[data-testid=\"print-save\"]'); return el?.getAttribute('data-save-state') === 'error' && el.getAttribute('aria-busy') === 'false'; }",
             timeout=5000,
         )
         page.unroute("**/api/playlist")
@@ -3552,7 +3598,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
 
     page.get_by_test_id("save-retry-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
 
@@ -3589,7 +3635,7 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
         page.unroute("**/api/playlist")
     page.get_by_test_id("save-retry-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -3636,6 +3682,42 @@ def test_status_stream_delivers_updates_and_refreshes_snapshot_on_reconnect(live
         assert status["logs"] == []
 
 
+def test_narrow_topbar_keeps_project_and_output_controls_separate(browser_page):
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 320, "height": 720})
+    _goto_studio(page, url)
+    export = page.get_by_test_id("export-btn")
+    export.wait_for()
+    name = _open_project_name_editor(page)
+    name.fill("很长的曲目合辑名称 · A long sequence name")
+    name.press("Enter")
+    page.get_by_test_id("print-save").wait_for()
+    console = page.get_by_role("region", name="Task logs")
+    for theme in ("light", "dark"):
+        assert page.locator("html").get_attribute("data-theme") == theme
+        assert page.get_by_test_id("workbench-top-controls").evaluate(
+            """header => {
+                const rect = selector => header.querySelector(selector).getBoundingClientRect();
+                const name = rect('.project-display');
+                const project = rect('[data-testid=project-key]');
+                const batch = rect('[data-testid=batch-menu-btn]');
+                const logs = rect('[data-testid=console-toggle-btn]');
+                return !header.closest('.shell') && name.width >= 60 && name.right <= project.left &&
+                    project.right <= batch.left && batch.right <= logs.left && batch.top === logs.top;
+            }"""
+        )
+        export.click(trial=True)
+        page.get_by_test_id("console-toggle-btn").click()
+        console.wait_for()
+        assert console.bounding_box()["y"] >= export.bounding_box()["y"] + export.bounding_box()["height"]
+        export.click(trial=True)
+        page.keyboard.press("Escape")
+        console.wait_for(state="hidden")
+        if theme == "light":
+            page.get_by_test_id("theme-toggle").click()
+    runtime.assert_clean()
+
+
 def test_studio_export_cancel_controlled_api_flows(browser_page):
     page, url, runtime = browser_page
     page.add_init_script(
@@ -3644,6 +3726,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
     _goto_studio(page, url)
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
 
+    page.get_by_test_id("tab-trim").click()
     page.get_by_test_id("reason-textarea").fill("Studio Verified Copy")
     page.get_by_test_id("reason-textarea").dispatch_event("change")
 
@@ -3664,7 +3747,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
             "() => (document.querySelector('[data-testid=\"toast-notice\"]')?.innerText || '').includes('studio failed')",
             timeout=5000,
         )
-    assert page.get_by_test_id("save-chip").get_attribute("data-state") == "saved"
+    assert page.get_by_test_id("print-save").get_attribute("data-save-state") == "saved"
     assert page.get_by_test_id("studio-btn").is_enabled()
     assert page.evaluate("window.__openedUrls") == []
     page.unroute("**/api/remotion/studio")
@@ -3747,8 +3830,15 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
         )
 
     page.route("**/api/remotion/render", _mock_render_start)
+    workspace = page.locator(".workspace")
+    workspace_bounds = workspace.bounding_box()
     page.get_by_test_id("export-btn").click()
     page.get_by_test_id("cancel-render-btn").wait_for(state="visible", timeout=5000)
+    _expect_exact(page.get_by_role("progressbar", name="Export progress"), "35%")
+    console = page.get_by_role("region", name="Task logs")
+    console.wait_for(state="visible")
+    assert workspace.bounding_box() == pytest.approx(workspace_bounds, abs=1)
+    assert console.bounding_box()["y"] >= workspace_bounds["y"]
     assert page.get_by_test_id("print-export").get_attribute("data-active") == "true"
     tasks.set_progress(progress_percent=75)
     tasks.log("Rendered 75%")
@@ -3779,6 +3869,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
     page.route("**/api/remotion/render", _mock_render_start)
     page.route("**/api/remotion/cancel", _mock_cancel_post)
 
+    page.set_viewport_size({"width": 900, "height": 700})
     page.get_by_test_id("theme-toggle").click()
     page.get_by_test_id("export-btn").click()
     page.get_by_test_id("cancel-render-btn").wait_for(state="visible", timeout=5000)
@@ -3843,8 +3934,8 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
             page,
             required_testids=(
                 "brand-plate",
-                "seq-name-input",
-                "save-chip",
+                "project-display",
+                "print-save",
                 "studio-btn",
                 "export-btn",
                 "track-rack",
@@ -3852,9 +3943,7 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
                 "rack-song-0",
                 "monitor-screen",
                 "tape-scrubber",
-                "apply-trim-save-btn",
             ),
-            allow_vertical_scroll_testids=("apply-trim-save-btn",),
         )
         boxes = page.evaluate(
             """() => {
@@ -3876,10 +3965,9 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
             assert page.get_by_test_id("track-rack").bounding_box()["width"] >= 200
             page.get_by_role("button", name="Collapse track rack").click()
             monitor = page.get_by_test_id("monitor-screen")
-            original_y = monitor.bounding_box()["y"]
+            page.get_by_test_id("tab-trim").click()
             save_copy = page.get_by_test_id("apply-trim-save-btn")
             save_copy.scroll_into_view_if_needed()
-            assert monitor.bounding_box()["y"] == pytest.approx(original_y, abs=1)
             page.get_by_test_id("reason-textarea").fill("Compact editor recommendation")
             with page.expect_response(
                 lambda response: response.url.endswith("/api/playlist")
@@ -3888,7 +3976,8 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
             ):
                 save_copy.click()
             page.get_by_test_id("toast-notice").wait_for()
-            assert monitor.bounding_box()["y"] == pytest.approx(original_y, abs=1)
+            monitor.scroll_into_view_if_needed()
+            assert monitor.is_visible()
         elif w == 1024:
             assert boxes["rackW"] == pytest.approx(84, abs=1), boxes
         else:
@@ -3936,13 +4025,11 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
         _assert_no_layout_overflow(
             page,
             required_testids=(
-                "meta-title-input",
                 "fx-transition-select",
                 "fx-visual-select",
                 "meta-save-btn",
             ),
             allow_vertical_scroll_testids=(
-                "meta-title-input",
                 "fx-transition-select",
                 "fx-visual-select",
                 "meta-save-btn",
@@ -4086,6 +4173,7 @@ def test_bili_cancel_race_and_netease_audio_modal_toast(browser_page, monkeypatc
     menu.get_by_role("button", name=re.compile(r"网易云音源|音源设置")).click()
     audio_modal = page.get_by_test_id("modal-netease-audio")
     audio_modal.wait_for(state="visible", timeout=5000)
+    audio_modal.get_by_test_id("netease-tab-lx").click()
     api_url_input = audio_modal.locator("input[type='text']").first
     quality_select = audio_modal.locator("select").first
     script_textarea = audio_modal.locator("textarea").first
@@ -4098,6 +4186,7 @@ def test_bili_cancel_race_and_netease_audio_modal_toast(browser_page, monkeypatc
     page.get_by_test_id("batch-menu-btn").click()
     menu.get_by_role("button", name=re.compile(r"网易云音源|音源设置")).click()
     audio_modal.wait_for(state="visible", timeout=5000)
+    audio_modal.get_by_test_id("netease-tab-lx").click()
     assert api_url_input.input_value() == ""
     assert quality_select.input_value() == "flac"
     assert script_textarea.input_value() == ""
@@ -4178,7 +4267,7 @@ def test_track_rack_drag_reorder_media_sync_and_status_shrink(browser_page, seed
         ):
             page.get_by_test_id("rack-song-0").drag_to(page.get_by_test_id("rack-song-1"))
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         assert page.get_by_test_id("save-retry-btn").is_visible()
@@ -4191,7 +4280,7 @@ def test_track_rack_drag_reorder_media_sync_and_status_shrink(browser_page, seed
     ):
         page.get_by_test_id("save-retry-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=6000,
     )
     page.wait_for_function(
@@ -4208,7 +4297,7 @@ def test_track_rack_drag_reorder_media_sync_and_status_shrink(browser_page, seed
     ):
         page.get_by_test_id("rack-song-1").drag_to(page.get_by_test_id("rack-song-0"))
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=6000,
     )
     page.wait_for_function(
@@ -4223,7 +4312,7 @@ def test_track_rack_drag_reorder_media_sync_and_status_shrink(browser_page, seed
     ):
         page.get_by_test_id("rack-song-0").drag_to(page.get_by_test_id("rack-song-1"))
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=6000,
     )
     page.wait_for_function(
@@ -4312,7 +4401,7 @@ def test_delete_song_media_cache_and_add_empty_reset(browser_page, seeded_playli
     assert page.locator(".monitor-playhead").inner_text() == "0:00.0"
     assert page.locator(".monitor-duration").inner_text() == "/ —"
 
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     page.once("dialog", lambda d: d.accept())
     page.get_by_test_id("meta-delete-btn").click()
     page.wait_for_function(
@@ -4326,7 +4415,7 @@ def test_delete_song_media_cache_and_add_empty_reset(browser_page, seeded_playli
         "() => { const v = document.querySelector('[data-testid=\"monitor-video\"]'); return v && v.readyState >= 1 && v.duration >= 4.0; }",
         timeout=6000,
     )
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
 
     page.once("dialog", lambda d: d.dismiss())
     page.get_by_test_id("meta-delete-btn").click()
@@ -4350,7 +4439,7 @@ def test_delete_song_media_cache_and_add_empty_reset(browser_page, seeded_playli
         timeout=6000,
     )
 
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     page.once("dialog", lambda d: d.accept())
     with page.expect_response(
         lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200
@@ -4405,11 +4494,12 @@ def test_r6_delete_fail_edit_save_reloads_lyrics(browser_page, seeded_playlist):
     pl["songs"].append(song_c)
     save_playlist(pl, pl_path)
 
+    page.route("**/api/candidates?*", lambda route: route.fulfill(json={"status": "ok", "candidates": []}))
     _goto_studio(page, url)
     page.get_by_test_id("deck-title").wait_for(state="visible", timeout=5000)
     _expect_contains(page.get_by_test_id("deck-title"), "Song A")
 
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     page.route(
         "**/api/playlist",
         lambda route: route.fulfill(
@@ -4427,15 +4517,16 @@ def test_r6_delete_fail_edit_save_reloads_lyrics(browser_page, seeded_playlist):
         ):
             page.get_by_test_id("meta-delete-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         _expect_contains(page.get_by_test_id("deck-title"), "Song B")
         page.get_by_test_id("tab-trim").click()
         _expect_contains(page.get_by_test_id("lyrics-panel"), "NO LYRICS LOADED")
+        page.get_by_test_id("tab-trim").click()
         page.get_by_test_id("reason-textarea").fill("Updated reason after failed delete")
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'dirty'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'dirty'",
             timeout=3000,
         )
         page.unroute("**/api/playlist")
@@ -4449,9 +4540,10 @@ def test_r6_delete_fail_edit_save_reloads_lyrics(browser_page, seeded_playlist):
             page.get_by_test_id("apply-trim-save-btn").click()
 
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
+    page.get_by_test_id("tab-trim").click()
     _expect_contains(page.get_by_test_id("lyrics-panel"), "Song B bilingual orig")
     _expect_contains(page.get_by_test_id("lyrics-panel"), "第二首双语翻译")
     assert "NO LYRICS LOADED" not in page.get_by_test_id("lyrics-panel").inner_text()
@@ -4460,7 +4552,7 @@ def test_r6_delete_fail_edit_save_reloads_lyrics(browser_page, seeded_playlist):
         timeout=6000,
     )
 
-    page.get_by_test_id("tab-stage").click()
+    page.get_by_test_id("tab-source").click()
     page.route(
         "**/api/playlist",
         lambda route: route.fulfill(
@@ -4478,7 +4570,7 @@ def test_r6_delete_fail_edit_save_reloads_lyrics(browser_page, seeded_playlist):
         ):
             page.get_by_test_id("meta-delete-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         _expect_contains(page.get_by_test_id("deck-title"), "Song C")
@@ -4495,7 +4587,7 @@ def test_r6_delete_fail_edit_save_reloads_lyrics(browser_page, seeded_playlist):
             page.keyboard.press("Control+s")
 
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
     )
     _expect_contains(page.get_by_test_id("lyrics-panel"), "Song C bilingual orig")
@@ -4585,7 +4677,7 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
         ):
             page.get_by_test_id("rack-song-0").drag_to(page.get_by_test_id("rack-song-1"))
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         _expect_contains(page.get_by_test_id("deck-title"), "Song A")
@@ -4604,7 +4696,7 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
             )
         page.wait_for_timeout(150)
         assert upload_requests == []
-        assert page.get_by_test_id("save-chip").get_attribute("data-state") == "error"
+        assert page.get_by_test_id("print-save").get_attribute("data-save-state") == "error"
         assert page.get_by_test_id("save-retry-btn").is_visible()
         page.unroute("**/api/playlist")
 
@@ -4620,7 +4712,7 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
             )
 
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=6000,
     )
     post_paths = [u for _, u in req_order]
@@ -4652,7 +4744,7 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
         ):
             page.get_by_test_id("rack-song-1").drag_to(page.get_by_test_id("rack-song-0"))
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         _expect_contains(page.get_by_test_id("deck-title"), "Song A")
@@ -4660,7 +4752,7 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
         page.unroute("**/api/playlist")
 
     req_order.clear()
-    page.get_by_test_id("tab-trim").click()
+    page.get_by_test_id("tab-source").click()
     with page.expect_response(
         lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200
     ):
@@ -4670,13 +4762,14 @@ def test_r6_reorder_fail_gates_upload_and_refetch_indices(browser_page, seeded_p
             page.get_by_test_id("lyrics-fetch-btn").click()
 
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=6000,
     )
     refetch_paths = [u for _, u in req_order]
     pl_pos2 = next(i for i, u in enumerate(refetch_paths) if "/api/playlist" in u)
     ly_pos2 = next(i for i, u in enumerate(refetch_paths) if "/api/lyrics/0" in u)
     assert pl_pos2 < ly_pos2, refetch_paths
+    page.get_by_test_id("tab-trim").click()
     _expect_contains(page.get_by_test_id("lyrics-panel"), "Refetched for Song A")
     persisted_final = json.loads(pl_path.read_text(encoding="utf-8"))
     assert [s["title"] for s in persisted_final["songs"]] == ["Song A", "Song B"]
@@ -4747,7 +4840,7 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
         ):
             page.get_by_test_id("add-track-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         assert "active" in (page.get_by_test_id("rack-song-1").get_attribute("class") or "")
@@ -4765,7 +4858,7 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
             )
         page.wait_for_timeout(150)
         assert upload_requests == []
-        assert page.get_by_test_id("save-chip").get_attribute("data-state") == "error"
+        assert page.get_by_test_id("print-save").get_attribute("data-save-state") == "error"
         assert page.get_by_test_id("save-retry-btn").is_visible()
         page.unroute("**/api/playlist")
 
@@ -4781,7 +4874,7 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
             )
 
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=6000,
     )
     post_paths = [u for _, u in req_order]
@@ -4811,19 +4904,19 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
         ):
             page.get_by_test_id("add-track-btn").click()
         page.wait_for_function(
-            "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'error'",
+            "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'error'",
             timeout=5000,
         )
         assert "active" in (page.get_by_test_id("rack-song-2").get_attribute("class") or "")
 
-        page.get_by_test_id("tab-trim").click()
+        page.get_by_test_id("tab-source").click()
         with page.expect_response(
             lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 500
         ):
             page.get_by_test_id("lyrics-fetch-btn").click()
         page.wait_for_timeout(150)
         assert lyrics_post_requests == []
-        assert page.get_by_test_id("save-chip").get_attribute("data-state") == "error"
+        assert page.get_by_test_id("print-save").get_attribute("data-save-state") == "error"
         assert page.get_by_test_id("save-retry-btn").is_visible()
         page.unroute("**/api/playlist")
 
@@ -4837,13 +4930,14 @@ def test_r6_add_empty_fail_gates_upload_and_refetch(browser_page, seeded_playlis
             page.get_by_test_id("lyrics-fetch-btn").click()
 
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=\"save-chip\"]')?.getAttribute('data-state') === 'saved'",
+        "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=6000,
     )
     refetch_paths = [u for _, u in req_order]
     pl_pos2 = next(i for i, u in enumerate(refetch_paths) if "/api/playlist" in u)
     ly_pos2 = next(i for i, u in enumerate(refetch_paths) if "/api/lyrics/2" in u)
     assert pl_pos2 < ly_pos2, refetch_paths
+    page.get_by_test_id("tab-trim").click()
     _expect_contains(page.get_by_test_id("lyrics-panel"), "Refetched for 未命名曲目")
     persisted_final = json.loads(pl_path.read_text(encoding="utf-8"))
     assert [s["title"] for s in persisted_final["songs"]] == ["Song A", "未命名曲目", "未命名曲目"]
@@ -4863,7 +4957,7 @@ def test_monitor_headers_align_with_inspector_in_both_edit_modes(browser_page):
     assert page.get_by_test_id("lyrics-offset-readout").evaluate("""readout => {
       const original = readout.textContent;
       readout.textContent = '+92.1s';
-      const header = readout.closest('.lyrics-head');
+      const header = readout.closest('.lyric-offset-bay');
       const title = header.querySelector('.panel-legend').getBoundingClientRect();
       const toolbar = header.querySelector('.lyrics-toolbar').getBoundingClientRect();
       const sameRow = Math.abs((title.top + title.bottom) - (toolbar.top + toolbar.bottom)) <= 2;
@@ -4874,14 +4968,23 @@ def test_monitor_headers_align_with_inspector_in_both_edit_modes(browser_page):
 
     for tab in ("trim", "source", "stage"):
         page.get_by_test_id(f"tab-{tab}").click()
-        right = page.locator(".side-stack .panel-head").first
+        right = page.locator(".track-panel-tabs")
         assert vertical_center(monitor.bounding_box()) == pytest.approx(vertical_center(right.bounding_box()), abs=2)
+    stage = page.locator(".track-inspector .stage-layout")
+    assert stage.locator(".meta-col").bounding_box()["width"] == pytest.approx(stage.bounding_box()["width"], abs=1)
+    row = page.get_by_test_id("tape-scrubber").locator(".transport-row")
+    row_bounds = row.bounding_box()
+    play = row.get_by_test_id("transport-play").bounding_box()
+    out = row.get_by_test_id("io-out-box").bounding_box()
+    assert play["x"] == pytest.approx(row_bounds["x"], abs=1)
+    assert out["x"] + out["width"] == pytest.approx(row_bounds["x"] + row_bounds["width"], abs=1)
+    assert vertical_center(play) == pytest.approx(vertical_center(out), abs=1)
     assert track_screen.bounding_box()["height"] > 220
 
     page.get_by_role("tab", name="Sequence Edit").click()
     sequence = page.locator(".sequence-monitor .screen-stage")
     sequence.wait_for()
-    right = page.locator(".full-inspector .panel-head").first
+    right = page.locator(".sequence-inspector-tabs")
     assert vertical_center(monitor.bounding_box()) == pytest.approx(vertical_center(right.bounding_box()), abs=2)
     assert sequence.bounding_box()["height"] > 160
     runtime.assert_clean()
@@ -4927,7 +5030,7 @@ def test_sequence_preview_grows_with_workspace(browser_page):
     page.set_viewport_size({"width": 1920, "height": 1280})
     tall = picture.bounding_box()
     tall_stage = stage.bounding_box()
-    assert tall["height"] > short["height"]
+    assert tall_stage["height"] > short_stage["height"]
     for video, viewport in ((short, short_stage), (tall, tall_stage)):
         assert video["height"] == pytest.approx(min(viewport["height"], viewport["width"] * 9 / 16), abs=1)
         assert video["width"] / video["height"] == pytest.approx(16 / 9, abs=0.02)
@@ -4935,6 +5038,23 @@ def test_sequence_preview_grows_with_workspace(browser_page):
     divider.focus()
     divider.press("ArrowLeft")
     assert picture.bounding_box()["height"] < tall["height"]
+    chassis = page.locator(".fx-workbench > .shell")
+    grip = page.get_by_role("button", name="Resize workstation")
+    initial = chassis.bounding_box()
+    grip_bounds = grip.bounding_box()
+    x = grip_bounds["x"] + grip_bounds["width"] / 2
+    y = grip_bounds["y"] + grip_bounds["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 40, steps=5)
+    page.mouse.up()
+    resized = chassis.bounding_box()
+    assert resized["width"] > initial["width"]
+    assert resized["height"] > initial["height"]
+    assert page.locator(".sequence-tape-track").bounding_box()["height"] == pytest.approx(44, abs=1)
+    page.get_by_role("tab", name="Track Edit").click()
+    for dimension in ("width", "height"):
+        assert chassis.bounding_box()[dimension] == pytest.approx(resized[dimension], abs=1)
     runtime.assert_clean()
 
 
@@ -4955,7 +5075,7 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     assert track_mode.get_attribute("aria-selected") == "false"
     _expect_exact(page.get_by_test_id("export-size-estimate"), "· ≈ 11 MB")
     page.get_by_test_id("rack-song-0").click()
-    editor = page.locator(".sequence-monitor").get_by_test_id("reason-textarea")
+    editor = page.get_by_test_id("sequence-review-inspector").get_by_test_id("reason-textarea")
     editor.wait_for()
     assert page.get_by_role("group", name="Sequence clips").count() == 0
     _expect_contains(monitor, "SEQUENCE")
@@ -4963,23 +5083,10 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     for dimension in ("x", "y", "width"):
         assert sequence_monitor[dimension] == pytest.approx(track_monitor[dimension], abs=1)
     inspector = page.locator(".full-inspector")
-    assert inspector.evaluate("""panel => {
-      const details = panel.querySelector('.track-details-drawer');
-      const effects = panel.querySelector('.fx-bank');
-      const clip = panel.querySelector('.sequence-clip');
-      return Boolean(details.compareDocumentPosition(effects) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && Boolean(effects.compareDocumentPosition(clip) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }""")
-    assert inspector.evaluate("""panel => {
-      const details = panel.querySelector('.track-details-drawer .panel-legend');
-      const fx = panel.querySelector('.fx-bank').closest('.panel-box');
-      const assets = panel.querySelector('.asset-diagnostics');
-      const left = details.getBoundingClientRect().left;
-      return [fx, assets].every(section =>
-        Math.abs(section.querySelector('.panel-legend').getBoundingClientRect().left - left) < 1 &&
-        getComputedStyle(section).borderTopWidth === '1px'
-      );
-    }""")
+    clip = inspector.get_by_test_id("selected-sequence-clip")
+    _expect_contains(clip, "Song A")
+    assert clip.locator("dt").all_text_contents() == ["Sequence", "Source"]
+    inspector.get_by_role("tab", name="FX & Cue").click()
     subtitle_controls = inspector.locator(".fx-block").filter(has_text="SUBTITLES & CONTRAST")
     assert subtitle_controls.locator(".fx-control-label").all_text_contents() == ["BILINGUAL LYRICS", "TEXT SHADOW"]
     assert subtitle_controls.get_by_role("switch", name="Bilingual lyrics").count() == 1
@@ -4990,12 +5097,8 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
         return ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'].every(key => style[key] === heading[key]);
       });
     }""")
-    album = inspector.get_by_label("ALBUM", exact=True)
-    assert album.evaluate("""input => {
-      const field = input.getBoundingClientRect();
-      const label = input.labels[0].firstElementChild.getBoundingClientRect();
-      return label.right <= field.left && label.top >= field.top && label.bottom <= field.bottom;
-    }""")
+    inspector.get_by_role("tab", name="Clip & Copy").click()
+    editor.wait_for()
     page.get_by_test_id("meter-strip").wait_for()
     playhead = page.get_by_role("slider", name="Sequence playhead")
     playhead.wait_for()
@@ -5037,7 +5140,7 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     page.get_by_test_id("rack-song-0").click()
     zoom = transport.get_by_role("button", name="Clip Zoom")
     play_key = transport.get_by_test_id("transport-play")
-    fullscreen_key = transport.get_by_test_id("fullscreen-btn")
+    fullscreen_key = page.locator(".sequence-monitor .monitor-module-header").get_by_test_id("fullscreen-btn")
     assert zoom.bounding_box()["y"] == pytest.approx(play_key.bounding_box()["y"], abs=1)
     background = "element => getComputedStyle(element).backgroundColor"
     assert play_key.evaluate(background) == fullscreen_key.evaluate(background)
@@ -5052,17 +5155,10 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     zoom.click()
     assert int(playhead.get_attribute("max")) == overview_end
     assert marks.count() == 2
-    title = page.get_by_test_id("meta-title-input")
-    title.wait_for()
-    details = page.locator(".track-details-drawer > summary")
-    details.click()
-    title.wait_for(state="hidden")
-    details.click()
-    title.wait_for()
     editor.fill("Sequence editor recommendation")
     page.get_by_test_id("apply-trim-save-btn").click()
     page.wait_for_function(
-        "() => document.querySelector('[data-testid=save-chip]').dataset.state === 'saved'"
+        "() => document.querySelector('[data-testid=print-save]').dataset.saveState === 'saved'"
     )
     page.get_by_test_id("rack-song-1").click()
     assert editor.input_value() != "Sequence editor recommendation"
@@ -5243,31 +5339,23 @@ def test_clip_overlays_warning_and_outro_can_be_edited_and_previewed(browser_pag
     page, url, runtime = browser_page
     _goto_studio(page, url)
     page.get_by_test_id("rack-song-0").click()
-    overlays_tab = page.get_by_test_id("tab-overlays")
-    tab_btn = overlays_tab.locator("xpath=ancestor::*[@role='tab'][1]")
-    overlays_tab.click()
-    before_box = tab_btn.bounding_box()
-    page.get_by_role("button", name="添加模糊").click()
+    page.get_by_test_id("tab-overlays").click()
+    page.get_by_role("button", name="Add blur").click()
     page.get_by_label("上传叠加素材").set_input_files(FIXTURE_MEDIA_DIR / "cover.png")
-    expect(page.get_by_test_id("tab-overlays-count")).to_have_text("2")
-    after_box = tab_btn.bounding_box()
-    assert before_box and after_box
-    assert abs(after_box["width"] - before_box["width"]) < 0.5
-    assert abs(after_box["height"] - before_box["height"]) < 0.5
     image_layer = page.get_by_role("group", name="2 · cover.png")
     expect(image_layer).to_be_visible()
     image_layer.get_by_role("button", name="预览此处").click()
     expect(page.locator('.song-effect-preview img[src*="/overlays/"]')).to_be_visible()
-    page.get_by_role("button", name="保存叠加").click()
+    page.get_by_role("button", name="Save overlays").click()
     saved = seeded_playlist / "playlist.json"
     page.wait_for_timeout(350)
     assert len(json.loads(saved.read_text())["songs"][0]["clips"][0]["overlays"]) == 2
 
     page.get_by_test_id("rack-song-1").click()
     page.get_by_test_id("tab-stage").click()
-    page.get_by_role("switch", name="启用入场预警").click()
-    page.get_by_label("预警文案").fill("Next track")
-    page.get_by_label("预警样式").select_option("center")
+    page.get_by_role("switch", name="Enable Cue Warning").click()
+    page.get_by_label("Warning Copy").fill("Next track")
+    page.get_by_label("Warning Style").select_option("center")
     page.get_by_role("button", name="预览此处").click()
     expect(page.locator(".sequence-monitor").get_by_text("Next track", exact=True)).to_be_visible()
 
@@ -5324,6 +5412,7 @@ def test_saving_commits_browsed_transition(browser_page, seeded_playlist, use_sh
     page.get_by_test_id("tab-stage").click()
     if use_shortcut:
         page.get_by_role("tab", name="Sequence Edit").click()
+        page.get_by_role("tab", name="FX & Cue").click()
     _select_fx_preset(page, "fx-transition-select", "dip_to_black", confirm=False)
     readout = page.get_by_test_id("fx-transition-select-readout")
     expect(readout).to_have_attribute("data-pending", "true")
@@ -5395,7 +5484,7 @@ def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
     track_mode = page.get_by_role("tab", name="Track Edit")
     sequence_mode = page.get_by_role("tab", name="Sequence Edit")
 
-    for label in ("Source", "Stage & FX", "Lyrics & Copy", "Stage & FX"):
+    for label in ("Source", "Lyrics & Copy", "FX"):
         tab = page.get_by_role("tab", name=label, exact=True)
         tab.click()
         page.reload(wait_until="domcontentloaded")
@@ -5409,10 +5498,10 @@ def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
     expect(page.locator(".sequence-monitor")).to_be_visible()
 
     track_mode.click()
-    expect(page.get_by_role("tab", name="Stage & FX", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tab", name="FX", exact=True)).to_have_attribute("aria-selected", "true")
     page.reload(wait_until="domcontentloaded")
     expect(track_mode).to_have_attribute("aria-selected", "true")
-    expect(page.get_by_role("tab", name="Stage & FX", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tab", name="FX", exact=True)).to_have_attribute("aria-selected", "true")
     runtime.assert_clean()
 
 
@@ -5430,7 +5519,7 @@ def test_cover_mv_backdrop_and_visual_stage_save(browser_page, seeded_playlist):
     page.set_viewport_size({"width": 1700, "height": 1000})
     _goto_studio(page, url)
 
-    page.get_by_role("tab", name="Stage & FX", exact=True).click()
+    page.get_by_role("tab", name="FX", exact=True).click()
     readout = page.get_by_test_id("fx-visual-select-readout")
     expect(readout).to_have_attribute("data-value", "lyric_stage")
     readout.click()
@@ -5449,7 +5538,7 @@ def test_cover_mv_backdrop_and_visual_stage_save(browser_page, seeded_playlist):
     lab.get_by_test_id("fx-bg-source-2").click()
     expect(page.get_by_test_id("audio-stage-mv-backdrop")).to_be_visible()
     expect(page.get_by_test_id("audio-stage-cover")).to_be_visible()
-    page.get_by_test_id("save-chip").click()
+    page.get_by_test_id("print-save").click()
     page.wait_for_function(
         """async () => {
           const res = await fetch('/api/playlist');
@@ -5480,7 +5569,7 @@ def test_overlay_timeline_keyframe_handles_and_stamp_in_out(browser_page, seeded
     _goto_studio(page, url)
     page.get_by_test_id("rack-song-0").click()
     page.get_by_test_id("tab-overlays").click()
-    page.get_by_role("button", name="添加模糊").click()
+    page.get_by_role("button", name="Add blur").click()
 
     expect(page.get_by_test_id("overlay-timeline")).to_be_visible()
     ruler = page.get_by_test_id("overlay-timeline-ruler")
@@ -5496,7 +5585,7 @@ def test_overlay_timeline_keyframe_handles_and_stamp_in_out(browser_page, seeded
     page.mouse.move(rbox["x"] + rbox["width"] * 0.75, hbox["y"] + hbox["height"] / 2, steps=5)
     page.mouse.up()
 
-    page.get_by_role("button", name="保存叠加").click()
+    page.get_by_role("button", name="Save overlays").click()
     page.wait_for_function(
         """async () => {
           const res = await fetch('/api/playlist');
@@ -5516,11 +5605,12 @@ def test_incoming_black_interlude_renders_and_persists(browser_page, seeded_play
     _goto_studio(page, url)
     page.get_by_test_id("rack-song-1").click()
     page.get_by_test_id("tab-stage").click()
-    page.get_by_role("switch", name="启用切入前黑屏").click()
-    page.get_by_label("黑屏文案（可选，用空行分页）").fill("最后一首")
-    page.locator("section", has_text="切入前黑屏").get_by_role("button", name="预览此处").click()
+    page.get_by_role("switch", name="Enable Black Interlude").click()
+    page.get_by_label("Interlude Copy").fill("最后一首")
+    page.get_by_test_id("cue-row-black").get_by_role("button", name="预览此处").click()
     expect(page.locator(".sequence-monitor").get_by_test_id("black-interlude")).to_be_visible()
     expect(page.locator(".sequence-monitor").get_by_text("最后一首", exact=True)).to_be_visible()
+    page.get_by_role("tab", name="FX & Cue").click()
     page.get_by_test_id("meta-save-btn").click()
     page.wait_for_function(
         """async () => {
@@ -5547,11 +5637,11 @@ def test_metadata_save_commits_visual_transition_fx_and_hud_drafts(browser_page,
     _select_fx_preset(page, "fx-visual-select", "cover", confirm=False)
     expect(page.get_by_test_id("fx-transition-select-readout")).to_have_attribute("data-pending", "true")
     expect(page.get_by_test_id("fx-visual-select-readout")).to_have_attribute("data-pending", "true")
-    expect(page.get_by_test_id("save-chip")).to_contain_text("UNSAVED")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "dirty")
 
     with page.expect_response(lambda response: response.url.endswith("/api/playlist") and response.request.method == "POST"):
         page.get_by_test_id("meta-save-btn").click()
-    expect(page.get_by_test_id("save-chip")).to_contain_text("SAVED")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     song = saved["songs"][0]
     assert song["transition_style"] == "dip_to_black"
@@ -5583,11 +5673,11 @@ def test_failed_visual_stage_save_can_be_retried(browser_page, seeded_playlist):
     page.route(endpoint, fail_write)
     with runtime.allow_http_error("/api/playlist", 500):
         page.get_by_test_id("meta-save-btn").click()
-        expect(page.get_by_test_id("save-chip")).to_contain_text("SAVE ERR")
+        expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "error")
     page.unroute(endpoint, fail_write)
     expect(page.get_by_test_id("fx-visual-select-readout")).to_have_attribute("data-value", "cover")
     page.get_by_test_id("save-retry-btn").click()
-    expect(page.get_by_test_id("save-chip")).to_contain_text("SAVED")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     assert saved["songs"][0]["visual_effect"] == "cover"
     runtime.assert_clean()

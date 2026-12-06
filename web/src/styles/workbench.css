@@ -40,7 +40,6 @@
 }
 
 .workbench-crosshair,
-.workbench-label,
 .workbench-coordinates { position: absolute; }
 
 .workbench-crosshair {
@@ -55,11 +54,6 @@
 .workbench-crosshair:nth-child(n+3) { bottom: var(--workbench-corner-inset); }
 .workbench-crosshair:nth-child(odd) { left: var(--workbench-corner-inset); }
 .workbench-crosshair:nth-child(even) { right: var(--workbench-corner-inset); }
-
-.workbench-label {
-  top: 10px;
-  left: var(--workbench-text-inset);
-}
 
 .workbench-coordinates {
   right: var(--workbench-text-inset);

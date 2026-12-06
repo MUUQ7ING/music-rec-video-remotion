@@ -1,23 +1,47 @@
 import { useEditorSave } from '../state/editorSave';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { activateProjectApi, createProjectApi, deleteProjectApi, fetchProjectsApi } from '../api/client';
-import { useStudioStore } from '../state/useStudioStore';
+import { useStudioStatus, useStudioStore } from '../state/useStudioStore';
+import { Pencil } from 'lucide-react';
+import { isPublicDemo } from '../api/publicDemo';
 import { IconKey } from './ui/IconKey';
 import { TactileButton } from './ui/TactileButton';
 
 type Project = { id: string; name: string };
 
-export function ProjectSelector() {
+export function WorkbenchProject() {
+  const { playlist } = useStudioStore();
+  const projectName = playlist.output_sequence_name || 'Untitled';
+
+  return (
+    <div className="project-module" role="group" aria-label="Project">
+      <div className="project-display">
+        <span className="project-display-title" title={projectName} data-testid="project-display">
+          {projectName}
+        </span>
+      </div>
+      <ProjectSelector />
+    </div>
+  );
+}
+
+function ProjectSelector() {
   const { save } = useEditorSave();
-  const { playlist, status } = useStudioStore();
+  const status = useStudioStatus();
+  const { playlist, setSequenceName } = useStudioStore();
   const [projects, setProjects] = useState<Project[]>([]);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [rename, setRename] = useState<string>();
   const [deleting, setDeleting] = useState<Project>();
   const [name, setName] = useState('');
   const [duplicate, setDuplicate] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const focusRenameInput = useCallback((input: HTMLInputElement | null) => {
+    input?.focus();
+    input?.select();
+  }, []);
   const active = typeof playlist.project_id === 'string' ? playlist.project_id : 'default';
   const busy = switching || status.is_downloading || status.is_rendering || status.queue_count > 0;
 
@@ -45,16 +69,51 @@ export function ProjectSelector() {
 
   return (
     <div className="project-selector">
-      <IconKey icon="folder" label="Projects" onClick={() => {
-        setCreating(false);
-        setDeleting(undefined);
-        setError('');
-        dialog.current?.showModal();
-        fetchProjectsApi().then(data => setProjects(data.projects)).catch(() => setError('Unable to load projects.'));
-      }} />
+      <IconKey
+        icon="folder"
+        className="project-key"
+        data-testid="project-key"
+        aria-haspopup="dialog"
+        label={isPublicDemo ? 'Rename project' : 'Projects'}
+        onClick={() => {
+          setCreating(false);
+          setDeleting(undefined);
+          setError('');
+          setRename(isPublicDemo ? playlist.output_sequence_name : undefined);
+          dialog.current?.showModal();
+          if (!isPublicDemo) {
+            fetchProjectsApi().then(data => setProjects(data.projects)).catch(() => setError('Unable to load projects.'));
+          }
+        }}
+      />
       <dialog ref={dialog} className="project-create-dialog" aria-labelledby="project-manager-title">
-        <h2 id="project-manager-title">{creating ? 'New Project' : deleting ? 'Delete Project' : 'Projects'}</h2>
-        {creating ? (
+        <h2 id="project-manager-title">{rename !== undefined ? 'Rename' : creating ? 'New Project' : deleting ? 'Delete Project' : 'Projects'}</h2>
+        {rename !== undefined ? (
+          <form onSubmit={event => {
+            event.preventDefault();
+            const next = rename.trim();
+            if (!next) return;
+            if (next !== playlist.output_sequence_name) {
+              setSequenceName(next);
+              void save({ silent: true });
+            }
+            dialog.current?.close();
+          }}>
+            <input
+              ref={focusRenameInput}
+              className="te-input project-name-editor"
+              data-testid="seq-name-input"
+              aria-label="Project name"
+              required
+              value={rename}
+              onChange={event => setRename(event.target.value)}
+            />
+            <div className="project-create-actions">
+              <TactileButton onClick={() => isPublicDemo ? dialog.current?.close() : setRename(undefined)}>Cancel</TactileButton>
+              <TactileButton type="submit" disabled={!rename.trim()}>Save</TactileButton>
+            </div>
+          </form>
+        ) : creating ? (
           <form onSubmit={event => {
             event.preventDefault();
             void changeProject(() => createProjectApi(name, duplicate));
@@ -78,11 +137,15 @@ export function ProjectSelector() {
           <>
             <ul className="project-list">
               {projects.map(project => (
-                <li key={project.id}>
+                <li key={project.id} aria-current={project.id === active ? 'true' : undefined}>
                   <span>{project.id === active ? playlist.output_sequence_name || project.name : project.name}</span>
-                  <TactileButton size="xs" disabled={busy || project.id === active} onClick={() => changeProject(() => activateProjectApi(project.id))}>
-                    {project.id === active ? 'Current' : 'Open'}
-                  </TactileButton>
+                  {project.id === active ? (
+                    <TactileButton size="xs" aria-label="Rename current project" onClick={() => setRename(playlist.output_sequence_name || project.name)}>
+                      <Pencil size={14} aria-hidden="true" />
+                    </TactileButton>
+                  ) : (
+                    <TactileButton size="xs" disabled={busy} onClick={() => changeProject(() => activateProjectApi(project.id))}>Open</TactileButton>
+                  )}
                   <TactileButton size="xs" variant="danger" disabled={busy || projects.length < 2}
                     aria-label={`Delete ${project.id === active ? playlist.output_sequence_name : project.name}`}
                     onClick={() => { setDeleting(project.id === active ? { ...project, name: playlist.output_sequence_name } : project); setError(''); }}>
