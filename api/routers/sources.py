@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import os
 import tempfile
 from pathlib import Path
@@ -22,60 +24,46 @@ from backend.tasks import tasks
 router = APIRouter()
 
 
+def _search_bilibili_candidates(query: str, limit: int) -> list[dict]:
+    try:
+        return bilibili_mod.search_bilibili(query, limit=limit)
+    except Exception as exc:
+        tasks.log(f"[B站] 检索异常: {exc}")
+        return []
+
+
+def _search_youtube_candidates(query: str, limit: int) -> list[dict]:
+    try:
+        return download_mod.search_youtube_candidates(
+            query,
+            limit=limit,
+            ydl_cls=yt_dlp.YoutubeDL,
+        )
+    except Exception as exc:
+        tasks.log(f"[YouTube] 检索异常: {exc}")
+        return []
+
+
 @router.get("/api/candidates")
 def search_candidates_api(
     query: str = Query(...),
     platform: str = Query("all"),
     limit: int = Query(12, ge=1, le=20),
 ):
-    results = []
     tasks.log(f"检索候选方案 ({platform}): {query}")
 
-    if platform in ("all", "bilibili"):
-        try:
-            bili_limit = limit if platform == "bilibili" else max(4, limit // 2)
-            results.extend(bilibili_mod.search_bilibili(query, limit=bili_limit))
-        except Exception as exc:
-            tasks.log(f"[B站] 检索异常: {exc}")
-
-    if platform in ("all", "youtube"):
-        try:
-            youtube_limit = limit if platform == "youtube" else max(4, limit // 2)
-            options = {
-                "quiet": True,
-                "no_warnings": True,
-                "extract_flat": True,
-                "remote_components": ["ejs:github"],
-            }
-            with yt_dlp.YoutubeDL(options) as ydl:
-                info = ydl.extract_info(f"ytsearch{youtube_limit}:{query}", download=False)
-                for entry in info.get("entries", []):
-                    video_id = entry.get("id") or ""
-                    duration = entry.get("duration")
-                    duration_str = (
-                        f"{int(duration) // 60}:{int(duration) % 60:02d}"
-                        if duration
-                        else "--:--"
-                    )
-                    video_url = entry.get("url")
-                    if not video_url or "http" not in video_url:
-                        video_url = f"https://www.youtube.com/watch?v={video_id}"
-                    thumbnail = (
-                        f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg" if video_id else ""
-                    )
-                    results.append(
-                        {
-                            "id": video_id,
-                            "title": entry.get("title", "未知标题"),
-                            "uploader": entry.get("uploader", "未知作者"),
-                            "duration_str": duration_str,
-                            "url": video_url,
-                            "thumbnail": thumbnail,
-                            "platform": "youtube",
-                        }
-                    )
-        except Exception as exc:
-            tasks.log(f"[YouTube] 检索异常: {exc}")
+    if platform == "all":
+        per_platform = max(4, limit // 2)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            bili_future = executor.submit(_search_bilibili_candidates, query, per_platform)
+            yt_future = executor.submit(_search_youtube_candidates, query, per_platform)
+            results = [*bili_future.result(), *yt_future.result()]
+    elif platform == "bilibili":
+        results = _search_bilibili_candidates(query, limit)
+    elif platform == "youtube":
+        results = _search_youtube_candidates(query, limit)
+    else:
+        results = []
 
     return {"status": "ok", "candidates": results}
 
@@ -122,6 +110,20 @@ def youtube_cookies_status():
     return {"configured": (settings.base_dir / download_mod.YOUTUBE_COOKIES_FILENAME).is_file()}
 
 
+def _write_youtube_cookies(target: Path, youtube_rows: list[str]) -> None:
+    fd, temporary = tempfile.mkstemp(prefix=".youtube-cookies-", dir=target.parent)
+    try:
+        if os.name != "nt":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write("# Netscape HTTP Cookie File\n" + "\n".join(youtube_rows) + "\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, target)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
 @router.post("/api/youtube/cookies")
 async def import_youtube_cookies(request: Request, file: UploadFile = File(...)):
     origin = request.headers.get("origin")
@@ -146,15 +148,7 @@ async def import_youtube_cookies(request: Request, file: UploadFile = File(...))
         raise HTTPException(status_code=422, detail="文件中没有 YouTube cookies")
 
     target = settings.base_dir / download_mod.YOUTUBE_COOKIES_FILENAME
-    fd, temporary = tempfile.mkstemp(prefix=".youtube-cookies-", dir=settings.base_dir)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as output:
-            output.write("# Netscape HTTP Cookie File\n" + "\n".join(youtube_rows) + "\n")
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary, target)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    await asyncio.to_thread(_write_youtube_cookies, target, youtube_rows)
     return {"configured": True}
 
 

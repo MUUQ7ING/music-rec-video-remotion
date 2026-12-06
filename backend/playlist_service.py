@@ -8,11 +8,11 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from backend import download as download_mod
 from backend import schema, source_media
+from backend.errors import ApiError
 from backend.schema import PlaylistConfig
 from backend.settings import settings
 from backend.tasks import tasks
@@ -169,6 +169,24 @@ def resolve_path(rel_or_abs: str) -> str:
     return download_mod.resolve_file_path(
         rel_or_abs, base_dir=str(settings.base_dir), raw_dir=str(settings.raw_dir)
     )
+
+
+def resolve_contained_path(rel_or_abs: str, allowed_dirs: tuple[str, ...]) -> Optional[Path]:
+    raw = (rel_or_abs or "").strip()
+    if not raw:
+        return None
+    resolved = resolve_path(raw)
+    if not resolved:
+        return None
+    candidate = Path(resolved).resolve()
+    base_root = settings.base_dir.resolve()
+    if not candidate.is_relative_to(base_root):
+        raise ApiError(403, "禁止访问工作区目录之外的文件")
+    for sub in allowed_dirs:
+        allowed_root = (base_root / sub).resolve()
+        if candidate.is_relative_to(allowed_root):
+            return candidate
+    raise ApiError(403, "禁止访问允许目录之外的文件")
 
 
 def file_exists(rel_or_abs: str) -> bool:
@@ -364,10 +382,10 @@ def saved_projects() -> dict[str, Path]:
 
 def activate_project(config: dict) -> None:
     if tasks.busy():
-        raise HTTPException(status_code=409, detail="请等待当前任务结束再切换项目")
+        raise ApiError(409, "请等待当前任务结束再切换项目")
     current = load_playlist()
     current_id = current.get("project_id", "default")
     if not PROJECT_ID_PATTERN.fullmatch(str(current_id)):
-        raise HTTPException(status_code=400, detail="无效的项目 ID")
+        raise ApiError(400, "无效的项目 ID")
     schema.save_playlist(current, project_path(current_id))
     schema.save_playlist(config, settings.playlist_file)

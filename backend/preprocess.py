@@ -3,20 +3,26 @@
 from __future__ import annotations
 
 from io import BytesIO
+from ipaddress import ip_address
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlparse
 
 from PIL import Image, ImageOps
 import requests
 
 from backend import download as download_mod
-from backend.netease import HEADERS as NETEASE_HEADERS, search_netease_cover_url
+from backend import http_client
+from backend.netease import parse_time_str, search_netease_cover_url
 from backend.schema import SongItem
+
+NETEASE_HEADERS = http_client.NETEASE_HEADERS
 
 
 def find_ffmpeg() -> str | None:
@@ -35,24 +41,55 @@ def find_ffmpeg() -> str | None:
     return None
 
 
-def parse_time_str(value: str | float | int) -> float:
-    """Parse 'MM:SS', 'HH:MM:SS', or numeric seconds into float seconds."""
-    if isinstance(value, (int, float)):
-        return float(value)
-    text = str(value or "0").strip()
-    if not text:
-        return 0.0
-    parts = text.split(":")
+def find_ffprobe() -> str | None:
+    """Locate ffprobe executable across Windows, macOS, and PATH."""
+    env_path = os.environ.get("FFPROBE_PATH", "").strip()
+    if env_path and Path(env_path).is_file():
+        return env_path
+
+    which_path = shutil.which("ffprobe") or shutil.which("ffprobe.exe")
+    if which_path:
+        return which_path
+
+    for candidate in ("/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe"):
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def _is_disallowed_ip(addr) -> bool:
+    return bool(
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_multicast
+        or addr.is_unspecified
+    )
+
+
+def _is_safe_cover_url(url: str) -> bool:
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith((".localhost", ".local")):
+        return False
     try:
-        if len(parts) == 1:
-            return float(parts[0])
-        if len(parts) == 2:
-            return float(parts[0]) * 60 + float(parts[1])
-        if len(parts) == 3:
-            return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+        return not _is_disallowed_ip(ip_address(host))
     except ValueError:
-        return 0.0
-    return 0.0
+        pass
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return True
+    for info in infos:
+        try:
+            if _is_disallowed_ip(ip_address(info[4][0])):
+                return False
+        except ValueError:
+            return False
+    return True
 
 
 def fetch_netease_cover(
@@ -71,14 +108,16 @@ def fetch_netease_cover(
         if cover_url:
             song.cover_url = cover_url
 
-    if not cover_url:
+    if not cover_url or not _is_safe_cover_url(cover_url):
         return None
 
     try:
         # Request high-res square image from NetEase CDN
         dl_url = f"{cover_url}?param={size}y{size}" if "?" not in cover_url else cover_url
-        resp = requests.get(dl_url, headers=NETEASE_HEADERS, timeout=15)
+        resp = http_client.get(dl_url, headers=NETEASE_HEADERS, timeout=15)
         resp.raise_for_status()
+        if getattr(resp, "url", None) and not _is_safe_cover_url(resp.url):
+            return None
         out_cover.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(BytesIO(resp.content)) as img:
             square = ImageOps.fit(
@@ -126,7 +165,10 @@ def extract_square_cover(
             "2",
             str(tmp_jpg),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return None
         if proc.returncode != 0 or not tmp_jpg.is_file():
             return None
 
@@ -182,7 +224,12 @@ def normalize_loudness(
         "256k",
         str(tmp_out),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        if tmp_out.is_file():
+            tmp_out.unlink(missing_ok=True)
+        return None
     if proc.returncode != 0 or not tmp_out.is_file():
         if tmp_out.is_file():
             tmp_out.unlink(missing_ok=True)

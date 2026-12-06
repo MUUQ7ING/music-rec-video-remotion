@@ -163,10 +163,18 @@ def save_music_source_config(
     if source_priority is not None and source_priority.strip() in SUPPORTED_SOURCE_PRIORITIES:
         current["source_priority"] = source_priority.strip()
 
-    config_path.write_text(
-        json.dumps(current, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".music-source-", dir=config_path.parent)
+    try:
+        if os.name != "nt":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(current, ensure_ascii=False, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, config_path)
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
     return current
 
 
@@ -343,6 +351,9 @@ def _ensure_remotion_compatible_audio(audio_path: Path, log: Callable[[str], Non
         return audio_path
     m4a_path = audio_path.with_suffix(".m4a")
     ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        log("[网易云音频] 未找到 FFmpeg，保留原 FLAC 文件")
+        return audio_path
     tmp_m4a = m4a_path.with_suffix(".tmp.m4a")
     cmd = [
         ffmpeg,
@@ -358,7 +369,12 @@ def _ensure_remotion_compatible_audio(audio_path: Path, log: Callable[[str], Non
         "+faststart",
         str(tmp_m4a),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        tmp_m4a.unlink(missing_ok=True)
+        log("[网易云音频] FLAC 转码 M4A 超时，保留原文件")
+        return audio_path
     if res.returncode != 0 or not tmp_m4a.is_file() or tmp_m4a.stat().st_size < 4096:
         if tmp_m4a.is_file():
             try:
@@ -578,7 +594,10 @@ def compose_cover_video(
             "+faststart",
             str(tmp_mp4),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=600)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("FFmpeg 合成视频超时") from exc
         if res.returncode != 0 or not tmp_mp4.is_file():
             err_tail = (res.stderr or "").strip().splitlines()[-4:]
             raise RuntimeError(f"FFmpeg 合成视频失败: {' | '.join(err_tail)}")

@@ -164,8 +164,14 @@ class TaskManager:
             if not self._subscribers:
                 return
             snapshot = self.snapshot()
-            for subscriber, loop in self._subscribers.items():
-                loop.call_soon_threadsafe(self._deliver, subscriber, snapshot)
+            dead: list[asyncio.Queue] = []
+            for subscriber, loop in list(self._subscribers.items()):
+                try:
+                    loop.call_soon_threadsafe(self._deliver, subscriber, snapshot)
+                except RuntimeError:
+                    dead.append(subscriber)
+            for subscriber in dead:
+                self._subscribers.pop(subscriber, None)
 
     def reset(self) -> None:
         with self.lock:

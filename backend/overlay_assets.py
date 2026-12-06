@@ -12,6 +12,7 @@ from typing import Awaitable, Callable
 
 from PIL import Image
 
+from backend import preprocess as preprocess_mod
 from backend.errors import ApiError
 from backend.settings import settings
 
@@ -34,8 +35,9 @@ def inspect_media(staged: Path, extension: str) -> tuple[str, str, float | None]
         return kind, suffix, None
 
     try:
+        ffprobe = preprocess_mod.find_ffprobe() or "ffprobe"
         result = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+            [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
              "format=format_name,duration:stream=duration", "-of", "json", str(staged)],
             capture_output=True, check=True, text=True, timeout=20,
         )
@@ -52,23 +54,27 @@ def inspect_media(staged: Path, extension: str) -> tuple[str, str, float | None]
     return "video", ".mp4", duration
 
 
+def _write_chunk(handle, chunk: bytes, digest: hashlib._Hash) -> None:
+    handle.write(chunk)
+    digest.update(chunk)
+
+
 async def save_upload(filename: str, read: Callable[[int], Awaitable[bytes]]) -> dict:
     extension = Path(filename).suffix.lower()
     if extension not in UPLOAD_EXTENSIONS:
         raise ApiError(400, "请选择 PNG、JPEG、WebP、GIF 或 MP4")
 
     directory = settings.overlays_dir
-    directory.mkdir(parents=True, exist_ok=True)
+    await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     digest = hashlib.sha256()
     with tempfile.TemporaryDirectory(prefix=".upload-", dir=directory) as temporary:
         staged = Path(temporary) / f"asset{extension}"
         with staged.open("wb") as handle:
             while chunk := await read(1024 * 1024):
-                handle.write(chunk)
-                digest.update(chunk)
+                await asyncio.to_thread(_write_chunk, handle, chunk, digest)
         kind, suffix, duration = await asyncio.to_thread(inspect_media, staged, extension)
         destination = directory / (digest.hexdigest() + suffix)
-        os.replace(staged, destination)
+        await asyncio.to_thread(os.replace, staged, destination)
     return {"kind": kind, "path": destination.relative_to(settings.base_dir).as_posix(), "media_duration": duration}
 
 

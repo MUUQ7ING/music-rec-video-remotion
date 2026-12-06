@@ -1785,3 +1785,296 @@ def test_patch_song_persist_missing_conflict_and_validation(client, seeded_playl
     )
     assert r_invalid.status_code == 422
     assert client.get("/api/playlist").json()["songs"][0]["audio_fade_in"] == 1.5
+
+
+def test_task_publish_ignores_closed_loop_and_prunes_subscriber():
+    import asyncio
+
+    class ClosedLoop:
+        def call_soon_threadsafe(self, *_args):
+            raise RuntimeError("Event loop is closed")
+
+    q: asyncio.Queue = asyncio.Queue()
+    with tasks.lock:
+        tasks._subscribers[q] = ClosedLoop()
+    tasks.publish()
+    with tasks.lock:
+        assert q not in tasks._subscribers
+
+
+def test_remotion_shutdown_processes_and_concurrent_studio_guard(isolated_env, monkeypatch):
+    (isolated_env / "remotion").mkdir()
+    popen_calls = []
+
+    class FakeProc:
+        pid = 999999
+
+        def __init__(self):
+            self.terminated = False
+            self.killed = False
+            self._alive = True
+
+        def poll(self):
+            return None if self._alive else 0
+
+        def terminate(self):
+            self.terminated = True
+            self._alive = False
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            self.killed = True
+            self._alive = False
+
+    def fake_popen(cmd, **kwargs):
+        proc = FakeProc()
+        popen_calls.append(proc)
+        time.sleep(0.05)
+        return proc
+
+    monkeypatch.setattr(remotion_runner.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(remotion_runner.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(remotion_runner, "is_port_open", lambda _p: len(popen_calls) > 0)
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(remotion_runner.start_studio)
+        f2 = pool.submit(remotion_runner.start_studio)
+        r1, r2 = f1.result(), f2.result()
+
+    assert len(popen_calls) == 1
+    assert r1["status"] in ("started", "running")
+    assert r2["status"] in ("started", "running")
+
+    render_proc = FakeProc()
+    with tasks.lock:
+        tasks.render_proc = render_proc
+    remotion_runner.shutdown_processes()
+    assert popen_calls[0].terminated is True
+    assert render_proc.terminated is True
+    assert tasks.studio_proc is None
+    assert tasks.render_proc is None
+    assert tasks.render_cancelled is True
+
+
+def test_activate_project_busy_returns_api_error_shape(client, seeded_playlist):
+    with tasks.lock:
+        tasks.state["is_downloading"] = True
+    try:
+        r = client.post("/api/projects", json={"name": "Blocked Project", "duplicate": False})
+        assert r.status_code == 409
+        body = r.json()
+        assert body["detail"] == body["message"]
+        assert "请等待当前任务结束" in body["message"]
+    finally:
+        tasks.reset()
+
+
+def test_cors_preflight_allows_patch(isolated_env, monkeypatch):
+    monkeypatch.setattr(settings, "allowed_origins", frozenset({"http://localhost:5173"}))
+    with TestClient(
+        server.create_app(), base_url="http://127.0.0.1", client=("127.0.0.1", 50000)
+    ) as cors_client:
+        r = cors_client.options(
+            "/api/songs/test-id",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "PATCH",
+            },
+        )
+        assert r.status_code == 200
+        assert "PATCH" in r.headers.get("access-control-allow-methods", "")
+
+
+def test_media_audio_lyrics_enforce_base_dir_and_subdir_containment(client, seeded_playlist):
+    outside = seeded_playlist.parent / "secret.txt"
+    outside.write_text("top-secret", encoding="utf-8")
+
+    pl = schema_mod.load_playlist(seeded_playlist / "playlist.json")
+    pl.songs[0].file_path = str(outside)
+    pl.songs[0].normalized_path = ""
+    pl.songs[0].audio_path = "../../etc/passwd"
+    pl.songs[0].lyrics_path = "playlist.json"
+    schema_mod.save_playlist(pl, seeded_playlist / "playlist.json")
+
+    assert client.get("/api/media/0").status_code == 403
+    assert client.get("/api/audio/0").status_code == 403
+    assert client.get("/api/lyrics/0").status_code == 403
+
+
+def test_netease_shortlink_strict_hostname_and_cover_url_ssrf_guard(tmp_path, monkeypatch):
+    from backend import netease as netease_mod
+
+    head_called = []
+
+    def fake_head(url, **kwargs):
+        head_called.append(url)
+        raise AssertionError("Should not follow non-allowlisted host")
+
+    monkeypatch.setattr(netease_mod.requests, "head", fake_head)
+    assert netease_mod.extract_playlist_id("https://evil.com/163cn.tv/playlist?id=999") == "999"
+    assert head_called == []
+
+    get_called = []
+    monkeypatch.setattr(preprocess_mod.requests, "get", lambda *a, **kw: get_called.append((a, kw)))
+    for bad_url in (
+        "file:///etc/passwd",
+        "http://127.0.0.1/cover.png",
+        "http://localhost:8000/cover.png",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/internal.png",
+    ):
+        song = schema_mod.SongItem(title="T", artist="A", cover_url=bad_url)
+        assert preprocess_mod.fetch_netease_cover(song, tmp_path / "cover.png", force=True) is None
+    assert get_called == []
+
+
+def test_bilibili_wbi_cache_qr_cleanup_and_atomic_0600_writes(tmp_path, monkeypatch):
+    import requests
+    from backend import bilibili as bilibili_mod
+
+    bilibili_mod._invalidate_wbi_cache()
+    calls = {"nav": 0, "spi": 0, "search": 0}
+
+    class FakeResp:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeSession:
+        def __init__(self):
+            self.cookies = requests.cookies.RequestsCookieJar()
+            self.closed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+        def close(self):
+            self.closed = True
+
+        def get(self, url, **kwargs):
+            if "web-interface/nav" in url:
+                calls["nav"] += 1
+                return FakeResp({
+                    "data": {
+                        "wbi_img": {
+                            "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+                            "sub_url": "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png",
+                        }
+                    }
+                })
+            if "finger/spi" in url:
+                calls["spi"] += 1
+                self.cookies.set("buvid3", "test-buvid", domain=".bilibili.com")
+                return FakeResp({"code": 0})
+            if "wbi/search/type" in url:
+                calls["search"] += 1
+                return FakeResp({"code": 0, "data": {"result": [{"bvid": "BV1xx", "title": "<em>Hit</em>"}]}})
+            raise AssertionError(url)
+
+    monkeypatch.setattr(bilibili_mod.requests, "Session", FakeSession)
+    first = bilibili_mod.search_bilibili("test", limit=2)
+    second = bilibili_mod.search_bilibili("test2", limit=2)
+    assert len(first) == 1 and first[0]["title"] == "Hit"
+    assert len(second) == 1
+    assert calls["nav"] == 1
+    assert calls["spi"] == 1
+    assert calls["search"] == 2
+
+    stale_session = FakeSession()
+    with bilibili_mod._QR_SESSIONS_LOCK:
+        bilibili_mod._QR_SESSIONS["expired-key"] = (0.0, stale_session)
+    bilibili_mod._cleanup_expired_qr_sessions()
+    assert stale_session.closed is True
+
+    jar = requests.cookies.RequestsCookieJar()
+    jar.set("SESSDATA", "secret", domain=".bilibili.com")
+    cookie_file = tmp_path / "cookies.txt"
+    bilibili_mod.save_netscape_cookies(jar, str(cookie_file))
+    assert cookie_file.is_file()
+    if os.name != "nt":
+        assert cookie_file.stat().st_mode & 0o077 == 0
+
+    cfg_file = tmp_path / "music_source_config.json"
+    netease_audio_mod.save_music_source_config(
+        api_url="https://api.example.com",
+        api_key="secret-key",
+        config_path=cfg_file,
+    )
+    assert cfg_file.is_file()
+    if os.name != "nt":
+        assert cfg_file.stat().st_mode & 0o077 == 0
+
+
+def test_single_pass_sample_clip_frames_and_missing_ffmpeg_flac_guard(tmp_path, monkeypatch):
+    from backend import analyze_visuals as visuals_mod
+
+    ffmpeg_path = preprocess_mod.find_ffmpeg()
+    if ffmpeg_path:
+        real_run = visuals_mod.subprocess.run
+        call_count = 0
+        seen_timeouts = []
+
+        def counting_run(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            seen_timeouts.append(kwargs.get("timeout"))
+            return real_run(*args, **kwargs)
+
+        monkeypatch.setattr(visuals_mod.subprocess, "run", counting_run)
+        frames = visuals_mod.sample_clip_frames(
+            ffmpeg_path, FIXTURE_MEDIA_DIR / "color-video.mp4", 0.0, 2.0, num_samples=4
+        )
+        assert call_count == 1
+        assert seen_timeouts == [60]
+        assert len(frames) >= 1
+        assert frames[0].shape == (visuals_mod.AN_H, visuals_mod.AN_W, 3)
+
+    flac_file = tmp_path / "track.flac"
+    flac_file.write_bytes(b"fLaC" + b"\x00" * 5000)
+    monkeypatch.setattr(netease_audio_mod, "find_ffmpeg", lambda: None)
+    logs = []
+    out = netease_audio_mod._ensure_remotion_compatible_audio(flac_file, logs.append)
+    assert out == flac_file
+    assert any("FFmpeg" in line for line in logs)
+
+
+def test_candidates_all_parallelizes_bilibili_and_youtube(client, monkeypatch):
+    from api.routers import sources as sources_router
+    from backend import bilibili as bilibili_mod
+
+    barrier = threading.Barrier(2, timeout=3.0)
+
+    def fake_bili(query, limit=5):
+        barrier.wait()
+        return [{"id": "BV1", "title": "Bili MV", "uploader": "UP", "duration_str": "3:00", "url": "https://www.bilibili.com/video/BV1", "thumbnail": "", "platform": "bilibili"}]
+
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, query, download=False):
+            barrier.wait()
+            return {"entries": [{"id": "yt1", "title": "YT MV", "uploader": "Ch", "duration": 200}]}
+
+    monkeypatch.setattr(bilibili_mod, "search_bilibili", fake_bili)
+    monkeypatch.setattr(sources_router.yt_dlp, "YoutubeDL", FakeYDL)
+
+    r = client.get("/api/candidates", params={"query": "test", "platform": "all", "limit": 8})
+    assert r.status_code == 200
+    candidates = r.json()["candidates"]
+    assert [c["platform"] for c in candidates] == ["bilibili", "youtube"]

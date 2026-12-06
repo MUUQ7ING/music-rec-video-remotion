@@ -19,6 +19,7 @@ from api.routers import (
     system,
 )
 from api.static import NoCacheStaticFiles, resolve_web_dir
+from backend import remotion_runner
 from backend.errors import ApiError, api_error_handler
 from backend.settings import settings
 
@@ -67,6 +68,7 @@ app = create_app()
 class StudioServer(uvicorn.Server):
     async def shutdown(self, sockets=None) -> None:
         self.config.app.state.shutting_down = True
+        remotion_runner.shutdown_processes()
         await super().shutdown(sockets)
 
 

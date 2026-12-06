@@ -5,7 +5,10 @@ Zero heavy dependencies, pure requests + standard libraries.
 
 import hashlib
 import os
+from pathlib import Path
 import re
+import tempfile
+import threading
 import time
 import urllib.parse
 import requests
@@ -49,75 +52,117 @@ def _enc_wbi(params: dict, img_key: str, sub_key: str) -> dict:
     return params
 
 
-def search_bilibili(keyword: str, limit: int = 5) -> list[dict]:
-    """
-    Search Bilibili for video candidates.
-    Returns list of dicts with: id, title, uploader, duration_str, url, thumbnail, platform ('bilibili')
-    """
-    session = requests.Session()
-    # 1. Fetch nav to get Wbi keys
+_WBI_CACHE_TTL = 1800.0
+_WBI_CACHE_LOCK = threading.Lock()
+_WBI_CACHE: dict = {
+    "expires_at": 0.0,
+    "img_key": "",
+    "sub_key": "",
+    "cookies": {},
+}
+
+
+def _get_wbi_credentials(session: requests.Session) -> tuple[str, str] | None:
+    now = time.monotonic()
+    with _WBI_CACHE_LOCK:
+        if (
+            now < _WBI_CACHE["expires_at"]
+            and _WBI_CACHE["img_key"]
+            and _WBI_CACHE["sub_key"]
+        ):
+            session.cookies.update(_WBI_CACHE["cookies"])
+            return _WBI_CACHE["img_key"], _WBI_CACHE["sub_key"]
+
     try:
         nav_resp = session.get("https://api.bilibili.com/x/web-interface/nav", headers=HEADERS, timeout=8).json()
         wbi_img = nav_resp.get("data", {}).get("wbi_img", {})
         img_key = wbi_img.get("img_url", "").rsplit("/", 1)[1].split(".")[0]
         sub_key = wbi_img.get("sub_url", "").rsplit("/", 1)[1].split(".")[0]
         if not img_key or not sub_key:
-            return []
+            return None
     except Exception as e:
         print(f"[Bilibili] Failed to fetch nav keys: {e}")
-        return []
+        return None
 
-    # 2. Get buvid cookies
     try:
         session.get("https://api.bilibili.com/x/frontend/finger/spi", headers=HEADERS, timeout=5)
     except Exception:
         pass
 
-    # 3. Sign parameters and search
-    params = {
-        "keyword": keyword,
-        "search_type": "video",
-        "page_size": limit,
-    }
-    signed = _enc_wbi(params, img_key, sub_key)
-    search_url = "https://api.bilibili.com/x/web-interface/wbi/search/type"
+    with _WBI_CACHE_LOCK:
+        _WBI_CACHE["expires_at"] = time.monotonic() + _WBI_CACHE_TTL
+        _WBI_CACHE["img_key"] = img_key
+        _WBI_CACHE["sub_key"] = sub_key
+        _WBI_CACHE["cookies"] = session.cookies.get_dict()
+    return img_key, sub_key
 
-    candidates = []
-    try:
-        resp = session.get(search_url, params=signed, headers=HEADERS, timeout=10)
-        data = resp.json()
-        if data.get("code") != 0:
-            print(f"[Bilibili] Search code {data.get('code')}: {data.get('message')}")
+
+def _invalidate_wbi_cache() -> None:
+    with _WBI_CACHE_LOCK:
+        _WBI_CACHE["expires_at"] = 0.0
+        _WBI_CACHE["img_key"] = ""
+        _WBI_CACHE["sub_key"] = ""
+        _WBI_CACHE["cookies"] = {}
+
+
+def search_bilibili(keyword: str, limit: int = 5) -> list[dict]:
+    """
+    Search Bilibili for video candidates.
+    Returns list of dicts with: id, title, uploader, duration_str, url, thumbnail, platform ('bilibili')
+    """
+    with requests.Session() as session:
+        creds = _get_wbi_credentials(session)
+        if not creds:
             return []
+        img_key, sub_key = creds
 
-        results = data.get("data", {}).get("result", [])
-        for item in results[:limit]:
-            bvid = item.get("bvid") or ""
-            # Strip XML/HTML highlight tags from title like <em class="keyword">...</em>
-            raw_title = item.get("title", "")
-            clean_title = re.sub(r"<[^>]+>", "", raw_title)
+        # Sign parameters and search
+        params = {
+            "keyword": keyword,
+            "search_type": "video",
+            "page_size": limit,
+        }
+        signed = _enc_wbi(params, img_key, sub_key)
+        search_url = "https://api.bilibili.com/x/web-interface/wbi/search/type"
 
-            author = item.get("author", "B站UP主")
-            pic = item.get("pic", "")
-            if pic and pic.startswith("//"):
-                pic = "https:" + pic
+        candidates = []
+        try:
+            resp = session.get(search_url, params=signed, headers=HEADERS, timeout=10)
+            data = resp.json()
+            if data.get("code") != 0:
+                if data.get("code") in (-403, -352):
+                    _invalidate_wbi_cache()
+                print(f"[Bilibili] Search code {data.get('code')}: {data.get('message')}")
+                return []
 
-            dur_str = item.get("duration", "0:00")
-            url = f"https://www.bilibili.com/video/{bvid}"
+            results = data.get("data", {}).get("result", [])
+            for item in results[:limit]:
+                bvid = item.get("bvid") or ""
+                # Strip XML/HTML highlight tags from title like <em class="keyword">...</em>
+                raw_title = item.get("title", "")
+                clean_title = re.sub(r"<[^>]+>", "", raw_title)
 
-            candidates.append({
-                "id": bvid,
-                "title": clean_title,
-                "uploader": author,
-                "duration_str": dur_str,
-                "url": url,
-                "thumbnail": pic,
-                "platform": "bilibili"
-            })
-    except Exception as e:
-        print(f"[Bilibili] Search failed: {e}")
+                author = item.get("author", "B站UP主")
+                pic = item.get("pic", "")
+                if pic and pic.startswith("//"):
+                    pic = "https:" + pic
 
-    return candidates
+                dur_str = item.get("duration", "0:00")
+                url = f"https://www.bilibili.com/video/{bvid}"
+
+                candidates.append({
+                    "id": bvid,
+                    "title": clean_title,
+                    "uploader": author,
+                    "duration_str": dur_str,
+                    "url": url,
+                    "thumbnail": pic,
+                    "platform": "bilibili"
+                })
+        except Exception as e:
+            print(f"[Bilibili] Search failed: {e}")
+
+        return candidates
 
 
 # ============================================================
@@ -125,15 +170,25 @@ def search_bilibili(keyword: str, limit: int = 5) -> list[dict]:
 # ============================================================
 
 # Keep active QR login sessions keyed by qrcode_key so cookies persist across poll
+_QR_SESSIONS_LOCK = threading.Lock()
 _QR_SESSIONS: dict[str, tuple[float, requests.Session]] = {}
 
 
 def _cleanup_expired_qr_sessions() -> None:
     """Drop stale in-memory QR login sessions older than 5 minutes."""
     now = time.time()
-    expired = [k for k, (ts, _) in _QR_SESSIONS.items() if now - ts > 300]
-    for k in expired:
-        _QR_SESSIONS.pop(k, None)
+    expired_sessions: list[requests.Session] = []
+    with _QR_SESSIONS_LOCK:
+        expired = [k for k, (ts, _) in _QR_SESSIONS.items() if now - ts > 300]
+        for k in expired:
+            entry = _QR_SESSIONS.pop(k, None)
+            if entry is not None:
+                expired_sessions.append(entry[1])
+    for sess in expired_sessions:
+        try:
+            sess.close()
+        except Exception:
+            pass
 
 
 def save_netscape_cookies(cookie_jar, out_path: str) -> None:
@@ -159,8 +214,19 @@ def save_netscape_cookies(cookie_jar, out_path: str) -> None:
         seen.add(key)
         lines.append(f"{domain}\t{include_sub}\t{path}\t{secure}\t{expires}\t{c.name}\t{c.value}")
 
-    with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(lines) + "\n")
+    target = Path(out_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".bili-cookies-", dir=target.parent)
+    try:
+        if os.name != "nt":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target)
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
 
 
 def load_netscape_cookies(cookie_path: str) -> dict[str, str]:
@@ -183,27 +249,42 @@ def generate_bilibili_qr() -> dict:
     """Request a new Bilibili web login QR code URL and qrcode_key."""
     _cleanup_expired_qr_sessions()
     session = requests.Session()
-    # Initialize buvid cookies before login
     try:
-        session.get("https://api.bilibili.com/x/frontend/finger/spi", headers=HEADERS, timeout=5)
+        # Initialize buvid cookies before login
+        try:
+            session.get("https://api.bilibili.com/x/frontend/finger/spi", headers=HEADERS, timeout=5)
+        except Exception:
+            pass
+
+        resp = session.get(
+            "https://passport.bilibili.com/x/passport-login/web/qrcode/generate",
+            headers=HEADERS,
+            timeout=10,
+        ).json()
+        if resp.get("code") != 0:
+            raise RuntimeError(resp.get("message") or "获取 B 站登录二维码失败")
+
+        data = resp.get("data") or {}
+        qr_url = data.get("url") or ""
+        qr_key = data.get("qrcode_key") or ""
+        if not qr_url or not qr_key:
+            raise RuntimeError("B 站二维码响应缺少 url 或 qrcode_key")
     except Exception:
-        pass
+        try:
+            session.close()
+        except Exception:
+            pass
+        raise
 
-    resp = session.get(
-        "https://passport.bilibili.com/x/passport-login/web/qrcode/generate",
-        headers=HEADERS,
-        timeout=10,
-    ).json()
-    if resp.get("code") != 0:
-        raise RuntimeError(resp.get("message") or "获取 B 站登录二维码失败")
-
-    data = resp.get("data") or {}
-    qr_url = data.get("url") or ""
-    qr_key = data.get("qrcode_key") or ""
-    if not qr_url or not qr_key:
-        raise RuntimeError("B 站二维码响应缺少 url 或 qrcode_key")
-
-    _QR_SESSIONS[qr_key] = (time.time(), session)
+    old_entry = None
+    with _QR_SESSIONS_LOCK:
+        old_entry = _QR_SESSIONS.get(qr_key)
+        _QR_SESSIONS[qr_key] = (time.time(), session)
+    if old_entry is not None:
+        try:
+            old_entry[1].close()
+        except Exception:
+            pass
     return {"qrcode_key": qr_key, "url": qr_url}
 
 
@@ -212,42 +293,63 @@ def poll_bilibili_qr(qrcode_key: str, cookies_path: str) -> dict:
     Poll Bilibili QR login status.
     When confirmed (code == 0), saves full cookies to cookies_path in Netscape format.
     """
-    entry = _QR_SESSIONS.get(qrcode_key)
+    with _QR_SESSIONS_LOCK:
+        entry = _QR_SESSIONS.get(qrcode_key)
+    temporary_session = entry is None
     session = entry[1] if entry else requests.Session()
 
-    resp = session.get(
-        "https://passport.bilibili.com/x/passport-login/web/qrcode/poll",
-        params={"qrcode_key": qrcode_key},
-        headers=HEADERS,
-        timeout=10,
-    ).json()
+    try:
+        resp = session.get(
+            "https://passport.bilibili.com/x/passport-login/web/qrcode/poll",
+            params={"qrcode_key": qrcode_key},
+            headers=HEADERS,
+            timeout=10,
+        ).json()
 
-    data = resp.get("data") or {}
-    code = data.get("code")
+        data = resp.get("data") or {}
+        code = data.get("code")
 
-    if code == 86101:
-        return {"status": "waiting", "message": "请使用手机 B 站 App 扫码登录"}
-    if code == 86090:
-        return {"status": "scanned", "message": "已扫码，请在手机上点击「确认登录」"}
-    if code == 86038:
-        _QR_SESSIONS.pop(qrcode_key, None)
-        return {"status": "expired", "message": "二维码已过期，请点击刷新"}
-    if code == 0:
-        # Fetch nav once with the logged-in session to ensure all web cookies are populated
-        try:
-            session.get("https://api.bilibili.com/x/web-interface/nav", headers=HEADERS, timeout=8)
-        except Exception:
-            pass
-        save_netscape_cookies(session.cookies, cookies_path)
-        _QR_SESSIONS.pop(qrcode_key, None)
-        user_info = get_bilibili_login_status(cookies_path)
-        return {
-            "status": "success",
-            "message": "B 站登录成功！Cookie 已自动保存",
-            "user": user_info,
-        }
+        if code == 86101:
+            return {"status": "waiting", "message": "请使用手机 B 站 App 扫码登录"}
+        if code == 86090:
+            return {"status": "scanned", "message": "已扫码，请在手机上点击「确认登录」"}
+        if code == 86038:
+            with _QR_SESSIONS_LOCK:
+                popped = _QR_SESSIONS.pop(qrcode_key, None)
+            if popped is not None:
+                try:
+                    popped[1].close()
+                except Exception:
+                    pass
+            return {"status": "expired", "message": "二维码已过期，请点击刷新"}
+        if code == 0:
+            # Fetch nav once with the logged-in session to ensure all web cookies are populated
+            try:
+                session.get("https://api.bilibili.com/x/web-interface/nav", headers=HEADERS, timeout=8)
+            except Exception:
+                pass
+            save_netscape_cookies(session.cookies, cookies_path)
+            with _QR_SESSIONS_LOCK:
+                popped = _QR_SESSIONS.pop(qrcode_key, None)
+            if popped is not None:
+                try:
+                    popped[1].close()
+                except Exception:
+                    pass
+            user_info = get_bilibili_login_status(cookies_path)
+            return {
+                "status": "success",
+                "message": "B 站登录成功！Cookie 已自动保存",
+                "user": user_info,
+            }
 
-    return {"status": "error", "message": data.get("message") or f"未知状态码: {code}"}
+        return {"status": "error", "message": data.get("message") or f"未知状态码: {code}"}
+    finally:
+        if temporary_session:
+            try:
+                session.close()
+            except Exception:
+                pass
 
 
 def get_bilibili_login_status(cookies_path: str) -> dict:

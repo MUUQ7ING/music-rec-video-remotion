@@ -8,8 +8,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable, Optional
 
-import yt_dlp
-
 from backend import analyze_visuals as visuals_mod
 from backend import download as download_mod
 from backend import lyrics as lyrics_mod
@@ -18,6 +16,23 @@ from backend import playlist_service, schema, source_media
 from backend import preprocess as preprocess_mod
 from backend.settings import settings
 from backend.tasks import tasks
+
+
+def update_song_under_lock(
+    fallback_index: int,
+    song_key: Optional[tuple[str, str, str]],
+    mutate: Callable[[schema.SongItem], Optional[bool]],
+) -> tuple[Optional[int], Optional[schema.SongItem]]:
+    with playlist_service.playlist_lock:
+        latest = schema.load_playlist(settings.playlist_file)
+        save_idx = playlist_service.resolve_song_index(latest.songs, fallback_index, song_key)
+        if save_idx is None:
+            return None, None
+        latest_song = latest.songs[save_idx]
+        if mutate(latest_song) is False:
+            return None, None
+        schema.save_playlist(latest, settings.playlist_file)
+        return save_idx, latest_song
 
 
 def preprocess_after_download(
@@ -40,12 +55,8 @@ def preprocess_after_download(
             except OSError:
                 pass
     preprocess_mod.preprocess_song(song, settings.base_dir, force=False, log_fn=tasks.log)
-    with playlist_service.playlist_lock:
-        latest = schema.load_playlist(settings.playlist_file)
-        save_idx = playlist_service.resolve_song_index(latest.songs, resolved_idx, effective_key)
-        if save_idx is None:
-            return
-        latest_song = latest.songs[save_idx]
+
+    def apply_preprocess(latest_song: schema.SongItem) -> None:
         if song.cover_url and not latest_song.cover_url:
             latest_song.cover_url = song.cover_url
         if song.cover_path:
@@ -53,20 +64,13 @@ def preprocess_after_download(
         if song.normalized_path and latest_song.file_path == song.file_path:
             latest_song.normalized_path = song.normalized_path
             source_media.remember_media(latest_song)
-        schema.save_playlist(latest, settings.playlist_file)
+
+    update_song_under_lock(resolved_idx, effective_key, apply_preprocess)
 
 
 def auto_search_yt_url(title: str, artist: str) -> str:
-    clean_title = title.split("(")[0].split("（")[0].strip()[:40]
-    query = f"{clean_title} {artist} official MV"
-    with yt_dlp.YoutubeDL(
-        {"quiet": True, "extract_flat": True, "remote_components": ["ejs:github"]}
-    ) as ydl:
-        info = ydl.extract_info(f"ytsearch1:{query}", download=False)
-        entries = info.get("entries", [])
-        if entries:
-            return entries[0].get("url") or entries[0].get("webpage_url") or ""
-    return ""
+    query = download_mod.build_mv_search_query(title, artist)
+    return download_mod.search_youtube(query) or ""
 
 
 def _download_video(
@@ -407,17 +411,11 @@ def worker_netease_audio_single(
             except Exception as lyrics_error:
                 tasks.log(f"歌词同步失败 ({song.title}): {lyrics_error}")
 
-        with playlist_service.playlist_lock:
-            latest = schema.load_playlist(settings.playlist_file)
-            save_idx = playlist_service.resolve_song_index(latest.songs, resolved_index, effective_key)
-            if save_idx is None:
-                tasks.log("下载完成但歌曲已从歌单移除，跳过保存")
-                return
-            latest_song = latest.songs[save_idx]
+        def apply_single_audio(latest_song: schema.SongItem) -> Optional[bool]:
             if song.netease_id and not latest_song.netease_id:
                 latest_song.netease_id = song.netease_id
             if latest_song.netease_id and latest_song.netease_id != song.netease_id:
-                return
+                return False
             if mode == "audio" and song.lyrics_path and latest_song.lyrics_path == previous_lyrics:
                 latest_song.lyrics_path = song.lyrics_path
             if song.audio_path:
@@ -429,7 +427,14 @@ def worker_netease_audio_single(
                     latest_song.cover_path = song.cover_path
                 if song.file_path:
                     source_media.replace_media(latest_song, "netease_cover", song.file_path)
-            schema.save_playlist(latest, settings.playlist_file)
+            return True
+
+        save_idx, latest_song = update_song_under_lock(
+            resolved_index, effective_key, apply_single_audio
+        )
+        if save_idx is None or latest_song is None:
+            tasks.log("下载完成但歌曲已从歌单移除或已变更，跳过保存")
+            return
         tasks.set_progress(progress_percent=80)
 
         if mode == "video" and result is not None:
@@ -490,26 +495,26 @@ def worker_netease_audio_batch(
                     log_fn=tasks.log,
                 )
                 processed_requests += 1
-                latest = schema.load_playlist(settings.playlist_file)
-                save_idx = playlist_service.resolve_song_index(
-                    latest.songs, target_idx, song_key
+
+                def apply_batch_audio(latest_song: schema.SongItem) -> None:
+                    if song.netease_id and not latest_song.netease_id:
+                        latest_song.netease_id = song.netease_id
+                    if song.audio_path:
+                        latest_song.audio_path = song.audio_path
+                    if mode == "video":
+                        if song.cover_url and not latest_song.cover_url:
+                            latest_song.cover_url = song.cover_url
+                        if song.cover_path:
+                            latest_song.cover_path = song.cover_path
+                        if song.file_path:
+                            source_media.replace_media(latest_song, "netease_cover", song.file_path)
+
+                save_idx, latest_song = update_song_under_lock(
+                    target_idx, song_key, apply_batch_audio
                 )
-                if save_idx is None:
+                if save_idx is None or latest_song is None:
                     tasks.log(f"下载完成但歌曲已移除: {song.title}")
                     continue
-                latest_song = latest.songs[save_idx]
-                if song.netease_id and not latest_song.netease_id:
-                    latest_song.netease_id = song.netease_id
-                if song.audio_path:
-                    latest_song.audio_path = song.audio_path
-                if mode == "video":
-                    if song.cover_url and not latest_song.cover_url:
-                        latest_song.cover_url = song.cover_url
-                    if song.cover_path:
-                        latest_song.cover_path = song.cover_path
-                    if song.file_path:
-                        source_media.replace_media(latest_song, "netease_cover", song.file_path)
-                schema.save_playlist(latest, settings.playlist_file)
                 if mode == "video" and latest_song.file_path == song.file_path:
                     preprocess_after_download(save_idx, refresh_norm=True, song_key=song_key)
                 tasks.log(f"[{i + 1}/{len(song_keys)}] {song.title} ({res['quality']})")
@@ -542,12 +547,8 @@ def worker_preprocess(force: bool) -> None:
                 progress_percent=int((i / total) * 100),
             )
             preprocess_mod.preprocess_song(song, settings.base_dir, force=force, log_fn=tasks.log)
-            with playlist_service.playlist_lock:
-                latest = schema.load_playlist(settings.playlist_file)
-                save_idx = playlist_service.resolve_song_index(latest.songs, target_idx, song_key)
-                if save_idx is None:
-                    continue
-                latest_song = latest.songs[save_idx]
+
+            def apply_worker_preprocess(latest_song: schema.SongItem) -> None:
                 if song.cover_url and not latest_song.cover_url:
                     latest_song.cover_url = song.cover_url
                 if song.cover_path:
@@ -555,7 +556,8 @@ def worker_preprocess(force: bool) -> None:
                 if song.normalized_path and latest_song.file_path == song.file_path:
                     latest_song.normalized_path = song.normalized_path
                     source_media.remember_media(latest_song)
-                schema.save_playlist(latest, settings.playlist_file)
+
+            update_song_under_lock(target_idx, song_key, apply_worker_preprocess)
         tasks.set_progress(progress_percent=100)
         tasks.log("全部素材预处理 (1:1 封面 + -14 LUFS 响度统一) 完成")
     except Exception as exc:

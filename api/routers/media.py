@@ -26,10 +26,11 @@ def preview_media_path(index: int, *, include_audio: bool = False) -> str:
         if include_audio
         else ("normalized_path", "file_path")
     )
+    allowed_dirs = ("processed", "raw", "audio") if include_audio else ("processed", "raw")
     for key in keys:
-        path = playlist_service.resolve_path(song.get(key, ""))
-        if path and os.path.isfile(path):
-            return path
+        candidate = playlist_service.resolve_contained_path(song.get(key, ""), allowed_dirs)
+        if candidate is not None and candidate.is_file():
+            return str(candidate)
     return ""
 
 
@@ -64,9 +65,11 @@ def download_song_audio_file(index: int):
     if index < 0 or index >= len(songs):
         raise HTTPException(status_code=404, detail="Song index out of range")
     song = songs[index]
-    audio_path = playlist_service.resolve_path(song.get("audio_path", ""))
-    if audio_path and os.path.isfile(audio_path):
-        return FileResponse(audio_path, filename=os.path.basename(audio_path))
+    audio_path = playlist_service.resolve_contained_path(
+        song.get("audio_path", ""), ("audio", "raw", "processed")
+    )
+    if audio_path is not None and audio_path.is_file():
+        return FileResponse(str(audio_path), filename=audio_path.name)
     raise HTTPException(status_code=404, detail="Local audio file not found")
 
 

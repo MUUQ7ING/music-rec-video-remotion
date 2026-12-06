@@ -17,7 +17,7 @@ from typing import Callable
 
 import numpy as np
 
-from backend.preprocess import find_ffmpeg, parse_time_str
+from backend.preprocess import find_ffmpeg, find_ffprobe, parse_time_str
 from backend.schema import SongItem, load_playlist, save_playlist
 
 # Sampled analysis resolution (16:9 scaled down for ultra-fast numpy analysis)
@@ -26,9 +26,12 @@ AN_W, AN_H = 320, 180
 
 def probe_video_fps(media_path: Path) -> float:
     """Return native video FPS using ffprobe, or 30.0 on failure."""
+    ffprobe = find_ffprobe()
+    if not ffprobe:
+        return 30.0
     try:
         cmd = [
-            "ffprobe",
+            ffprobe,
             "-v",
             "error",
             "-select_streams",
@@ -39,7 +42,17 @@ def probe_video_fps(media_path: Path) -> float:
             "csv=p=0",
             str(media_path),
         ]
-        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, text=True).strip()
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+        if proc.returncode != 0:
+            return 30.0
+        out = proc.stdout.strip()
         if "/" in out:
             num, den = out.split("/", 1)
             d = float(den)
@@ -56,35 +69,52 @@ def sample_clip_frames(
     dur_sec: float,
     num_samples: int = 8,
 ) -> list[np.ndarray]:
-    """Extract evenly spaced RGB frames at 320x180 across [start_sec, start_sec + dur_sec]."""
+    """Extract evenly spaced RGB frames at 320x180 across [start_sec, start_sec + dur_sec] in one pass."""
     frames: list[np.ndarray] = []
-    if dur_sec <= 0.2:
+    if dur_sec <= 0.2 or num_samples <= 0:
         return frames
-    step = dur_sec / float(num_samples + 1)
-    for i in range(1, num_samples + 1):
-        ts = start_sec + step * i
-        cmd = [
-            ffmpeg,
-            "-y",
-            "-ss",
-            f"{ts:.3f}",
-            "-i",
-            str(media_path),
-            "-vframes",
-            "1",
-            "-vf",
-            f"scale={AN_W}:{AN_H}:force_original_aspect_ratio=decrease,pad={AN_W}:{AN_H}:(ow-iw)/2:(oh-ih)/2",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "pipe:1",
-        ]
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
-        expected = AN_W * AN_H * 3
-        if proc.returncode == 0 and len(proc.stdout) == expected:
-            arr = np.frombuffer(proc.stdout, dtype=np.uint8).reshape((AN_H, AN_W, 3))
-            frames.append(arr)
+    sample_fps = num_samples / float(dur_sec)
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-ss",
+        f"{max(0.0, start_sec):.3f}",
+        "-t",
+        f"{dur_sec:.3f}",
+        "-i",
+        str(media_path),
+        "-vf",
+        (
+            f"fps={sample_fps:.6f},"
+            f"scale={AN_W}:{AN_H}:force_original_aspect_ratio=decrease,"
+            f"pad={AN_W}:{AN_H}:(ow-iw)/2:(oh-ih)/2"
+        ),
+        "-frames:v",
+        str(num_samples),
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "pipe:1",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return frames
+    if proc.returncode != 0 or not proc.stdout:
+        return frames
+    frame_size = AN_W * AN_H * 3
+    count = min(num_samples, len(proc.stdout) // frame_size)
+    for idx in range(count):
+        chunk = proc.stdout[idx * frame_size : (idx + 1) * frame_size]
+        arr = np.frombuffer(chunk, dtype=np.uint8).reshape((AN_H, AN_W, 3))
+        frames.append(arr)
     return frames
 
 

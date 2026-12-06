@@ -14,8 +14,10 @@ import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import urlparse
 import requests
 
+from backend import http_client
 from backend import music_search
 from backend import netease_auth as netease_auth_mod
 from backend.schema import DEFAULT_PLAYLIST_PATH, save_playlist as save_playlist_model
@@ -23,14 +25,7 @@ from backend.schema import DEFAULT_PLAYLIST_PATH, save_playlist as save_playlist
 PLAYLIST_FILE = str(DEFAULT_PLAYLIST_PATH)
 MAX_PLAYLIST_TRACKS = 500
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
-    ),
-    "Referer": "https://music.163.com/",
-}
+HEADERS = http_client.NETEASE_HEADERS
 
 
 def extract_playlist_id(text_or_url: str) -> str | None:
@@ -43,9 +38,14 @@ def extract_playlist_id(text_or_url: str) -> str | None:
     url_match = re.search(r"https?://[^\s]+", text)
     url = url_match.group(0) if url_match else text
 
-    if any(domain in url for domain in ["163cn.tv", "163.lu", "y.music.163.com"]):
+    parsed = urlparse(url)
+    if parsed.scheme in {"http", "https"} and (parsed.hostname or "").lower() in {
+        "163cn.tv",
+        "163.lu",
+        "y.music.163.com",
+    }:
         try:
-            resp = requests.head(url, headers=HEADERS, allow_redirects=True, timeout=8)
+            resp = http_client.head(url, headers=HEADERS, allow_redirects=True, timeout=8)
             url = resp.url
         except Exception:
             pass
@@ -70,7 +70,7 @@ def _fetch_song_details_by_ids(track_ids: list[int], cookies: dict | None = None
             continue
         payload = json.dumps([{"id": tid} for tid in chunk], separators=(",", ":"))
         try:
-            resp = requests.post(url, data={"c": payload}, headers=HEADERS, cookies=cookies, timeout=12)
+            resp = http_client.post(url, data={"c": payload}, headers=HEADERS, cookies=cookies, timeout=12)
             data = resp.json()
             for song in data.get("songs") or []:
                 if isinstance(song, dict) and song.get("id") is not None:
@@ -110,7 +110,7 @@ def fetch_playlist_data(playlist_id: str, limit: int = 0) -> dict:
     cookies = netease_auth_mod.load_netease_cookies() or None
     v6_url = "https://music.163.com/api/v6/playlist/detail"
     try:
-        resp = requests.post(
+        resp = http_client.post(
             v6_url,
             data={"id": playlist_id, "n": 100000, "s": 8},
             headers=HEADERS,
@@ -136,7 +136,7 @@ def fetch_playlist_data(playlist_id: str, limit: int = 0) -> dict:
 
     url1 = f"https://music.163.com/api/playlist/detail?id={playlist_id}"
     try:
-        resp = requests.get(url1, headers=HEADERS, cookies=cookies, timeout=10)
+        resp = http_client.get(url1, headers=HEADERS, cookies=cookies, timeout=10)
         data = resp.json()
         if data.get("code") == 200 and data.get("result"):
             res = data["result"]
@@ -156,7 +156,7 @@ def fetch_playlist_data(playlist_id: str, limit: int = 0) -> dict:
 
     url2 = f"https://music.163.com/api/v1/playlist/detail?id={playlist_id}"
     try:
-        resp = requests.get(url2, headers=HEADERS, cookies=cookies, timeout=10)
+        resp = http_client.get(url2, headers=HEADERS, cookies=cookies, timeout=10)
         data = resp.json()
         if data.get("code") == 200 and data.get("playlist"):
             pl = data["playlist"]
@@ -184,14 +184,24 @@ def format_seconds(seconds: float) -> str:
     return f"{m}:{s:02d}"
 
 
-def parse_time_str(time_str: str) -> float:
-    """Parse MM:SS or seconds string into float seconds."""
-    parts = str(time_str).strip().split(":")
-    if len(parts) == 2:
-        return int(parts[0]) * 60 + float(parts[1])
-    elif len(parts) == 3:
-        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
-    return float(time_str)
+def parse_time_str(value: str | float | int) -> float:
+    """Parse 'MM:SS', 'HH:MM:SS', or numeric seconds into float seconds."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value or "0").strip()
+    if not text:
+        return 0.0
+    parts = text.split(":")
+    try:
+        if len(parts) == 1:
+            return float(parts[0])
+        if len(parts) == 2:
+            return float(parts[0]) * 60 + float(parts[1])
+        if len(parts) == 3:
+            return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+    except ValueError:
+        return 0.0
+    return 0.0
 
 
 def convert_tracks_to_songs(
@@ -245,7 +255,7 @@ NETEASE_PLACEHOLDER_PIC = "5639395138885805"
 
 def _search_netease_tracks(query: str, limit: int) -> list[dict]:
     try:
-        response = requests.post(
+        response = http_client.post(
             "https://music.163.com/api/cloudsearch/pc",
             data={"s": query, "type": 1, "limit": limit, "offset": 0},
             headers=HEADERS,
@@ -304,7 +314,7 @@ def search_netease_songs(query: str, limit: int = 8) -> list[dict[str, str]]:
 
 def get_song(song_id: str) -> dict[str, str] | None:
     try:
-        response = requests.get(
+        response = http_client.get(
             "https://music.163.com/api/song/detail/",
             params={"id": song_id, "ids": f"[{song_id}]"},
             headers=HEADERS,
@@ -321,7 +331,7 @@ def get_song(song_id: str) -> dict[str, str] | None:
 def fetch_song_cover_url(song_id: int | str) -> str | None:
     """Fetch official album cover URL for a NetEase song ID via song/detail."""
     try:
-        resp = requests.get(
+        resp = http_client.get(
             "https://music.163.com/api/song/detail/",
             params={"id": str(song_id), "ids": f"[{song_id}]"},
             headers=HEADERS,
@@ -440,7 +450,7 @@ def fetch_netease_lyric_tracks(song_id: int | str, *, include_word_timing: bool 
     if include_word_timing:
         params.update(yv=-1, ytv=-1)
     try:
-        resp = requests.get(
+        resp = http_client.get(
             "https://music.163.com/api/song/lyric",
             params=params,
             headers=HEADERS,

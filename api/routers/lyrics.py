@@ -19,8 +19,8 @@ def get_song_lyrics(index: int):
     if index < 0 or index >= len(playlist.songs):
         raise HTTPException(status_code=404, detail="Song index out of range")
     song = playlist.songs[index]
-    lyrics_path = playlist_service.resolve_path(song.lyrics_path)
-    if lyrics_path and os.path.isfile(lyrics_path):
+    lyrics_path = playlist_service.resolve_contained_path(song.lyrics_path, ("lyrics",))
+    if lyrics_path is not None and lyrics_path.is_file():
         try:
             with open(lyrics_path, "r", encoding="utf-8") as handle:
                 return {**json.load(handle), "lyrics_path": song.lyrics_path}

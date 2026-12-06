@@ -27,11 +27,11 @@ from typing import Callable
 from urllib.parse import parse_qs, urlsplit
 import yt_dlp
 from backend.netease import import_netease_playlist
+from backend.settings import settings
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYLIST = os.path.join(BASE_DIR, "playlist.json")
-RAW_DIR = os.path.join(BASE_DIR, "raw")
-os.makedirs(RAW_DIR, exist_ok=True)
+BASE_DIR = str(settings.base_dir)
+PLAYLIST = str(settings.playlist_file)
+RAW_DIR = str(settings.raw_dir)
 
 # Cache the first working browser for Bilibili cookies during this process
 _CACHED_BILI_BROWSER: str | None = None
@@ -77,7 +77,7 @@ def _find_local_cookie_file(explicit_file: str | None = None) -> str | None:
     if env_file:
         candidates.append(env_file)
     for name in _BILI_COOKIE_CANDIDATE_FILES:
-        candidates.append(os.path.join(BASE_DIR, name))
+        candidates.append(str(settings.base_dir / name))
 
     for path in candidates:
         if path and os.path.isfile(path):
@@ -85,12 +85,13 @@ def _find_local_cookie_file(explicit_file: str | None = None) -> str | None:
     return None
 
 
-def to_relative_path(path: str, base_dir: str = BASE_DIR) -> str:
+def to_relative_path(path: str, base_dir: str | None = None) -> str:
     """Convert a path inside base_dir to a portable forward-slash relative path."""
     if not path:
         return ""
+    resolved_base = str(settings.base_dir) if base_dir is None else base_dir
     norm_path = os.path.abspath(path)
-    norm_base = os.path.abspath(base_dir)
+    norm_base = os.path.abspath(resolved_base)
     try:
         rel = os.path.relpath(norm_path, norm_base)
         if not rel.startswith(".."):
@@ -100,21 +101,27 @@ def to_relative_path(path: str, base_dir: str = BASE_DIR) -> str:
     return path.replace("\\", "/")
 
 
-def resolve_file_path(file_path: str, base_dir: str = BASE_DIR, raw_dir: str = RAW_DIR) -> str:
+def resolve_file_path(
+    file_path: str,
+    base_dir: str | None = None,
+    raw_dir: str | None = None,
+) -> str:
     """Resolve relative, current-OS absolute, or cross-OS legacy file_path to an existing local path."""
     if not file_path:
         return ""
     if os.path.isabs(file_path) and os.path.isfile(file_path):
         return file_path
+    resolved_base = str(settings.base_dir) if base_dir is None else base_dir
+    resolved_raw = str(settings.raw_dir) if raw_dir is None else raw_dir
     normalized = file_path.replace("\\", "/")
     if not os.path.isabs(file_path) and not re.match(r"^[A-Za-z]:/", normalized):
-        candidate = os.path.normpath(os.path.join(base_dir, *normalized.split("/")))
+        candidate = os.path.normpath(os.path.join(resolved_base, *normalized.split("/")))
         if os.path.isfile(candidate):
             return candidate
         return candidate
     basename = normalized.rsplit("/", 1)[-1]
     if basename:
-        raw_candidate = os.path.join(raw_dir, basename)
+        raw_candidate = os.path.join(resolved_raw, basename)
         if os.path.isfile(raw_candidate):
             return raw_candidate
     return file_path
@@ -158,18 +165,72 @@ def song_media_stem(song) -> str:
     return media_stem(song.title, song.artist, identity or song.album)
 
 
-def search_youtube(query: str) -> str | None:
-    """Search YouTube and return the top matching video URL."""
+def build_mv_search_query(title: str, artist: str) -> str:
+    """Build a clean YouTube MV search query from track title and artist."""
+    clean_title = title.split("(")[0].split("（")[0].strip()[:40]
+    return f"{clean_title} {artist} official MV"
+
+
+def search_youtube_entries(
+    query: str,
+    limit: int = 1,
+    *,
+    ydl_cls=None,
+) -> list[dict]:
+    """Search YouTube via yt-dlp and return raw flat playlist entries."""
     opts = {
         "quiet": True,
         "no_warnings": True,
         "extract_flat": True,
+        "remote_components": ["ejs:github"],
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"ytsearch1:{query}", download=False)
-        entries = info.get("entries", [])
-        if entries:
-            return entries[0].get("url") or entries[0].get("webpage_url")
+    youtube_dl = ydl_cls or yt_dlp.YoutubeDL
+    with youtube_dl(opts) as ydl:
+        info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+        return list((info or {}).get("entries") or [])
+
+
+def search_youtube_candidates(
+    query: str,
+    limit: int = 5,
+    *,
+    ydl_cls=None,
+) -> list[dict]:
+    """Search YouTube and return normalized candidate dicts for the UI."""
+    results: list[dict] = []
+    for entry in search_youtube_entries(query, limit=limit, ydl_cls=ydl_cls):
+        video_id = entry.get("id") or ""
+        duration = entry.get("duration")
+        duration_str = (
+            f"{int(duration) // 60}:{int(duration) % 60:02d}"
+            if duration
+            else "--:--"
+        )
+        video_url = entry.get("url")
+        if not video_url or "http" not in video_url:
+            video_url = f"https://www.youtube.com/watch?v={video_id}"
+        thumbnail = (
+            f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg" if video_id else ""
+        )
+        results.append(
+            {
+                "id": video_id,
+                "title": entry.get("title", "未知标题"),
+                "uploader": entry.get("uploader", "未知作者"),
+                "duration_str": duration_str,
+                "url": video_url,
+                "thumbnail": thumbnail,
+                "platform": "youtube",
+            }
+        )
+    return results
+
+
+def search_youtube(query: str) -> str | None:
+    """Search YouTube and return the top matching video URL."""
+    entries = search_youtube_entries(query, limit=1)
+    if entries:
+        return entries[0].get("url") or entries[0].get("webpage_url")
     return None
 
 
@@ -336,8 +397,8 @@ def download_mv(
         resolved_yt_cookie = next((
             candidate for candidate in (
                 cookies_file,
-                os.path.join(BASE_DIR, YOUTUBE_COOKIES_FILENAME),
-                os.path.join(BASE_DIR, "cookies.txt"),
+                str(settings.base_dir / YOUTUBE_COOKIES_FILENAME),
+                str(settings.base_dir / "cookies.txt"),
             )
             if candidate and os.path.isfile(candidate)
         ), None)
@@ -447,16 +508,20 @@ def main():
     )
     args = parser.parse_args()
 
+    playlist_path = str(settings.playlist_file)
+    raw_dir = str(settings.raw_dir)
+    os.makedirs(raw_dir, exist_ok=True)
+
     if args.netease:
         print(f"[网易云] 正在从链接解析歌单: {args.netease}")
         try:
-            count, name = import_netease_playlist(args.netease, limit=args.limit, output_path=PLAYLIST)
+            count, name = import_netease_playlist(args.netease, limit=args.limit, output_path=playlist_path)
             print(f"[网易云] 成功解析《{name}》，已导入 {count} 首歌曲。\n")
         except Exception as e:
             print(f"[ERROR] 解析网易云歌单失败: {e}")
             sys.exit(1)
 
-    with open(PLAYLIST, encoding="utf-8") as f:
+    with open(playlist_path, encoding="utf-8") as f:
         data = json.load(f)
 
     changed = False
@@ -473,9 +538,7 @@ def main():
 
         url = song.get("youtube_url") or ""
         if not url:
-            # Trim long titles for cleaner YouTube search matching
-            clean_title = title.split("(")[0].split("（")[0].strip()[:40]
-            query = f"{clean_title} {artist} official MV"
+            query = build_mv_search_query(title, artist)
             print(f"[搜索] {query} ...")
             url = search_youtube(query)
 
@@ -483,14 +546,13 @@ def main():
             if args.netease_fallback:
                 print(f"[兜底] 未找到 MV，尝试用网易云音源 + 封面合成: {title}")
                 try:
-                    from pathlib import Path
                     from backend.netease_audio import download_netease_for_song
                     from backend.schema import SongItem
 
                     song_model = SongItem.model_validate(song)
                     res = download_netease_for_song(
                         song_model,
-                        base_dir=Path(BASE_DIR),
+                        base_dir=settings.base_dir,
                         mode="video",
                         quality=args.netease_quality,
                         force=args.force,
@@ -510,7 +572,7 @@ def main():
 
         # Throttle consecutive Bilibili requests to avoid HTTP 412 risk control
         stem = media_stem(title, artist, video_identity(url))
-        out_path = os.path.join(RAW_DIR, stem + ".mp4")
+        out_path = os.path.join(raw_dir, stem + ".mp4")
         if args.force and os.path.isfile(out_path):
             os.remove(out_path)
 
@@ -536,7 +598,7 @@ def main():
             print(f"[ERROR] {title}: {e}")
 
     if changed:
-        with open(PLAYLIST, "w", encoding="utf-8") as f:
+        with open(playlist_path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
         print("\n[完成] playlist.json 已更新，可在 Remotion Studio 预览或导出成片。")
 
