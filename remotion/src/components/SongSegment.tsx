@@ -18,6 +18,7 @@ import {
   resolveAssetUrl,
 } from '../utils/time';
 import { createAudioEnvelope } from '../utils/audioEnvelope';
+import { computeTransitionAwareVolume, type SegmentAudioTransitionCue } from '../utils/audioTransitions';
 import { AudioAnalysisProvider } from '../utils/audioAnalysisContext';
 import { BeatMapProvider } from '../utils/beatMapContext';
 import { resolveEffectsState } from '../effects/registry';
@@ -42,6 +43,7 @@ interface SongSegmentProps {
   playlistHud?: HudStyleParams | null;
   audioInFrames?: number;
   audioOutFrames?: number;
+  audioTransitionCue?: SegmentAudioTransitionCue;
   bassSwap?: boolean;
   bassSwapInFrame?: number | null;
   bassSwapOutFrame?: number | null;
@@ -96,6 +98,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   playlistHud,
   audioInFrames = 24,
   audioOutFrames = 48,
+  audioTransitionCue,
   bassSwap = false,
   bassSwapInFrame = null,
   bassSwapOutFrame = null,
@@ -407,8 +410,19 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   const activeLyric = lyrics?.lines?.[lyricIndex] ?? null;
 
   const computeVolume = useMemo(
-    () => createAudioEnvelope(durationInFrames, audioInFrames, audioOutFrames),
-    [durationInFrames, audioInFrames, audioOutFrames],
+    () =>
+      audioTransitionCue
+        ? (f: number) =>
+            computeTransitionAwareVolume(
+              f,
+              durationInFrames,
+              audioInFrames,
+              audioOutFrames,
+              fps,
+              audioTransitionCue,
+            )
+        : createAudioEnvelope(durationInFrames, audioInFrames, audioOutFrames),
+    [audioTransitionCue, durationInFrames, audioInFrames, audioOutFrames, fps],
   );
   const computeLowVolume = useMemo(
     () => (f: number) =>

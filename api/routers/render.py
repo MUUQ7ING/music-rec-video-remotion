@@ -5,10 +5,27 @@ from typing import Optional
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from backend import remotion_runner
+from backend import audio_transitions, playlist_service, remotion_runner
 from backend.errors import error_response
+from backend.settings import settings
+from backend.tasks import tasks
 
 router = APIRouter()
+
+
+class AudioTransitionsRenderRequest(BaseModel):
+    force: bool = False
+
+
+@router.post("/api/audio-transitions/render")
+def render_audio_transitions_api(req: AudioTransitionsRenderRequest):
+    playlist = playlist_service.load_playlist()
+    return audio_transitions.render_playlist_audio_transitions(
+        playlist,
+        settings.base_dir,
+        force=req.force,
+        log_fn=tasks.log,
+    )
 
 
 @router.post("/api/remotion/studio")

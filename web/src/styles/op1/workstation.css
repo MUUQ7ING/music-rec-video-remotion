@@ -1713,15 +1713,16 @@
 }
 
 .task-console {
-  position: absolute;
-  inset-block-start: calc(100% + 6px);
-  inset-inline-end: 8px;
-  z-index: 2;
-  width: min(480px, calc(100% - 16px));
-  padding: 7px;
-  border: 1px solid var(--module-edge);
+  position: fixed;
+  inset-block-start: 42px;
+  inset-inline-end: 12px;
+  z-index: 120;
+  width: min(440px, calc(100vw - 24px));
+  padding: 9px;
+  border: 1px solid var(--border-hair);
   border-radius: var(--material-key-radius);
-  background: var(--module-face);
+  background: var(--bg-panel);
+  color: var(--ink);
   box-shadow: var(--module-relief), 0 12px 24px var(--module-contact);
 }
 
@@ -1757,7 +1758,6 @@
 
 .console-drawer {
   max-height: min(240px, 36dvh);
-  scrollbar-width: thin;
   overflow: auto;
   padding-top: 5px;
   border-top: 1px solid #41453f;
@@ -1906,7 +1906,7 @@
   padding-inline: 0;
 }
 
-.shell .transport-btns .te-btn.icon-key { min-height: 34px; }
+.shell .transport-btns .te-btn.icon-key { min-height: var(--key-h-s); }
 .shell .trim-set-key { min-width: 28px; }
 
 .shell .icon-key:focus-visible {

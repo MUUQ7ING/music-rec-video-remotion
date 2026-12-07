@@ -166,12 +166,14 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
   display: grid;
   align-content: start;
   gap: 9px;
-  padding-inline-end: 2px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.fx-companion-rack::-webkit-scrollbar {
+  display: none;
 }
 
 .fx-companion-footer {
@@ -446,6 +448,14 @@
   background: var(--key-face);
   border: 1px solid var(--case-edge);
   border-radius: 3px;
+}
+
+.fx-companion-scope-bar .te-seg {
+  width: 100%;
+}
+
+.fx-companion-scope-bar .te-seg-btn {
+  flex: 1 1 0;
 }
 
 .hud-scope-bar {

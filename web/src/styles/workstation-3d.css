@@ -2,7 +2,7 @@
 .workbench-top-controls {
   position: fixed;
   inset: 8px 34px auto;
-  z-index: 30;
+  z-index: 120;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -10,7 +10,7 @@
   pointer-events: none;
 }
 
-.workbench-top-controls :is(button, dialog, .project-display, .tools-menu) {
+.workbench-top-controls :is(button, dialog, .project-display, .tools-menu, .task-console) {
   pointer-events: auto;
 }
 

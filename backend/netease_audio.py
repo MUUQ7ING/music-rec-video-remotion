@@ -670,17 +670,27 @@ def download_netease_for_song(
     }
 
     if mode == "video":
-        cover_file = base_dir / "covers" / f"{stem}.png"
-        if qq_id and not song.cover_url:
-            try:
-                match = qq_music_mod.get_song(qq_id)
-                if match:
-                    song.cover_url = match["cover_url"]
-            except RuntimeError as exc:
-                log(f"[QQ 音乐封面] {exc}")
-        cover_path = fetch_netease_cover(song, cover_file, size=800, force=False) if song.cover_url or not qq_id else None
-        if cover_path and cover_path.is_file():
-            song.cover_path = to_relative_path(str(cover_path), str(base_dir))
+        existing_cover: Path | None = None
+        if song.cover_path:
+            cand = Path(song.cover_path)
+            if not cand.is_absolute():
+                cand = base_dir / cand
+            if cand.is_file():
+                existing_cover = cand
+
+        cover_path = existing_cover
+        if cover_path is None:
+            cover_file = base_dir / "covers" / f"{stem}.png"
+            if qq_id and not song.cover_url:
+                try:
+                    match = qq_music_mod.get_song(qq_id)
+                    if match:
+                        song.cover_url = match["cover_url"]
+                except RuntimeError as exc:
+                    log(f"[QQ 音乐封面] {exc}")
+            cover_path = fetch_netease_cover(song, cover_file, size=800, force=False) if song.cover_url or not qq_id else None
+            if cover_path and cover_path.is_file():
+                song.cover_path = to_relative_path(str(cover_path), str(base_dir))
 
         raw_mp4 = base_dir / "raw" / f"{stem}_cover.mp4"
         compose_cover_video(

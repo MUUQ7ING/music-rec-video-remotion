@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from backend import download as download_mod
-from backend import overlay_assets, playlist_service
+from backend import audio_transitions, overlay_assets, playlist_service
 from backend import preprocess as preprocess_mod
 from backend.errors import ApiError
 from backend.settings import settings
@@ -193,6 +193,14 @@ def worker_render(output_name: Optional[str], grain: bool = False) -> None:
         sequence_name = str(playlist.get("output_sequence_name") or "music-rec-video")
         safe_name = download_mod.slug(output_name or sequence_name, "")
         out_file = out_dir / f"{safe_name}.mp4"
+        try:
+            audio_transitions.render_playlist_audio_transitions(
+                playlist,
+                settings.base_dir,
+                log_fn=tasks.log,
+            )
+        except Exception as exc:
+            tasks.log(f"音频过渡预渲染失败（将回退为等响度交叉淡化）: {exc}")
 
         env = remotion_env()
         node = shutil.which("node", path=env.get("PATH", "")) or "node"

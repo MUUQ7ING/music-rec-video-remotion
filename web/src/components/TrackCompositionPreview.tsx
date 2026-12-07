@@ -16,7 +16,8 @@ import { MonitorBeatReadout } from './RhythmStrip';
 import { Magnet, RotateCcw } from 'lucide-react';
 import { MonitorFullscreenKey } from './MonitorFullscreenKey';
 import { IconKey } from './ui/IconKey';
-import { fmtSec, parseSec } from '../utils/time';
+import { TactileButton } from './ui/TactileButton';
+import { fmtSec, formatEstimatedExportSize, parseSec } from '../utils/time';
 import { expandPlaylistSegments, getIntroFrames, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
 import { useAvailableOverlayAssets } from '../utils/overlayAssets';
 import type { PlaylistConfig } from '../../../remotion/src/types';
@@ -25,9 +26,9 @@ import { useStudioStore } from '../state/useStudioStore';
 import { IntroGlobalView } from '../views/IntroGlobalView';
 import { CueView } from '../views/CueView';
 import { StageFxView } from '../views/StageFxView';
+import type { FxScope } from './fx/FxRack';
 import { Bay } from './ui/Bay';
 import { PanelLegend } from './ui/PanelLegend';
-import { Segmented } from './ui/Segmented';
 
 function SequenceTimecode({ positionStore, fps }: {
   positionStore: ReturnType<typeof createExternalStore<number>>;
@@ -37,16 +38,21 @@ function SequenceTimecode({ positionStore, fps }: {
   return <>{fmtSec(position / fps)}</>;
 }
 
-export default function TrackCompositionPreview({ full = false, transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxDraft = null, hudDraft = null, songHudDraft = null, onFxDraftChange, previewRequest, onPreviewApplied, stagePreset }: {
+export default function TrackCompositionPreview({ full = false, inspectorTab = 'clip', transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxScope, onFxScopeChange, fxDraft = null, songFxDraft = null, clipFxDraft = null, hudDraft = null, songHudDraft = null, onFxDraftChange, previewRequest, onPreviewApplied, stagePreset }: {
   full?: boolean;
+  inspectorTab?: 'clip' | 'stage' | 'cue';
   stagePreset?: StagePresetController;
   previewRequest?: { frame: number };
   onPreviewApplied?: () => void;
   trackDraft?: StagePresetDraft | null;
+  fxScope?: FxScope;
+  onFxScopeChange?: (scope: FxScope) => void;
   fxDraft?: FxPreset | null;
+  songFxDraft?: FxPreset | null;
+  clipFxDraft?: FxPreset | null;
   hudDraft?: HudDraft | null;
   songHudDraft?: HudDraft | null;
-  onFxDraftChange?: (preset: FxPreset) => void;
+  onFxDraftChange?: (preset: FxPreset | null, target?: symbol, options?: { applied?: boolean; coalesceKey?: string }) => void;
   transportRef?: RefObject<PlayerRef | null>;
   initialSourceSec?: number;
   initiallyPlaying?: boolean;
@@ -65,7 +71,6 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
   const [sequenceLoop, setSequenceLoop] = useState(false);
   const [focusClipRequest, setFocusClipRequest] = useState(0);
   const [mixStore] = useState(() => createExternalStore<MixReading | null>(null));
-  const [inspectorTab, setInspectorTab] = useState<'clip' | 'stage' | 'cue'>('clip');
   const inspectorRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -79,7 +84,13 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
     (clip.overlays ?? []).flatMap(layer => layer.path ? [layer.path] : []))));
   const inputProps = useMemo(() => {
     const applyDrafts = (song: SongItem) => {
-      let nextSong = fxDraft ? applyFxToSong(song, song.clips?.length > 1 ? activeClipIdx : null, fxDraft) : song;
+      let nextSong = song;
+      if (songFxDraft || clipFxDraft) {
+        if (songFxDraft) nextSong = applyFxToSong(nextSong, null, songFxDraft);
+        if (clipFxDraft && nextSong.clips?.length > 1) nextSong = applyFxToSong(nextSong, activeClipIdx, clipFxDraft);
+      } else if (fxDraft) {
+        nextSong = applyFxToSong(nextSong, song.clips?.length > 1 && fxScope === 'clip' ? activeClipIdx : null, fxDraft);
+      }
       if (songHudDraft) nextSong = { ...nextSong, hud_style: songHudDraft.params };
       return applyStagePreset(nextSong, activeClipIdx, draft);
     };
@@ -115,7 +126,7 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
       })),
     };
     return { playlist: composition, mediaBaseUrl: '/api/composition-media' };
-  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxDraft, hudDraft, songHudDraft, available]);
+  }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxScope, fxDraft, songFxDraft, clipFxDraft, hudDraft, songHudDraft, available]);
   const fps = playlist.fps || 60;
   const segments = useMemo(() => {
     let frame = 0;
@@ -316,12 +327,11 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
           <div className="monitor-controls">
             {segments.length > 1 && (
               <>
-                <button
-                  type="button"
-                  className="beat-pill-trigger mono"
+                <TactileButton
+                  className="icon-key"
                   data-testid="align-all-junctions-btn"
                   aria-label="全部交接对拍"
-                  data-control-tooltip="将所有交接点对齐到前后两首歌的强拍（单次可撤销）"
+                  title="将所有交接点对齐到前后两首歌的强拍（单次可撤销）"
                   disabled={aligningAll}
                   onClick={async () => {
                     if (aligningAll) return;
@@ -333,9 +343,8 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                     }
                   }}
                 >
-                  <Magnet size={11} strokeWidth={2} aria-hidden="true" />
-                  <span>SYNC ALL</span>
-                </button>
+                  <Magnet size={16} strokeWidth={2} aria-hidden="true" />
+                </TactileButton>
                 <span className="monitor-controls-divider" aria-hidden="true" />
               </>
             )}
@@ -346,7 +355,18 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
           currentTime={<SequenceTimecode positionStore={positionStore} fps={fps} />}
           duration={fmtSec(frames / fps)}
           label={activeView === 'song' && chosen ? `SEQUENCE · Clip ${selectedSegmentIndex + 1}/${segments.length}` : 'SEQUENCE'}
-          telemetry={activeView === 'song' ? <MonitorBeatReadout /> : undefined}
+          telemetry={(
+            <span className="monitor-telemetry-group">
+              <span className="monitor-media-telemetry mono" data-testid="monitor-sequence-telemetry">
+                <span>{(playlist.songs || []).length} {(playlist.songs || []).length === 1 ? 'TRACK' : 'TRACKS'}</span>
+                <span>· {fps} FPS</span>
+                <span data-control-tooltip="预计导出 MP4 大小，实际大小取决于画面内容" data-testid="export-size-estimate">
+                  · ≈ {formatEstimatedExportSize(playlist)}
+                </span>
+              </span>
+              {activeView === 'song' ? <MonitorBeatReadout /> : null}
+            </span>
+          )}
           zoomReset={sequenceZoom ? (
             <button
               type="button"
@@ -420,18 +440,6 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
 
       <div className="full-inspector" data-testid="sequence-review-inspector">
         <ColumnDivider side="sequence" />
-        {activeView === 'song' && (
-          <Segmented<'clip' | 'stage' | 'cue'>
-            className="sequence-inspector-tabs"
-            value={inspectorTab}
-            onChange={setInspectorTab}
-            options={[
-              { value: 'clip', label: 'Clip & Copy', icon: 'file-text', testId: 'sequence-tab-clip', tooltip: '片段与推荐文案' },
-              { value: 'stage', label: 'Stage & FX', icon: 'sparkles', testId: 'sequence-tab-stage', tooltip: '舞台与特效' },
-              { value: 'cue', label: 'Entry & Cue', icon: 'arrow-left-right', testId: 'sequence-tab-cue', tooltip: '入场转场与衔接' },
-            ]}
-          />
-        )}
         <div className="song-inspector" ref={inspectorRef}>
           {activeView === 'intro' ? (
             <IntroGlobalView embedded onPreview={frame => player.current?.seekTo(frame)} />
@@ -444,6 +452,8 @@ export default function TrackCompositionPreview({ full = false, transportRef, in
                 player.current?.pause();
                 player.current?.seekTo(frame);
               }}
+              fxScope={fxScope}
+              onFxScopeChange={onFxScopeChange}
               fxDraft={fxDraft}
               onFxDraftChange={onFxDraftChange}
             />

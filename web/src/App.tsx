@@ -2,27 +2,30 @@ import { createPortal } from 'react-dom';
 import { ShortcutProvider, useShortcutActions } from './state/shortcuts';
 import { isPublicDemo } from './api/publicDemo';
 import { BatchTools } from './components/BatchDrawer';
-import { ConsoleToggle } from './components/ConsoleDrawer';
+import { ConsoleDrawer, ConsoleToggle } from './components/ConsoleDrawer';
 import { WorkbenchProject } from './components/ProjectSelector';
 import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
 import { WorkstationResize } from './components/WorkstationResize';
 import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
+import type { FxScope } from './components/fx/FxRack';
 import type { FxEdit, FxPreset } from './state/fxPreset';
+import type { VisualModifierId } from './types/studio';
 import { EditorSaveContext } from './state/editorSave';
 import type { HudDraft, HudScope } from './state/hudPreset';
 import { useStagePresetDraft } from './state/useStagePresetDraft';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
 import { ShortcutSettings } from './components/ShortcutSettings';
-import { DeckEditControls } from './components/DeckEditControls';
+import { DeckHistoryControls } from './components/DeckEditControls';
 import { Topbar } from './components/Topbar';
 import { TrackRack } from './components/TrackRack';
 import { IconKey } from './components/ui/IconKey';
+import { Segmented } from './components/ui/Segmented';
 import { Toast } from './components/ui/Toast';
 import { ControlTooltip } from './components/ui/ControlTooltip';
 import { StudioProvider, useHistoryState, useStudioStatus, useStudioStore } from './state/useStudioStore';
 import { useUnifiedHistory } from './state/useCompanionHistory';
-import { formatEstimatedExportSize, formatSongDuration } from './utils/time';
+import { formatSongDuration } from './utils/time';
 import { EmptyStateView } from './views/EmptyStateView';
 import { IntroGlobalView } from './views/IntroGlobalView';
 import { MonitorTrimView } from './views/MonitorTrimView';
@@ -62,7 +65,7 @@ function readHudOpen() {
   }
 }
 
-function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseCompanion, onCloseHud, children }: {
+function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseCompanion, onCloseHud, focusModifier, children }: {
   children: ReactNode;
   shellRef: RefObject<HTMLDivElement | null>;
   projected: boolean;
@@ -70,13 +73,16 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   hudHidden: boolean;
   onCloseCompanion: () => void;
   onCloseHud: () => void;
+  focusModifier?: { id: VisualModifierId; nonce: number } | null;
 }) {
   const [sequencePreview, setSequencePreview] = useState<{ frame: number }>();
+  const [sequenceInspectorTab, setSequenceInspectorTab] = useState<'clip' | 'stage' | 'cue'>('clip');
   const previewSequence = (frame: number) => {
     setSequencePreview({ frame });
     setFullEdit(true);
   };
   const [fxDrafts, setFxDrafts] = useState(() => new Map<symbol, FxEdit>());
+  const [fxScopeOverride, setFxScopeOverride] = useState<{ key: string; value: FxScope } | null>(null);
   const [hudScope, setHudScope] = useState<HudScope>('global');
   const [hudDrafts, setHudDrafts] = useState(() => new Map<symbol | null, HudDraft>());
   const {
@@ -90,6 +96,8 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     setActiveTab,
     activeSong,
     activeSongToken,
+    activeClip,
+    activeClipIdx,
     activeClips,
     fxSelection,
     commitEditorDrafts,
@@ -165,8 +173,32 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   const sequenceEdit = fullEdit && songs.length > 0;
   const stagePreset = useStagePresetDraft(fxSelection);
   const editingTrack = activeView === 'song' && activeSong;
-  const fxTarget = fxSelection?.clip ?? fxSelection?.song;
+  const multiClip = activeClips.length > 1;
+  const clipHasAnyOverride = Boolean(
+    multiClip && activeClip && (
+      activeClip.visual_effect != null ||
+      activeClip.visual_modifiers != null ||
+      activeClip.visual_params != null
+    ),
+  );
+  const fxScopeKey = `${activeSong?.song_id ?? activeIdx}:${activeClipIdx}:${multiClip ? 'multi' : 'single'}`;
+  const defaultFxScope: FxScope = multiClip && clipHasAnyOverride ? 'clip' : 'track';
+  const fxScope: FxScope = multiClip
+    ? (fxScopeOverride?.key === fxScopeKey ? fxScopeOverride.value : defaultFxScope)
+    : 'track';
+  const setFxScope = useCallback((next: FxScope) => {
+    setFxScopeOverride({ key: fxScopeKey, value: next });
+  }, [fxScopeKey]);
+  const effectiveFxSelection = useMemo(
+    () => (fxSelection
+      ? { song: fxSelection.song, clip: fxScope === 'clip' ? fxSelection.clip : null }
+      : null),
+    [fxSelection, fxScope],
+  );
+  const fxTarget = effectiveFxSelection?.clip ?? effectiveFxSelection?.song;
   const fxDraft = fxTarget ? fxDrafts.get(fxTarget)?.preset ?? null : null;
+  const songFxDraft = fxSelection?.song ? fxDrafts.get(fxSelection.song)?.preset ?? null : null;
+  const clipFxDraft = fxSelection?.clip ? fxDrafts.get(fxSelection.clip)?.preset ?? null : null;
   const setFxDraft = useCallback((
     preset: FxPreset | null,
     target = fxTarget,
@@ -174,7 +206,15 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   ) => {
     if (!target) return;
     const current = fxDraftsRef.current;
-    const selection = current.get(target)?.selection ?? (target === fxTarget ? fxSelection : null);
+    const selection = current.get(target)?.selection ?? (
+      target === fxTarget
+        ? effectiveFxSelection
+        : fxSelection && target === fxSelection.clip
+          ? fxSelection
+          : fxSelection && target === fxSelection.song
+            ? { song: fxSelection.song, clip: null }
+            : null
+    );
     if ((!preset && !current.has(target)) || (preset && !selection)) {
       if (options?.applied) pruneDraftHistory('fx:');
       return;
@@ -190,7 +230,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
       const key = options?.coalesceKey ? `fx:${String(target)}:${options.coalesceKey}` : undefined;
       recordDraftChange(current, hudDraftsRef.current, next, hudDraftsRef.current, key);
     }
-  }, [fxSelection, fxTarget, pruneDraftHistory, recordDraftChange]);
+  }, [effectiveFxSelection, fxSelection, fxTarget, pruneDraftHistory, recordDraftChange]);
   const globalHudDraft = hudDrafts.get(null) ?? null;
   const songHudDraft = activeSongToken ? hudDrafts.get(activeSongToken) ?? null : null;
   const hudDraftKey = hudScope === 'song' && activeSongToken ? activeSongToken : null;
@@ -287,7 +327,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
 
   const workstation = (
     <div key="workstation-shell" ref={shellRef} className="shell">
-      <Topbar />
+      <Topbar fullEdit={fullEdit} onFullEditChange={setFullEdit} />
 
       <div className="workspace">
         <TrackRack followSelection={sequenceEdit} />
@@ -315,35 +355,44 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
               </div>
             )}
 
-            {sequenceEdit ? (
-              <div className="deck-bar-right mono">
-                <span>{songs.length} {songs.length === 1 ? 'TRACK' : 'TRACKS'}</span>
-                <span>· {playlist.fps || 60} FPS</span>
-                <span title="预计导出 MP4 大小，实际大小取决于画面内容" data-testid="export-size-estimate">
-                  · ≈ {formatEstimatedExportSize(playlist)}
-                </span>
-              </div>
-            ) : editingTrack && (
-              <div className="deck-bar-right mono">
-                <span>
-                  {activeSong.has_file && activeSong.file_size_mb
-                    ? `${activeSong.file_size_mb}MB`
-                    : 'NO MEDIA'}
-                </span>
-                {activeSong.has_normalized ? <span>· -14 LUFS</span> : null}
-                {activeClips.length > 1 ? <span>· {activeClips.length} CLIPS</span> : null}
-              </div>
-            )}
-
-            <DeckEditControls fullEdit={fullEdit} onFullEditChange={setFullEdit} />
+            <div className="deck-edit-controls" role="group" aria-label="Edit controls">
+              {sequenceEdit ? (
+                activeView !== 'intro' && (
+                  <Segmented<'clip' | 'stage' | 'cue'>
+                    className="sequence-inspector-tabs deck-panel-tabs"
+                    value={sequenceInspectorTab}
+                    onChange={setSequenceInspectorTab}
+                    options={[
+                      { value: 'clip', label: 'Clip & Copy', icon: 'file-text', testId: 'sequence-tab-clip', tooltip: '片段与推荐文案' },
+                      { value: 'stage', label: 'Stage & FX', icon: 'sparkles', testId: 'sequence-tab-stage', tooltip: '舞台与特效' },
+                      { value: 'cue', label: 'Entry & Cue', icon: 'arrow-left-right', testId: 'sequence-tab-cue', tooltip: '入场转场与衔接' },
+                    ]}
+                  />
+                )
+              ) : editingTrack ? (
+                <Segmented
+                  className="track-panel-tabs deck-panel-tabs"
+                  value={activeTab}
+                  onChange={setActiveTab}
+                  options={[
+                    { value: 'source', label: 'Source', icon: 'folder', tooltip: '素材与曲目来源', testId: 'tab-source' },
+                    { value: 'trim', label: 'Lyrics & Copy', icon: 'file-text', tooltip: '歌词与推荐文案', testId: 'tab-trim' },
+                    { value: 'stage', label: 'Stage & FX', icon: 'sparkles', tooltip: '画面舞台与 FX 特效', testId: 'tab-stage' },
+                    { value: 'cue', label: 'Entry & Cue', icon: 'arrow-left-right', tooltip: '入场转场与衔接', testId: 'tab-cue' },
+                    { value: 'overlays', label: 'Overlays', icon: 'layers', tooltip: '叠加素材与背景模糊', testId: 'tab-overlays' },
+                  ]}
+                />
+              ) : null}
+              <DeckHistoryControls />
+            </div>
           </div>
           {sequenceEdit ? (
-            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full stagePreset={stagePreset} previewRequest={sequencePreview} onPreviewApplied={() => setSequencePreview(undefined)} fxDraft={fxDraft} hudDraft={globalHudDraft} songHudDraft={songHudDraft} onFxDraftChange={setFxDraft} /></Suspense>
+            <Suspense fallback={<p>Loading sequence preview…</p>}><TrackCompositionPreview full inspectorTab={sequenceInspectorTab} stagePreset={stagePreset} previewRequest={sequencePreview} onPreviewApplied={() => setSequencePreview(undefined)} fxScope={fxScope} onFxScopeChange={setFxScope} fxDraft={fxDraft} songFxDraft={songFxDraft} clipFxDraft={clipFxDraft} hudDraft={globalHudDraft} songHudDraft={songHudDraft} onFxDraftChange={setFxDraft} /></Suspense>
           ) : songs.length === 0 && activeView !== 'intro' ? (
             <EmptyStateView />
           ) : activeView === 'intro' ? (
             <IntroGlobalView onPreview={previewSequence} />
-          ) : activeSong ? <MonitorTrimView stagePreset={stagePreset} onSequencePreview={previewSequence} fxDraft={fxDraft} hudDraft={globalHudDraft} songHudDraft={songHudDraft} onFxDraftChange={setFxDraft} /> : null}
+          ) : activeSong ? <MonitorTrimView stagePreset={stagePreset} onSequencePreview={previewSequence} fxScope={fxScope} onFxScopeChange={setFxScope} fxDraft={fxDraft} songFxDraft={songFxDraft} clipFxDraft={clipFxDraft} hudDraft={globalHudDraft} songHudDraft={songHudDraft} onFxDraftChange={setFxDraft} /> : null}
         </main>
       </div>
 
@@ -388,9 +437,12 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
           <FxCompanion
             onSequencePreview={previewSequence}
             hidden={companionHidden}
+            scope={fxScope}
+            onScopeChange={setFxScope}
             draft={fxDraft}
             onDraft={setFxDraft}
             onClose={onCloseCompanion}
+            focusModifier={focusModifier}
           />
         </Suspense>
       )}
@@ -408,6 +460,7 @@ function WorkbenchTasks() {
     <div className="workbench-control-group" role="group" aria-label="Tasks">
       {!isPublicDemo && <BatchTools />}
       <ConsoleToggle />
+      <ConsoleDrawer />
       {active && (
         <span
           className="workbench-task-progress"
@@ -466,6 +519,7 @@ export function App() {
       return;
     }
   }, []);
+  const [focusModifier, setFocusModifier] = useState<{ id: VisualModifierId; nonce: number } | null>(null);
   useEffect(() => {
     const query = window.matchMedia(desktopViewport);
     const onResize = () => {
@@ -475,7 +529,11 @@ export function App() {
     const onFullscreen = () => {
       if (document.fullscreenElement) setView('flat');
     };
-    const onOpenFxCompanion = () => setCompanionVisible(true);
+    const onOpenFxCompanion = (event: Event) => {
+      setCompanionVisible(true);
+      const modifierId = (event as CustomEvent<{ modifierId?: VisualModifierId }>).detail?.modifierId;
+      if (modifierId) setFocusModifier({ id: modifierId, nonce: Date.now() });
+    };
     window.addEventListener('mrv:open-fx-companion', onOpenFxCompanion);
     query.addEventListener('change', onResize);
     document.addEventListener('fullscreenchange', onFullscreen);
@@ -497,6 +555,7 @@ export function App() {
           hudHidden={view !== 'flat' || !hudOpen}
           onCloseCompanion={() => setCompanionVisible(false)}
           onCloseHud={() => setHudVisible(false)}
+          focusModifier={focusModifier}
         >
           <section className="workbench-top-controls" data-testid="workbench-top-controls" aria-label="Workbench controls">
             <WorkbenchProject />

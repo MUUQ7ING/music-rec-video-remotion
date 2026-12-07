@@ -1,5 +1,7 @@
 * {
   box-sizing: border-box;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 html,
@@ -20,27 +22,9 @@ body,
 }
 
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: var(--radius-control);
-}
-
-.shell,
-.shell * {
-  scrollbar-width: none;
-}
-
-.shell::-webkit-scrollbar,
-.shell *::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
 
 .mono {

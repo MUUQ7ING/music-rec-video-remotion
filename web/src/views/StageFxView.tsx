@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { FxRack } from '../components/fx/FxRack';
+import { FxRack, type FxScope } from '../components/fx/FxRack';
 import { Bay } from '../components/ui/Bay';
 import { PanelLegend } from '../components/ui/PanelLegend';
 import type { FxPreset } from '../state/fxPreset';
@@ -15,6 +15,8 @@ export function StageFxView({
   onDraftChange,
   onPointerApply,
   onModifierApply,
+  fxScope,
+  onFxScopeChange,
   fxDraft,
   onFxDraftChange,
 }: {
@@ -26,8 +28,10 @@ export function StageFxView({
   onPointerApply?: () => void;
   onModifierApply?: () => void;
   onSequencePreview?: (frame: number) => void;
+  fxScope?: FxScope;
+  onFxScopeChange?: (scope: FxScope) => void;
   fxDraft?: FxPreset | null;
-  onFxDraftChange?: (preset: FxPreset) => void;
+  onFxDraftChange?: (preset: FxPreset | null, target?: symbol, options?: { applied?: boolean; coalesceKey?: string }) => void;
 }) {
   const { activeSong } = useStudioStore();
   if (!activeSong) return null;
@@ -49,6 +53,8 @@ export function StageFxView({
               onDraftChange={onDraftChange}
               onPointerApply={onPointerApply}
               onModifierApply={onModifierApply}
+              fxScope={fxScope}
+              onFxScopeChange={onFxScopeChange}
               fxDraft={fxDraft}
               onFxDraftChange={onFxDraftChange}
             />

@@ -10,14 +10,14 @@
   :root,
   [data-theme="light"] {
     --surface-shell: #eeeeec;
-    --surface-panel: #e6e6e4;
+    --surface-panel: #eeeeec;
     --surface-well: #e3e3e1;
     --surface-line: rgb(0 0 0 / 12%);
   }
 
   [data-theme="dark"] {
     --surface-shell: #0b0b0b;
-    --surface-panel: #111111;
+    --surface-panel: #0b0b0b;
     --surface-well: #080808;
     --surface-line: #222222;
   }

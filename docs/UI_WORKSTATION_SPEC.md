@@ -49,23 +49,25 @@
 - 底部：就绪计数 + 新增曲目 `+` 图标键。
 
 ### 3.2 中间 Monitor + TAPE
+- **顶栏（Topbar）**：左侧品牌铭牌 `MRV-02`；右侧依次为 **单曲 / 序列模式切换开关**（`Track Edit / Sequence Edit`）→ `SAVE` → `Studio` → `MP4`。
+- **曲目命令栏（`.deck-command-bar`）**：左侧为曲目编号、歌名、歌手与时长；右侧为 **右侧 Inspector 的 5 个（单曲）/ 3 个（序列）纯图标 Tab 栏** + **撤销 / 重做（↶ ↷）**。
 - **Monitor 标题栏**：左侧仅放 `MONITOR`；右侧为片段胶囊区（`clip-list` + `+` / 删除）| `FX` 预览切换 | 全屏键（Sequence 模式右侧为 `SYNC ALL` | 全屏键）。
 - **Monitor OLED 屏顶栏（`.screen-bar`）**：
   - 左侧：当前时间 / 总时长。
-  - 右侧：未保存预览横幅（`✓ / ×`）→ 缩放复位胶囊（`Nx ↻`）→ **OLED 节拍与调性读数（`128.0 BPM · 8B`，`MonitorBeatReadout`）** → 模式与片段编号（`SOURCE / FX / SEQUENCE · Clip i/n`）。
+  - 右侧：未保存预览横幅（`✓ / ×`）→ 缩放复位胶囊（`Nx ↻`）→ **媒体遥测读数（`7.26MB · -14 LUFS` / `N TRACKS · 60 FPS · ≈ XXMB`）** → **OLED 节拍与调性读数（`128.0 BPM · 8B`，`MonitorBeatReadout`）** → 模式与片段编号（`SOURCE / FX / SEQUENCE · Clip i/n`）。
 - **TAPE 区域**：
   - 波形 + 顶部橙色 `▼` 高潮标记（与 HOOK 1-to-1 对应）+ 底部绿色 `▲` 节拍标记（仅缩放后在选中片段内显示，大三角 = 强拍，小三角 = 普通拍）。
   - Sequence 模式按 `revealFrame` 切分相邻波形与节拍，并绘制真实转场斜纹带与对拍竖线（绿实线 = 已对齐 ±35ms，琥珀虚线 = 未对齐）；下方 `sequence-junction-bar` 恒定高度 `22px`（禁止卸载或折行导致缩放跳动）。
   - 传输栏：播放 / 循环 / 片段聚焦 / 强拍吸附（磁铁）+ `IN / OUT` 时间读数与 `I / O` 打点键。
 
-### 3.3 右侧 Inspector（单曲 5 Tab / 序列 3 Tab）
+### 3.3 右侧 Inspector（单曲 5 Tab / 序列 3 Tab，Tab 栏已上移至曲目命令栏右侧）
 所有 Tab 均采用 `<Segmented>` **纯图标 + 中文悬浮气泡**：
 1. **Source（`folder`）**：`TRACK DETAILS`（基础元数据）→ `INPUT SOURCE`（`Video URL / Cover Video / Local File` 纯图标切换 + `ALL / BILI / YT`）→ `MEDIA STATUS`。
 2. **Lyrics & Copy（`file-text`）**：`LYRICS`（逐行跳转 + 对齐到播放头）→ `OFFSET`（旋钮 + `− / + / 0` + 魔棒图标 DTW 自动对齐）→ `COPY`（`AUTO / MANUAL`）。
 3. **Stage & FX（`sparkles`）**：`LOOK`（`VISUAL STAGE` 编码器 + `MODIFIERS` 三组矩阵）。
 4. **Entry & Cue（`arrow-left-right`）**：
    - `RHYTHM & HOOK`：BPM 输入与置信度、`÷2 / ×2 / +0.5 / ↻`、HOOK 下拉选择；
-   - `ENTRY & CUE`：`TRANSITION` 编码器 + **`SYNC IN` / `SYNC OUT` / `CUE`** + Black Interlude / Cue Warning / Audio Fade。
+   - `ENTRY & CUE`：`TRANSITION` 编码器 + **`SYNC IN` / `SYNC OUT` / `CUE`** + **`AUDIO MIX`**（音频过渡模式与预渲染）+ Black Interlude / Cue Warning / Audio Fade。
 5. **Overlays（`layers`）**：`OVERLAYS`（标题栏右侧同行放置「添加模糊 / 上传素材 / 保存」三个图标键）+ 时间轴 + 属性编辑。
 
 ---
@@ -74,6 +76,8 @@
 1. **立体键帽阴影裁切**：任何包含 `TactileButton` / `.clip-pill` 且需要 `overflow-x: auto` 的横向滚动容器，必须使用「正 padding + 等量负 margin」（如 `padding: 4px 6px 6px 4px; margin: -4px -6px -6px -4px;`），防止立体阴影被裁成直角。
 2. **`.print-legend` 点击穿透**：浅色主题 `.print-legend` 仅用于纯展示标题文字（自带 `pointer-events: none`），禁止包裹可点击按钮；`workstation-print.css` 已对 `.print-legend :is(button, a, input, select)` 兜底 `pointer-events: auto`。
 3. **固定高度防跳动**：随缩放/筛选显隐的工具条（如 `sequence-junction-bar`、`tape-readout`）必须保持固定高度，不得在渲染中条件卸载导致上方 Monitor 跳动。
+4. **全局隐藏原生滚动条**：主工作台（`.shell`）、HUD / FX 两个副机台（`.hud-companion` / `.fx-companion`）、弹窗、抽屉与内部列表一律隐藏原生滚动条（`scrollbar-width: none; -ms-overflow-style: none;` 与 `::-webkit-scrollbar { display: none; }`），禁止再设置 `scrollbar-width: thin` 或 `scrollbar-gutter: stable`，同时保留滚轮与触控板滚动。
+5. **工作区按钮统一等高**：三栏工作区（左栏 Track Rack、中栏 Monitor 工具条与传输栏、右栏 Inspector）内所有方形图标键与同行按钮一律统一为 `var(--key-h-s)`（`28px`），仅顶栏（Topbar）主操作键保持 `var(--key-h-m)`（`32px`）。
 
 ---
 

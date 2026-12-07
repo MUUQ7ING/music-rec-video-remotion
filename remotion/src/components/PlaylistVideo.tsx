@@ -28,6 +28,11 @@ import { LightLeakOverlay } from './LightLeakOverlay';
 import { PagedCopy } from './IntroCard';
 import { SongSegment } from './SongSegment';
 import { TransitionSfxLayer } from './TransitionSfxLayer';
+import {
+  AudioTransitionLayer,
+  resolvePlaylistAudioJunctions,
+  useAudioTransitionManifest,
+} from './AudioTransitionLayer';
 
 const BlackInterlude: React.FC<{ text?: string; fadeFrames: number; holdFrames: number }> = ({
   text,
@@ -158,6 +163,18 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
     () => expandPlaylistSegments(playlist, fps),
     [playlist, fps],
   );
+  const needsAudioManifest = useMemo(() => {
+    const globalAudio = playlist.transition?.audio_style ?? 'equal_power';
+    if (globalAudio !== 'equal_power' && globalAudio !== 'beat_cut') return true;
+    return (playlist.songs || []).some(
+      (s) => s.audio_transition && s.audio_transition !== 'inherit' && s.audio_transition !== 'equal_power' && s.audio_transition !== 'beat_cut',
+    );
+  }, [playlist]);
+  const audioManifest = useAudioTransitionManifest(mediaBaseUrl, needsAudioManifest);
+  const { junctions: audioJunctions, cuesBySegment: audioCuesBySegment } = useMemo(
+    () => resolvePlaylistAudioJunctions(segments, playlist, fps, audioManifest, mediaBaseUrl),
+    [segments, playlist, fps, audioManifest, mediaBaseUrl],
+  );
   const beatRevealFrames = useMemo(
     () =>
       segments
@@ -216,7 +233,8 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                     playlistHud={playlist.hud_style}
                     audioInFrames={seg.audioInFrames}
                     audioOutFrames={seg.audioOutFrames}
-                    bassSwap={Boolean(playlist.transition?.bass_swap)}
+                    audioTransitionCue={audioCuesBySegment.get(flatIdx)}
+                    bassSwap={Boolean(playlist.transition?.bass_swap) && !audioCuesBySegment.get(flatIdx)?.inHasAsset && !audioCuesBySegment.get(flatIdx)?.outHasAsset}
                     bassSwapOutFrame={
                       seg.revealFrame !== null &&
                       flatIdx < segments.length - 1 &&
@@ -294,6 +312,11 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
         playlist={playlist}
         fps={fps}
         mediaBaseUrl={mediaBaseUrl}
+      />
+      <AudioTransitionLayer
+        junctions={audioJunctions}
+        fps={fps}
+        meterMix={meterMix}
       />
     </AbsoluteFill>
   );

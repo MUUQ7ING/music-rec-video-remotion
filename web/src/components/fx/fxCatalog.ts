@@ -1,6 +1,5 @@
 /**
- * 画面栏修饰器目录（分组、依赖、互斥规则）。
- * 本轮仅给画面栏（FxRack）使用，不修改 FxCompanion.tsx；副机轮次再合并。
+ * 画面栏（FxRack）与 FX 副机（FxCompanion）共用的修饰器目录（分组、依赖、互斥规则）。
  */
 import { VISUAL_EFFECT_OPTIONS, VISUAL_MODIFIER_OPTIONS, type VisualEffectMode, type VisualModifierId } from '../../types/studio';
 
@@ -21,7 +20,6 @@ export interface ModifierCatalogGroup {
   ids: readonly VisualModifierId[];
 }
 
-/** 与 FxCompanion.tsx 中的 modifierGroups 保持同样的 3 组（副机轮次再合并）。 */
 export const FX_MODIFIER_GROUPS: readonly ModifierCatalogGroup[] = [
   {
     id: 'texture',

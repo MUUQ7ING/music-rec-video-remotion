@@ -1,5 +1,5 @@
 import { useEditorSave } from '../state/editorSave';
-import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, Crosshair, Download, RotateCcw, Save, Unlink, Upload, X } from 'lucide-react';
 import {
   defaultVisualParams,
@@ -10,15 +10,21 @@ import { LYRIC_GLOW_DEFAULT, LYRIC_GLOW_MAX, LYRIC_GLOW_MIN, resolveIncomingStyl
 import { canDecodeAudioUrl } from '../../../remotion/src/utils/audioSources';
 import {
   VISUAL_EFFECT_OPTIONS,
-  VISUAL_MODIFIER_OPTIONS,
   type VisualModifierId,
 } from '../types/studio';
 import { parseFxPreset, readFxPreset, type FxPreset } from '../state/fxPreset';
 import { usePlaylistSegments } from '../state/usePlaylistSegments';
 import { useStudioStore } from '../state/useStudioStore';
 import { downloadJsonFile, useFloatingPanel } from './useFloatingPanel';
+import {
+  FX_MODIFIER_CATALOG,
+  FX_MODIFIER_GROUPS,
+  getModifierAvailability,
+} from './fx/fxCatalog';
+import type { FxScope } from './fx/FxRack';
 import { FxMenuReadout } from './ui/FxMenuReadout';
 import { RotaryKnob } from './ui/RotaryKnob';
+import { Segmented } from './ui/Segmented';
 import { TactileButton } from './ui/TactileButton';
 import '../styles/fx-companion.css';
 
@@ -46,16 +52,22 @@ const glowModifiers: VisualModifierId[] = [
   'neon_ribbons',
 ];
 
-const modifierGroups: Array<{ title: string; ids: VisualModifierId[] }> = [
-  { title: 'SURFACE & MOTION', ids: ['beat_pulse', 'float_3d', 'glitch', 'retro_crt', 'vinyl_sleeve'] },
-  {
-    title: 'AUDIO VISUALIZER',
-    ids: ['spectrum_terrain', 'waveform_aura', 'cyber_hud', 'radial_spectrum', 'led_vu_matrix', 'neon_ribbons'],
-  },
-  { title: 'ATMOSPHERE & TYPE', ids: ['background_particles', 'grid_background', 'flow_lyrics'] },
-];
-
-const modifierById = new Map(VISUAL_MODIFIER_OPTIONS.map(option => [option.id, option]));
+const modifierCardId: Record<VisualModifierId, string> = {
+  beat_pulse: 'beat_pulse',
+  float_3d: 'float_3d',
+  glitch: 'glitch',
+  retro_crt: 'retro_crt',
+  vinyl_sleeve: 'vinyl_spin',
+  spectrum_terrain: 'spectrum_terrain',
+  waveform_aura: 'waveform_aura',
+  cyber_hud: 'audio_master',
+  radial_spectrum: 'vinyl_spin',
+  led_vu_matrix: 'led_vu_matrix',
+  neon_ribbons: 'neon_ribbons',
+  background_particles: 'background_particles',
+  grid_background: 'grid_background',
+  flow_lyrics: 'flow_lyrics',
+};
 
 const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'ivory' | 'blue' | 'orange' | 'green' }> = {
   cover_x: { label: '横向', unit: '%', tone: 'ivory' },
@@ -98,15 +110,27 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   wave_style: { label: '波形形态', unit: '', tone: 'blue' },
 };
 
-export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview }: {
+export function FxCompanion({
+  hidden,
+  scope = 'track',
+  onScopeChange,
+  draft,
+  onDraft,
+  onClose,
+  onSequencePreview,
+  focusModifier,
+}: {
   hidden: boolean;
+  scope?: FxScope;
+  onScopeChange?: (scope: FxScope) => void;
   draft: FxPreset | null;
   onDraft: (preset: FxPreset | null, target?: symbol, options?: { applied?: boolean; coalesceKey?: string }) => void;
   onClose?: () => void;
   onSequencePreview: (frame: number) => void;
+  focusModifier?: { id: VisualModifierId; nonce: number } | null;
 }) {
   const {
-    activeSong, activeClip, activeClipIdx, activeIdx, activeBeatMap, playlist, fxSelection, applyFxPreset, isSaving,
+    activeSong, activeClip, activeClips, activeClipIdx, activeIdx, activeBeatMap, playlist, fxSelection, applyFxPreset, isSaving,
     loadingLyrics, lyricsLines, updateActiveSongField,
   } = useStudioStore();
   const { save: saveEditor } = useEditorSave();
@@ -123,8 +147,19 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
     minHeight: MIN_HEIGHT,
   });
 
-  const target = fxSelection?.clip ?? fxSelection?.song;
-  const preset = activeSong ? draft ?? readFxPreset(activeSong, activeClip) : null;
+  const multiClip = activeClips.length > 1;
+  const isClipScope = multiClip && scope === 'clip';
+  const target = isClipScope ? (fxSelection?.clip ?? fxSelection?.song) : fxSelection?.song;
+  const preset = activeSong ? draft ?? readFxPreset(activeSong, isClipScope ? activeClip : null) : null;
+
+  useEffect(() => {
+    if (!focusModifier || hidden) return;
+    const cardId = modifierCardId[focusModifier.id];
+    const card = asideRef.current?.querySelector<HTMLDetailsElement>(`[data-testid="fx-card-${cardId}"]`);
+    if (!card) return;
+    card.open = true;
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [focusModifier, hidden, asideRef]);
   const media = activeSong?.has_normalized ? activeSong.normalized_path
     : activeSong?.has_file ? activeSong.file_path : activeSong?.has_audio ? activeSong.audio_path : '';
   const hasAudio = canDecodeAudioUrl(media);
@@ -154,20 +189,23 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
     onDraft(next, key, coalesceKey ? { coalesceKey } : undefined);
   };
 
-  const save = async (scope: 'song' | 'clip' | 'inherit') => {
+  const save = async (applyScope: 'song' | 'clip' | 'inherit') => {
     if (!fxSelection || !target || !preset || groupBusy) return;
     setPending(true);
     setFeedback(null);
     try {
       const ok = await applyFxPreset({
         song: fxSelection.song,
-        clip: scope === 'song' ? null : fxSelection.clip,
-      }, scope === 'inherit' ? null : preset);
-      if (ok) onDraft(null, target, { applied: true });
+        clip: applyScope === 'song' ? null : fxSelection.clip,
+      }, applyScope === 'inherit' ? null : preset);
+      if (ok) {
+        const clearTarget = applyScope === 'inherit' ? (fxSelection.clip ?? target) : target;
+        onDraft(null, clearTarget, { applied: true });
+      }
       setFeedback({
         target,
         text: ok
-          ? scope === 'inherit' ? '已跟随曲目' : scope === 'clip' ? '已应用到片段' : '已应用到曲目'
+          ? applyScope === 'inherit' ? '已跟随曲目' : applyScope === 'clip' ? '已应用到片段' : '已应用到曲目'
           : '保存失败，可以重试',
       });
     } finally {
@@ -370,9 +408,30 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
         </header>
         <div className="fx-companion-display">
           <strong>{activeSong?.title || 'NO TRACK'}</strong>
-          <span>{target ? fxSelection?.clip ? `CLIP ${activeClipIdx + 1} · ${clipOverride ? 'CUSTOM' : 'INHERIT'}` : 'TRACK' : 'SELECT TRACK'}</span>
+          <span>
+            {!target
+              ? 'SELECT TRACK'
+              : isClipScope
+                ? `CLIP ${activeClipIdx + 1} · ${clipOverride ? 'CUSTOM' : 'INHERIT'}`
+                : multiClip && clipOverride
+                  ? `TRACK · CLIP ${activeClipIdx + 1} CUSTOM`
+                  : 'TRACK'}
+          </span>
           {draft && <span className="fx-companion-draft">PREVIEW · UNSAVED</span>}
         </div>
+        {multiClip && onScopeChange && (
+          <div className="fx-companion-scope-bar" data-testid="fx-companion-scope-bar">
+            <Segmented<FxScope>
+              size="s"
+              value={scope}
+              onChange={onScopeChange}
+              options={[
+                { value: 'track', label: 'TRACK', tooltip: '作用于整首曲目', testId: 'fx-companion-scope-track' },
+                { value: 'clip', label: `CLIP ${activeClipIdx + 1}`, tooltip: `仅覆盖当前片段 ${activeClipIdx + 1}`, testId: 'fx-companion-scope-clip' },
+              ]}
+            />
+          </div>
+        )}
         {preset && (
           <div className="fx-companion-preset">
             <RotaryKnob
@@ -423,23 +482,31 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
         <>
           <div className="fx-companion-rack">
             <div className="fx-companion-matrix" aria-label="修饰器">
-              {modifierGroups.map(section => (
-                <div key={section.title} className="fx-companion-matrix-group">
+              {FX_MODIFIER_GROUPS.map(section => (
+                <div key={section.id} className="fx-companion-matrix-group">
                   <span className="fx-companion-matrix-label">{section.title}</span>
                   <div className="fx-companion-modifiers">
                     {section.ids.map(id => {
-                      const mod = modifierById.get(id);
+                      const mod = FX_MODIFIER_CATALOG[id];
                       if (!mod) return null;
                       const isOn = has(id);
+                      const availability = getModifierAvailability(id, {
+                        hasAudio,
+                        effectiveVisualEffect: effect,
+                        activeModifiers: enabledModifiers,
+                      });
+                      const tooltip = availability.disabled && availability.reason
+                        ? `${mod.label} (${mod.code}) · ${availability.reason}`
+                        : `${isOn ? '关闭' : '开启'} ${mod.label} (${mod.code})`;
                       return (
                         <TactileButton
                           key={id}
                           size="xs"
                           className="fx-mod-chip"
                           aria-pressed={isOn}
-                          aria-label={mod.label}
-                          title={mod.label}
-                          disabled={groupBusy}
+                          aria-label={availability.disabled && availability.reason ? `${mod.label}（${availability.reason}）` : mod.label}
+                          title={tooltip}
+                          disabled={groupBusy || availability.disabled}
                           onClick={() => edit({
                             ...preset,
                             visual_modifiers: isOn
@@ -447,7 +514,7 @@ export function FxCompanion({ hidden, draft, onDraft, onClose, onSequencePreview
                               : [...preset.visual_modifiers, id],
                           })}
                         >
-                          <span className={isOn ? 'te-led accent' : 'te-led off'} aria-hidden="true" />
+                          <span className={isOn && !availability.disabled ? 'te-led accent' : 'te-led off'} aria-hidden="true" />
                           <span>{mod.code}</span>
                         </TactileButton>
                       );

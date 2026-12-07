@@ -68,6 +68,7 @@
 .workbench-top-controls .project-key { flex: none; }
 
 .shell .topbar .topbar-right { gap: 6px; }
+.shell .topbar .topbar-right > .edit-mode-keys { margin-inline-start: 0; margin-inline-end: 4px; }
 .shell .topbar .topbar-right > .studio-key { margin-inline-start: 0; }
 
 .shell .deck-command-bar {
@@ -101,6 +102,16 @@
 }
 
 .deck-edit-controls { gap: 8px; }
+.deck-panel-tabs [role="tablist"] {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  gap: 2px;
+}
+.deck-panel-tabs [role="tab"] {
+  min-width: 30px;
+  padding-inline: 7px;
+}
 .deck-history { gap: 3px; }
 
 .deck-history .te-btn:disabled { opacity: 0.45; }
@@ -142,7 +153,7 @@
   --bottom-key-inset: 10px;
 }
 
-.shell :is(.workspace, .topbar) .te-btn.icon-key:not(.output-key, :has(.icon-key-readout)) {
+.shell .topbar .te-btn.icon-key:not(.output-key, :has(.icon-key-readout)) {
   inline-size: var(--key-h-m);
   min-inline-size: var(--key-h-m);
   block-size: var(--key-h-m);
@@ -151,14 +162,22 @@
   flex: none;
 }
 
-.shell .workspace .clip-strip :is(.clip-pill, .te-btn.icon-key) {
-  block-size: var(--key-h-s);
-  min-block-size: var(--key-h-s);
-}
-
-.shell .workspace .clip-strip .te-btn.icon-key {
+.shell .workspace .te-btn.icon-key:not(.output-key, :has(.icon-key-readout)),
+.shell .workspace .clip-strip .te-btn.icon-key,
+.shell .song-inspector .te-btn.icon-key:not(.output-key, :has(.icon-key-readout)),
+.shell .song-inspector .te-btn-xs.icon-key,
+.shell .song-inspector .te-btn-sm.icon-key {
   inline-size: var(--key-h-s);
   min-inline-size: var(--key-h-s);
+  block-size: var(--key-h-s);
+  min-block-size: var(--key-h-s);
+  padding: 0;
+  flex: none;
+}
+
+.shell .workspace .clip-strip .clip-pill {
+  block-size: var(--key-h-s);
+  min-block-size: var(--key-h-s);
 }
 
 .shell :is(.monitor-controls, .transport-btns, .deck-history) {
@@ -212,14 +231,14 @@
 }
 
 .shell .rack .rack-width-key {
-  width: var(--key-h-m);
-  min-width: var(--key-h-m);
-  height: var(--key-h-m);
-  min-height: var(--key-h-m);
+  width: var(--key-h-s);
+  min-width: var(--key-h-s);
+  height: var(--key-h-s);
+  min-height: var(--key-h-s);
   padding: 0;
 }
 
-.shell .deck-edit-controls .edit-mode-keys [role='tab'] {
+.shell :is(.topbar, .deck-edit-controls) .edit-mode-keys [role='tab'] {
   flex: 0 0 44px;
   min-width: 44px;
   height: var(--key-h-m);
@@ -228,7 +247,7 @@
 }
 
 .shell .track-editor-grid .lyric-row {
-  grid-template-columns: auto minmax(0, 1fr) var(--key-h-m);
+  grid-template-columns: auto minmax(0, 1fr) var(--key-h-s);
 }
 
 @media (min-width: 1061px) {

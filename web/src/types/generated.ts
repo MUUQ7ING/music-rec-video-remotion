@@ -60,6 +60,7 @@ export interface TransitionConfig {
   video_beats?: number | null;
   audio_beats?: number | null;
   bass_swap: boolean;
+  audio_style: 'auto' | 'equal_power' | 'echo_out' | 'filter_sweep' | 'bass_swap' | 'beat_cut';
   sfx: 'none' | 'whoosh' | 'riser_impact';
   [key: string]: unknown;
 }
@@ -185,6 +186,7 @@ export interface SongItem {
   reason_timings: number[];
   incoming_warning?: IncomingWarning | null;
   transition_style: string;
+  audio_transition: 'inherit' | 'auto' | 'equal_power' | 'echo_out' | 'filter_sweep' | 'bass_swap' | 'beat_cut';
   lyric_glow_return?: number | null;
   visual_effect: string;
   visual_modifiers: string[];

@@ -150,7 +150,7 @@
   --dur-move: 240ms;
 }
 
-:is(.shell, .fx-companion) {
+:is(.shell, .fx-companion, .task-console) {
   --case-top: #eeede7;
   --case-base: #cfcdc3;
   --case-edge: #aaa79d;
@@ -209,7 +209,7 @@
   --tape-transition-stripes: repeating-linear-gradient(135deg, #b9d3cb80 0 1px, #b9d3cb22 1px 3px);
 }
 
-[data-theme='dark'] :is(.shell, .fx-companion) {
+[data-theme='dark'] :is(.shell, .fx-companion, .task-console) {
   --case-top: #111111;
   --case-base: #0b0b0b;
   --case-edge: #080808;
@@ -222,7 +222,7 @@
   --highlight: rgb(242 243 244 / 15%);
   --shadow: #0a0a1069;
   --bg-chassis: #0b0b0b;
-  --bg-panel: #111111;
+  --bg-panel: #0b0b0b;
   --bg-panel-alt: #1a1a1a;
   --bg-paper: #1a1a1a;
   --bg-well: #080808;

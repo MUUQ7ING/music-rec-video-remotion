@@ -92,6 +92,7 @@ export function normalizeSong(raw: Partial<SongItem>): SongItem {
     reason_mode: raw.reason_mode === 'manual' ? 'manual' : 'auto',
     reason_timings: Array.isArray(raw.reason_timings) ? raw.reason_timings : [],
     transition_style: raw.transition_style ?? 'inherit',
+    audio_transition: raw.audio_transition ?? 'inherit',
     visual_effect: raw.visual_effect ?? 'auto',
     visual_modifiers: Array.isArray(raw.visual_modifiers) ? raw.visual_modifiers : [],
     display_index: raw.display_index ?? null,
@@ -128,6 +129,7 @@ export function normalizePlaylist(raw: Partial<PlaylistConfig>): PlaylistConfig 
       video_beats: null,
       audio_beats: null,
       bass_swap: false,
+      audio_style: 'equal_power',
       sfx: 'none',
       ...raw.transition,
     },
@@ -485,4 +487,28 @@ export async function uploadOverlayAsset(file: File): Promise<{
   const body = new FormData();
   body.append('file', file);
   return requestJson('/api/overlay-assets', { method: 'POST', body });
+}
+
+export async function renderAudioTransitions(force = false) {
+  return requestJson<{
+    status: string;
+    rendered: number;
+    cached: number;
+    total_assets: number;
+    junctions: Array<{
+      junction_index: number;
+      outgoing_song_id: string;
+      incoming_song_id: string;
+      requested: string;
+      resolved_mode: string;
+      out_bpm?: number | null;
+      in_bpm?: number | null;
+      out_key?: string | null;
+      in_key?: string | null;
+    }>;
+  }>('/api/audio-transitions/render', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ force }),
+  });
 }

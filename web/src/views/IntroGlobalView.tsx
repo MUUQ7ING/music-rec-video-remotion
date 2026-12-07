@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, WandSparkles } from 'lucide-react';
 import type { ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { PanelLegend } from '../components/ui/PanelLegend';
 import { RotaryKnob } from '../components/ui/RotaryKnob';
@@ -9,7 +9,8 @@ import { Switch } from '../components/ui/Switch';
 import { TactileButton } from '../components/ui/TactileButton';
 import { usePlaylistSegments } from '../state/usePlaylistSegments';
 import { useStudioStore } from '../state/useStudioStore';
-import { TRANSITION_OPTIONS, type IntroBgMode } from '../types/studio';
+import * as api from '../api/client';
+import { AUDIO_TRANSITION_OPTIONS, TRANSITION_OPTIONS, type AudioTransitionStyle, type IntroBgMode } from '../types/studio';
 
 function visibleFrame(span: { from: number; to: number }, fps: number) {
   return span.from + Math.min(Math.floor((span.to - span.from - 1) / 2), Math.round(fps * 0.35));
@@ -56,6 +57,9 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
     setIntroBgMode,
     updateGlobalTransition,
     updateOutro,
+    savePlaylist,
+    notify,
+    notifyError,
   } = useStudioStore();
 
   const [subTab, setSubTab] = useState<'intro' | 'transition'>('intro');
@@ -67,6 +71,22 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
   const resW = playlist.resolution?.width || 1920;
   const resH = playlist.resolution?.height || 1080;
   const fps = playlist.fps || 60;
+  const [renderingAudioTx, setRenderingAudioTx] = useState(false);
+
+  const handleRenderAudioTransitions = async () => {
+    if (renderingAudioTx) return;
+    setRenderingAudioTx(true);
+    try {
+      await savePlaylist({ silent: true });
+      const res = await api.renderAudioTransitions(false);
+      notify(`音频过渡就绪：新渲染 ${res.rendered} 处，命中缓存 ${res.cached} 处`, 'success');
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : '音频过渡渲染失败');
+    } finally {
+      setRenderingAudioTx(false);
+    }
+  };
+
   const trackCount = (playlist.songs || []).length;
 
   const segments = usePlaylistSegments(fps);
@@ -424,6 +444,44 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                           testId="transition-bass-swap-switch"
                         />
                       </div>
+                    </div>
+                  </div>
+
+                  <div className="field-row">
+                    <div className="field" style={{ flex: 1 }}>
+                      <label className="field-label" htmlFor="intro-audio-transition-style">
+                        <PanelLegend label="音频过渡" legend="Audio Mix" />
+                      </label>
+                      <select
+                        id="intro-audio-transition-style"
+                        className="te-select"
+                        data-testid="transition-audio-style-select"
+                        value={transition.audio_style || 'equal_power'}
+                        onChange={(e) =>
+                          updateGlobalTransition({
+                            audio_style: e.target.value as Exclude<AudioTransitionStyle, 'inherit'>,
+                          })
+                        }
+                      >
+                        {AUDIO_TRANSITION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field" style={{ alignItems: 'flex-end', justifyContent: 'flex-end' }}>
+                      <TactileButton
+                        size="sm"
+                        data-testid="render-audio-transitions-btn"
+                        disabled={renderingAudioTx || trackCount < 2}
+                        aria-label="预渲染全部 DSP 音频过渡"
+                        title="按当前音频过渡模式预渲染所有曲目衔接点的 DSP 过渡音频用于实时预览"
+                        onClick={() => void handleRenderAudioTransitions()}
+                      >
+                        <WandSparkles size={13} strokeWidth={2} aria-hidden="true" />
+                        <span>{renderingAudioTx ? 'MIXING…' : 'RENDER'}</span>
+                      </TactileButton>
                     </div>
                   </div>
                 </div>

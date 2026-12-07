@@ -557,8 +557,6 @@
   color: #c0e2d8;
   box-shadow: 0 4px 14px #0005;
   font: var(--type-legend) var(--font-mono);
-  scrollbar-width: thin;
-  scrollbar-color: #476462 transparent;
 }
 
 .fx-encoder-menu button {
@@ -1009,7 +1007,9 @@
 }
 
 .shell .monitor-module-header .clip-pill,
-.shell .monitor-module-header .clip-pill.andeus-key {
+.shell .monitor-module-header .clip-pill.andeus-key,
+.shell .monitor-controls > button,
+.shell .monitor-controls .te-btn {
   height: var(--key-h-s);
   min-height: var(--key-h-s);
 }
@@ -1036,7 +1036,6 @@
 .shell .io-btns .te-btn,
 .shell .trim-nudge-keys > .te-btn,
 .shell .trim-set-key,
-.shell .clip-strip .icon-key,
 .shell .rack .rack-width-key {
   height: var(--key-h-s);
   min-height: var(--key-h-s);
@@ -1047,7 +1046,6 @@
 
 .shell .te-btn-xs.icon-key,
 .shell .te-btn-sm.icon-key,
-.shell .clip-strip .icon-key,
 .shell .lyrics-toolbar .icon-key,
 .shell .lyric-row .icon-key,
 .shell .timing-row .icon-key,
@@ -1130,16 +1128,26 @@
 
 .shell .te-btn:not(.te-btn-xs):not(.te-btn-sm),
 .shell .topbar .te-btn,
-.shell .topbar .icon-key,
-.shell .transport-btns .te-btn,
-.shell .transport-btns .icon-key,
-.shell .rack-footer .te-btn {
+.shell .topbar .icon-key {
   height: var(--key-h-m);
   min-height: var(--key-h-m);
 }
 
-.shell .topbar .icon-key,
-.shell .transport-btns .icon-key {
+.shell .transport-btns .te-btn,
+.shell .transport-btns .icon-key,
+.shell .rack-footer .te-btn {
+  height: var(--key-h-s);
+  min-height: var(--key-h-s);
+}
+
+.shell .transport-btns .icon-key,
+.shell .rack-footer .icon-key {
+  width: var(--key-h-s);
+  min-width: var(--key-h-s);
+  padding: 0;
+}
+
+.shell .topbar .icon-key {
   width: var(--key-h-m);
   min-width: var(--key-h-m);
   padding: 0;

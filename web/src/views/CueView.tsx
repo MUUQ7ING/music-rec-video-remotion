@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Crosshair, Magnet } from 'lucide-react';
+import { Crosshair, Magnet, WandSparkles } from 'lucide-react';
+import { resolveAudioTransitionMode } from '../../../remotion/src/utils/audioTransitions';
+import * as api from '../api/client';
 import { EntryCueControls } from '../components/OverlayControls';
 import { RhythmControls } from '../components/RhythmStrip';
 import { Bay } from '../components/ui/Bay';
@@ -9,7 +11,7 @@ import { TactileButton } from '../components/ui/TactileButton';
 import { usePlaylistSegments } from '../state/usePlaylistSegments';
 import type { StagePresetController, StagePresetDraft } from '../state/useStagePresetDraft';
 import { useStudioStore } from '../state/useStudioStore';
-import { TRANSITION_OPTIONS } from '../types/studio';
+import { AUDIO_TRANSITION_OPTIONS, TRANSITION_OPTIONS, type AudioTransitionStyle } from '../types/studio';
 import './cue-view.css';
 
 export interface CueViewProps {
@@ -32,8 +34,12 @@ export function CueView({
     playlist,
     updateActiveSongField,
     alignSegmentJunction,
+    savePlaylist,
+    notify,
+    notifyError,
   } = useStudioStore();
   const [aligning, setAligning] = useState<'in' | 'out' | null>(null);
+  const [renderingAudioTx, setRenderingAudioTx] = useState(false);
 
   const fps = playlist.fps || 60;
   const segments = usePlaylistSegments(fps);
@@ -108,6 +114,39 @@ export function CueView({
     }
   };
 
+  const audioTransition: AudioTransitionStyle = activeSong.audio_transition || 'inherit';
+  const globalAudioStyle = playlist.transition?.audio_style || 'equal_power';
+  const globalAudioLabel =
+    AUDIO_TRANSITION_OPTIONS.find(opt => opt.value === globalAudioStyle)?.label ?? globalAudioStyle;
+  const resolvedAudioMode = resolveAudioTransitionMode(audioTransition, globalAudioStyle, {
+    outBpm: previous?.song.bpm ?? null,
+    inBpm: activeSong.bpm ?? null,
+    legacyBassSwap: Boolean(playlist.transition?.bass_swap),
+  });
+  const resolvedAudioShort =
+    AUDIO_TRANSITION_OPTIONS.find(opt => opt.value === resolvedAudioMode)?.short ?? resolvedAudioMode.toUpperCase();
+  const effectiveRequestedAudio = audioTransition === 'inherit' ? globalAudioStyle : audioTransition;
+  const audioStatusTag =
+    effectiveRequestedAudio === 'auto'
+      ? `AUTO → ${resolvedAudioShort}`
+      : audioTransition === 'inherit'
+        ? 'INHERIT'
+        : resolvedAudioShort;
+
+  const handleRenderAudioTx = async () => {
+    if (renderingAudioTx) return;
+    setRenderingAudioTx(true);
+    try {
+      await savePlaylist({ silent: true });
+      const res = await api.renderAudioTransitions(false);
+      notify(`音频过渡已就绪（新渲染 ${res.rendered}，缓存 ${res.cached}）`, 'success');
+    } catch (err) {
+      notifyError(err instanceof Error ? err.message : '音频过渡渲染失败');
+    } finally {
+      setRenderingAudioTx(false);
+    }
+  };
+
   return (
     <div className="cue-view" data-testid="cue-view">
       <Bay
@@ -178,6 +217,43 @@ export function CueView({
                   <span>CUE</span>
                 </TactileButton>
               )}
+            </div>
+            <div className="cue-audio-block">
+              <div className="fx-block-head">
+                <div className="fx-block-title">
+                  <span>AUDIO MIX</span>
+                </div>
+                <span className="te-tag" data-testid="cue-audio-mix-status">{audioStatusTag}</span>
+              </div>
+              <div className="cue-audio-row">
+                <select
+                  className="te-select"
+                  data-testid="cue-audio-transition-select"
+                  aria-label="入场音频过渡模式"
+                  value={audioTransition}
+                  onChange={(e) =>
+                    updateActiveSongField('audio_transition', e.target.value as AudioTransitionStyle)
+                  }
+                >
+                  <option value="inherit">跟随全局：{globalAudioLabel}</option>
+                  {AUDIO_TRANSITION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <TactileButton
+                  size="xs"
+                  className="icon-key"
+                  data-testid="cue-render-audio-tx-btn"
+                  disabled={renderingAudioTx || (playlist.songs || []).length < 2}
+                  aria-label="预渲染 DSP 音频过渡"
+                  title="预渲染当前项目的 DSP 音频过渡（回声拖尾 / 扫频 / 低频互换），用于实时预览"
+                  onClick={() => void handleRenderAudioTx()}
+                >
+                  <WandSparkles size={12} strokeWidth={2} aria-hidden="true" />
+                </TactileButton>
+              </div>
             </div>
           </>
         }

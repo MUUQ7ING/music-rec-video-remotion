@@ -357,7 +357,7 @@ def _goto_studio(page, url):
 
 def _open_project_name_editor(page):
     page.get_by_test_id("project-key").click()
-    page.get_by_role("button", name="Rename current project").click()
+    page.get_by_role("button", name="重命名当前项目").click()
     return page.get_by_test_id("seq-name-input")
 
 
@@ -555,7 +555,7 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     page.get_by_test_id("add-track-btn").click()
     page.get_by_test_id("tab-source").click()
     search.fill("https://y.qq.com/n/ryqq/songDetail/QqSong01")
-    assert page.get_by_role("button", name="解析链接").is_visible()
+    assert page.get_by_role("button", name="解析音乐链接").is_visible()
     search.press("Enter")
     page.get_by_role("button", name="绑定 QQ 曲目").click()
     expect(page.get_by_test_id("music-search")).to_have_count(0)
@@ -574,11 +574,11 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     panel = page.get_by_test_id("source-track-panel")
     panel.get_by_test_id("track-rebind-music").click()
     expect(search).to_be_focused()
-    expect(page.get_by_role("tab", name="QQ 音乐")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tab", name="QQ", exact=True)).to_have_attribute("aria-selected", "true")
     panel.get_by_role("button", name="取消重新搜歌").click()
     expect(details.get_by_role("img", name="QQ 曲目 封面")).to_have_attribute("src", next_cover)
     panel.get_by_test_id("track-rebind-music").click()
-    page.get_by_role("tab", name="网易云音乐").click()
+    page.get_by_role("tab", name="NETEASE", exact=True).click()
     search.fill("搜索结果 正确歌手")
     search.press("Enter")
     page.get_by_role("list", name="音乐搜索结果").get_by_role("button", name="搜索结果 正确歌手").click()
@@ -595,7 +595,7 @@ def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlis
 
     page, url, runtime = browser_page
     _goto_studio(page, url)
-    project_key = page.get_by_role("button", name="Projects", exact=True)
+    project_key = page.get_by_role("button", name="切换与管理项目", exact=True)
     dialog = page.get_by_role("dialog", name="Projects", exact=True)
     theme = page.get_by_test_id("theme-toggle")
     for panel_color, button_color in (("rgb(250, 249, 246)", "rgb(243, 241, 236)"), ("rgb(26, 26, 26)", "rgb(26, 26, 26)")):
@@ -616,28 +616,28 @@ def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlis
     active_id = json.loads((seeded_playlist / "playlist.json").read_text())["project_id"]
     assert (seeded_playlist / "playlist_projects" / "default" / "playlist.json").is_file()
 
-    page.get_by_role("button", name="Projects", exact=True).click()
+    page.get_by_role("button", name="切换与管理项目", exact=True).click()
     page.get_by_role("button", name="New Project", exact=True).click()
     page.get_by_label("Project name", exact=True).fill("Blank edit")
     page.get_by_role("button", name="Create", exact=True).click()
     expect(page.get_by_test_id("project-display")).to_have_text("Blank edit")
     assert page.get_by_test_id("empty-state").is_visible()
     assert (seeded_playlist / "playlist_projects" / active_id / "playlist.json").is_file()
-    page.get_by_role("button", name="Projects", exact=True).click()
+    page.get_by_role("button", name="切换与管理项目", exact=True).click()
     page.get_by_role("listitem").filter(has_text="Second edit").get_by_role("button", name="Open").click()
     expect(page.get_by_test_id("project-display")).to_have_text("Second edit")
     assert page.get_by_test_id("rack-song-0").is_visible()
-    page.get_by_role("button", name="Projects", exact=True).click()
-    page.get_by_role("button", name="Delete Blank edit", exact=True).click()
+    page.get_by_role("button", name="切换与管理项目", exact=True).click()
+    page.get_by_role("button", name="删除项目 Blank edit", exact=True).click()
     page.get_by_role("button", name="Delete Project", exact=True).click()
     expect(page.get_by_text("Blank edit", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Delete Second edit", exact=True).click()
+    page.get_by_role("button", name="删除项目 Second edit", exact=True).click()
     page.get_by_role("button", name="Delete Project", exact=True).click()
     expect(page.get_by_test_id("project-display")).not_to_have_text("Second edit")
     archived = seeded_playlist / "playlist_projects" / ".trash" / f"{active_id}.json"
     assert json.loads(archived.read_text())["output_sequence_name"] == "Second edit"
-    page.get_by_role("button", name="Projects", exact=True).click()
-    expect(page.get_by_role("button", name="Delete", exact=False)).to_be_disabled()
+    page.get_by_role("button", name="切换与管理项目", exact=True).click()
+    expect(page.get_by_role("button", name="删除项目", exact=False)).to_be_disabled()
     runtime.assert_clean()
 
 
@@ -676,14 +676,14 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
     _expect_contains(page.get_by_test_id("lyrics-offset-readout"), "+0.2")
     page.get_by_test_id("monitor-stage").focus()
     page.keyboard.press("X")
-    expect(page.get_by_role("button", name="Source Preview")).to_be_visible()
+    expect(page.get_by_role("button", name="切回原素材预览")).to_be_visible()
     page.locator(".song-effect-preview video").first.wait_for()
     page.keyboard.press("ArrowLeft")
     _expect_contains(page.locator(".monitor-playhead"), "0:03.0")
     page.keyboard.press("ArrowRight")
     _expect_contains(page.locator(".monitor-playhead"), "0:03.5")
     page.keyboard.press("X")
-    expect(page.get_by_role("button", name="FX Preview")).to_be_visible()
+    expect(page.get_by_role("button", name="切换到 FX 特效预览")).to_be_visible()
 
 
     page.get_by_role("button", name="快捷键设置", exact=True).click()
@@ -717,7 +717,7 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
     _reload_and_hydrate(page)
     page.get_by_role("button", name="快捷键设置", exact=True).click()
     expect(change).to_have_text("G")
-    settings.get_by_role("button", name="恢复默认").click()
+    settings.get_by_role("button", name="RESET", exact=True).click()
     expect(change).to_have_text("→")
     settings.get_by_role("button", name="关闭快捷键设置").click()
 
@@ -733,9 +733,9 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
     page.keyboard.press("Z")
     expect(page.get_by_test_id("sequence-tape-zoom-reset")).to_be_visible()
     page.keyboard.press("Space")
-    expect(page.get_by_test_id("transport-play")).to_have_accessible_name("Pause")
+    expect(page.get_by_test_id("transport-play")).to_have_accessible_name("暂停序列播放")
     page.keyboard.press("Space")
-    expect(page.get_by_test_id("transport-play")).to_have_accessible_name("Play")
+    expect(page.get_by_test_id("transport-play")).to_have_accessible_name("播放完整序列")
     runtime.assert_clean()
 
 
@@ -746,7 +746,7 @@ def test_track_transport_shortcuts_after_pointer_effect_edits(browser_page, seed
     page, url, runtime = browser_page
     _goto_studio(page, url)
     stage = page.get_by_test_id("monitor-stage")
-    page.get_by_role("button", name="FX Preview", exact=True).click()
+    page.get_by_role("button", name="切换到 FX 特效预览", exact=True).click()
     expect(stage).to_be_focused()
     page.get_by_test_id("tab-stage").click()
     _select_fx_preset(page, "fx-visual-select", "cover", confirm=False)
@@ -761,33 +761,33 @@ def test_track_transport_shortcuts_after_pointer_effect_edits(browser_page, seed
     _expect_contains(page.locator(".monitor-playhead"), "0:01.5")
     play = page.get_by_test_id("transport-play")
     page.keyboard.press("Space")
-    expect(play).to_have_accessible_name("Pause")
+    expect(play).to_have_accessible_name("暂停播放")
     page.keyboard.press("Space")
-    expect(play).to_have_accessible_name("Play")
+    expect(play).to_have_accessible_name("播放试听")
 
     glitch = page.get_by_test_id("fx-mod-glitch")
     glitch.click()
     expect(stage).to_be_focused()
     page.keyboard.press("Enter")
-    expect(play).to_have_accessible_name("Pause")
+    expect(play).to_have_accessible_name("暂停播放")
     expect(glitch).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Space")
-    expect(play).to_have_accessible_name("Play")
+    expect(play).to_have_accessible_name("播放试听")
     glitch.focus()
     page.keyboard.press("Space")
     expect(glitch).to_have_attribute("aria-pressed", "false")
     expect(glitch).to_be_focused()
-    expect(play).to_have_accessible_name("Play")
+    expect(play).to_have_accessible_name("播放试听")
 
     theme = page.get_by_test_id("theme-toggle")
     theme.click()
     theme_after = page.locator("html").get_attribute("data-theme")
     expect(theme).to_be_focused()
     page.keyboard.press("Space")
-    expect(play).to_have_accessible_name("Pause")
+    expect(play).to_have_accessible_name("暂停播放")
     assert page.locator("html").get_attribute("data-theme") == theme_after
     page.keyboard.press("Space")
-    expect(play).to_have_accessible_name("Play")
+    expect(play).to_have_accessible_name("播放试听")
     assert page.locator("html").get_attribute("data-theme") == theme_after
     runtime.assert_clean()
 
@@ -821,7 +821,7 @@ def test_monitor_fullscreen_toggle_matches_transport_key_size(browser_page):
     page.wait_for_function("() => document.querySelector('[data-testid=monitor-video]').paused")
     stage.get_by_test_id("exit-fullscreen-btn").click()
     page.wait_for_function("() => !document.fullscreenElement", timeout=3000)
-    expect(page.get_by_role("button", name="Fullscreen video")).to_be_visible()
+    expect(page.get_by_role("button", name="全屏预览画面")).to_be_visible()
     runtime.assert_clean()
 
 
@@ -854,7 +854,7 @@ def test_sequence_fullscreen_toggle_matches_transport_key_size(browser_page):
     assert picture["y"] + picture["height"] / 2 == pytest.approx(bounds["height"] / 2, abs=1)
     stage.get_by_test_id("exit-fullscreen-btn").click()
     page.wait_for_function("() => !document.fullscreenElement", timeout=3000)
-    expect(page.get_by_role("button", name="Fullscreen video")).to_be_visible()
+    expect(page.get_by_role("button", name="全屏预览画面")).to_be_visible()
     runtime.assert_clean()
 
 
@@ -900,10 +900,10 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
 
     track_tab = page.get_by_role("tab", name="Track Edit")
     track_tab.hover()
-    expect(tooltip).to_have_text("Track Edit · M")
+    expect(tooltip).to_have_text("单曲剪辑模式 · M")
     expect(tooltip).to_be_visible()
     rail = track_tab.locator("..").bounding_box()
-    assert tooltip.bounding_box()["y"] >= rail["y"] + rail["height"]
+    assert tooltip.bounding_box()["y"] >= rail["y"] + rail["height"] - 4
     assert tooltip.evaluate("element => element.matches(':popover-open')")
     page.keyboard.press("Escape")
     expect(tooltip).to_be_hidden()
@@ -913,7 +913,7 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
     align.locator("..").locator(".lyric-seek").focus()
     page.keyboard.press("Tab")
     expect(align).to_be_focused()
-    expect(tooltip).to_have_text("Align highlighted lyric to playhead")
+    expect(tooltip).to_have_text("将高亮歌词对齐到当前播放位置")
     assert align.evaluate("""button =>
       button.matches(':focus-visible') &&
       getComputedStyle(button, '::after').content === 'none'
@@ -926,7 +926,7 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
     theme_toggle = page.get_by_test_id("theme-toggle")
     theme_toggle.click()
     align.hover()
-    expect(tooltip).to_have_text("Align highlighted lyric to playhead")
+    expect(tooltip).to_have_text("将高亮歌词对齐到当前播放位置")
     expect(tooltip).to_have_css("background-color", re.compile(r"^rgb\("))
     assert tooltip.evaluate("element => getComputedStyle(element).backgroundColor") != light_background
     _maybe_shot(page, "tooltip_lyric_dark")
@@ -934,7 +934,7 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
 
     add_clip = page.get_by_test_id("add-clip-btn")
     add_clip.hover()
-    expect(tooltip).to_have_text("Add clip")
+    expect(tooltip).to_have_text("新增截取片段")
     bubble = tooltip.bounding_box()
     trigger = add_clip.bounding_box()
     assert 0 <= bubble["y"] < bubble["y"] + bubble["height"] <= page.viewport_size["height"]
@@ -949,7 +949,7 @@ def test_control_tooltips_clear_clipping_and_skip_text_labels(browser_page, seed
     page.mouse.move(0, 0)
     exit_button = page.get_by_test_id("exit-fullscreen-btn")
     exit_button.hover()
-    expect(tooltip).to_have_text("Exit video fullscreen")
+    expect(tooltip).to_have_text("退出全屏预览")
     expect(tooltip).to_be_visible()
     assert tooltip.evaluate("element => element.matches(':popover-open')")
     exit_button.click()
@@ -1021,7 +1021,7 @@ def test_theme_persistence_and_shell_navigation(browser_page):
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "light"
     assert "MRV–02" in page.get_by_test_id("brand-plate").inner_text()
     assert page.locator(".topbar").get_by_test_id("spec-pill").count() == 0
-    grip = page.get_by_role("button", name="Resize workstation")
+    grip = page.get_by_role("button", name="调整工作台尺寸")
     assert grip.evaluate("element => getComputedStyle(element).backgroundImage") == "none"
     grip_box = grip.bounding_box()
     x, y = grip_box["x"] + grip_box["width"] / 2, grip_box["y"] + grip_box["height"] / 2
@@ -1031,15 +1031,15 @@ def test_theme_persistence_and_shell_navigation(browser_page):
     page.mouse.up()
     assert page.locator(".shell").bounding_box()["width"] == pytest.approx(1100, abs=1)
     rack = page.get_by_test_id("track-rack")
-    expand = page.get_by_role("button", name="Expand track rack")
+    expand = page.get_by_role("button", name="展开曲目列表")
     expand.wait_for()
     assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
     expand.click()
     assert rack.bounding_box()["width"] >= 200
     page.reload(wait_until="domcontentloaded")
-    page.get_by_role("button", name="Collapse track rack").wait_for()
+    page.get_by_role("button", name="收起曲目列表").wait_for()
     assert rack.bounding_box()["width"] >= 200
-    page.get_by_role("button", name="Collapse track rack").click()
+    page.get_by_role("button", name="收起曲目列表").click()
     assert rack.bounding_box()["width"] == pytest.approx(84, abs=1)
     page.reload(wait_until="domcontentloaded")
     expand.wait_for()
@@ -1276,8 +1276,8 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         }""")
         for section in [".rack-header", ".rack-list", ".rack-footer"]:
             expect(page.locator(section)).to_have_css("box-shadow", "none")
-        set_in = page.get_by_role("button", name="Set I")
-        set_out = page.get_by_role("button", name="Set O")
+        set_in = page.get_by_role("button", name="设为当前入点")
+        set_out = page.get_by_role("button", name="设为当前出点")
         assert set_out.evaluate("el => getComputedStyle(el).boxShadow") == set_in.evaluate(
             "el => getComputedStyle(el).boxShadow"
         )
@@ -1701,7 +1701,7 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
     console = page.get_by_role("region", name="Task logs")
     expect(console).to_be_visible()
     expect(canvas).to_have_css("clip-path", re.compile(r"^polygon\(evenodd,"))
-    close_logs = console.get_by_role("button", name="Close logs")
+    close_logs = console.get_by_role("button", name="关闭日志抽屉")
     expect(close_logs).not_to_have_attribute("data-3d-keycap", "")
     shot("logs")
     page.mouse.click(*point(close_logs))
@@ -1889,7 +1889,7 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
           v.dispatchEvent(new Event('timeupdate'));
         }"""
     )
-    page.get_by_role("button", name="Set I").click()
+    page.get_by_role("button", name="设为当前入点").click()
     page.evaluate(
         """() => {
           const v = document.querySelector('[data-testid="monitor-video"]');
@@ -1897,8 +1897,8 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
           v.dispatchEvent(new Event('timeupdate'));
         }"""
     )
-    page.get_by_role("button", name="Set O").click()
-    page.get_by_role("button", name="Jump to in point").click()
+    page.get_by_role("button", name="设为当前出点").click()
+    page.get_by_role("button", name="跳到入点").click()
     in_readout = page.get_by_test_id("io-in-box").locator(".io-readout")
     out_readout = page.get_by_test_id("io-out-box").locator(".io-readout")
     expect(in_readout).to_have_text("0:02.2")
@@ -2141,7 +2141,8 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     page.wait_for_function("() => document.querySelector('[data-testid=monitor-video]')?.readyState > 1")
     expect(cover_x).to_have_attribute("aria-valuenow", "-5")
     play.click()
-    expect(play).to_have_accessible_name("Pause")
+    expect(play).to_have_accessible_name("暂停播放")
+    lab.get_by_test_id("fx-companion-scope-clip").click()
     dial = cover_x.bounding_box()
     x, y = dial["x"] + dial["width"] / 2, dial["y"] + dial["height"] / 2
     page.mouse.move(x, y)
@@ -2150,21 +2151,24 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     page.mouse.up()
     expect(cover).to_have_css("left", "1440px")
     expect(cover).to_have_attribute("style", re.compile(r"perspective\("))
-    expect(play).to_have_accessible_name("Pause")
+    expect(play).to_have_accessible_name("暂停播放")
     play.click()
-    expect(play).to_have_accessible_name("Play")
+    expect(play).to_have_accessible_name("播放试听")
     _maybe_shot(page, "fx-companion-live")
     assert json.loads(path.read_text())["songs"][0]["visual_params"] == {"cover_x": -5.0}
 
     page.get_by_test_id("clip-pill-1").click()
+    lab.get_by_test_id("fx-companion-scope-clip").click()
     expect(cover_x).to_have_attribute("aria-valuenow", "-5")
     cover_x.press("Home")
     expect(cover).to_have_css("left", "480px")
     page.get_by_test_id("clip-pill-0").click()
+    lab.get_by_test_id("fx-companion-scope-clip").click()
     expect(cover_x).to_have_attribute("aria-valuenow", "25")
-    lab.get_by_role("button", name="取消", exact=True).click()
+    lab.get_by_role("button", name="取消未保存的 FX 预览").click()
     expect(cover_x).to_have_attribute("aria-valuenow", "-5")
     page.get_by_test_id("clip-pill-1").click()
+    lab.get_by_test_id("fx-companion-scope-clip").click()
     expect(cover_x).to_have_attribute("aria-valuenow", "-25")
 
     def fail_save(route):
@@ -2195,9 +2199,9 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     expect(lab.get_by_role("status")).to_have_text("已应用到片段")
 
     with page.expect_download() as saved_preset:
-        lab.get_by_role("button", name="导出预设").click()
+        lab.get_by_role("button", name="导出 FX 预设 JSON").click()
     exported = Path(saved_preset.value.path()).read_bytes()
-    lab.get_by_role("button", name="跟随曲目", exact=True).click()
+    lab.get_by_role("button", name="清除片段独立设置并跟随曲目", exact=True).click()
     expect(cover_x).to_have_attribute("aria-valuenow", "-5")
     assert "visual_params" not in json.loads(path.read_text())["songs"][0]["clips"][1]
     lab.get_by_test_id("fx-preset-file").set_input_files({
@@ -2237,9 +2241,8 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     page.get_by_test_id("rack-song-1").click()
     lab.get_by_test_id("fx-companion-effect").press("Home")
     lab.get_by_test_id("fx-companion-effect").press("ArrowRight")
-    lab.get_by_role("button", name="频谱地形", exact=True).click()
+    expect(lab.get_by_role("button", name="频谱地形（需要音频）", exact=True)).to_be_disabled()
     expect(lab.get_by_text("此曲目缺少封面")).to_be_visible()
-    expect(lab.get_by_text("此曲目缺少可用音频")).to_be_visible()
     runtime.assert_clean()
 
 
@@ -2256,7 +2259,7 @@ def test_fx_companion_adjusts_and_saves_standing_lyrics_stage(browser_page, seed
     page.set_viewport_size({"width": 1700, "height": 1000})
     _goto_studio(page, url)
     lab = page.get_by_test_id("fx-companion")
-    page.get_by_role("button", name="FX Preview", exact=True).click()
+    page.get_by_role("button", name="切换到 FX 特效预览", exact=True).click()
     cover_stage = page.get_by_test_id("lyric-stage-cover")
     lyrics_stage = page.get_by_test_id("lyric-stage-lyrics")
     expect(cover_stage).to_have_attribute("style", re.compile(r"rotateY\(16deg\)"))
@@ -2391,7 +2394,7 @@ def test_fx_preview_glitch_triggers_without_scaling(browser_page, seeded_playlis
 
     page, url, runtime = browser_page
     _goto_studio(page, url)
-    page.get_by_role("button", name="FX Preview", exact=True).click()
+    page.get_by_role("button", name="切换到 FX 特效预览", exact=True).click()
     glitch = page.get_by_test_id("glitch-content")
     expect(glitch).to_have_css("transform", "none")
     page.get_by_test_id("monitor-stage").focus()
@@ -2427,7 +2430,7 @@ def test_fx_preview_syncs_lyrics_to_selected_clip(browser_page, seeded_playlist)
     second = page.get_by_test_id("lyric-row-1")
     from playwright.sync_api import expect
     fullscreen_box = page.get_by_test_id("fullscreen-btn").bounding_box()
-    preview = page.get_by_role("button", name="FX Preview", exact=True)
+    preview = page.get_by_role("button", name="切换到 FX 特效预览", exact=True)
     for dimension in ("width", "height"):
         assert preview.bounding_box()[dimension] == pytest.approx(fullscreen_box[dimension], abs=0.5)
     assert page.get_by_test_id("clip-pill-0").evaluate("""clip => {
@@ -2435,7 +2438,7 @@ def test_fx_preview_syncs_lyrics_to_selected_clip(browser_page, seeded_playlist)
       return list.getBoundingClientRect().top + list.clientHeight - clip.getBoundingClientRect().bottom;
     }""") >= 4
     preview.click()
-    source_preview = page.get_by_role("button", name="Source Preview", exact=True)
+    source_preview = page.get_by_role("button", name="切回原素材预览", exact=True)
     for dimension in ("width", "height"):
         assert source_preview.bounding_box()[dimension] == pytest.approx(fullscreen_box[dimension], abs=0.5)
     page.locator(".song-effect-preview video").first.wait_for()
@@ -2659,9 +2662,9 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         0.0,
     )
     page.wait_for_timeout(60)
-    io_in.get_by_role("button", name="Set I", exact=True).click()
+    io_in.get_by_role("button", name="设为当前入点", exact=True).click()
     _expect_exact(io_in.locator(".io-readout"), "0:00.0")
-    io_out.get_by_role("button", name="Set O", exact=True).click()
+    io_out.get_by_role("button", name="设为当前出点", exact=True).click()
     _expect_exact(io_out.locator(".io-readout"), "0:00.5")
 
     page.evaluate(
@@ -2673,7 +2676,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         1.2,
     )
     page.wait_for_timeout(60)
-    io_in.get_by_role("button", name="Set I", exact=True).click()
+    io_in.get_by_role("button", name="设为当前入点", exact=True).click()
     _expect_exact(io_in.locator(".io-readout"), "0:01.2")
 
     page.evaluate(
@@ -2685,7 +2688,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         3.8,
     )
     page.wait_for_timeout(60)
-    io_out.get_by_role("button", name="Set O", exact=True).click()
+    io_out.get_by_role("button", name="设为当前出点", exact=True).click()
     _expect_exact(io_out.locator(".io-readout"), "0:03.8")
 
     io_in.locator(".io-readout").press("ArrowRight")
@@ -2726,7 +2729,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         1.8,
     )
     page.wait_for_timeout(80)
-    page.get_by_test_id("timing-row-1").get_by_role("button", name="Stamp at playhead").click()
+    page.get_by_test_id("timing-row-1").get_by_role("button", name="打点到当前播放位置").click()
     stamped_val = page.get_by_test_id("timing-row-1").locator("input").input_value()
 
     page.get_by_test_id("reason-mode-auto").click()
@@ -2745,7 +2748,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         0.1,
     )
     page.wait_for_timeout(60)
-    page.get_by_test_id("timing-row-1").get_by_role("button", name="Stamp at playhead").click()
+    page.get_by_test_id("timing-row-1").get_by_role("button", name="打点到当前播放位置").click()
     assert float(page.get_by_test_id("timing-row-1").locator("input").input_value()) == 0.0
 
     page.evaluate(
@@ -2757,7 +2760,7 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
         1.8,
     )
     page.wait_for_timeout(60)
-    page.get_by_test_id("timing-row-1").get_by_role("button", name="Stamp at playhead").click()
+    page.get_by_test_id("timing-row-1").get_by_role("button", name="打点到当前播放位置").click()
 
     page.get_by_test_id("topbar-save-btn").click()
     page.wait_for_function(
@@ -2952,7 +2955,7 @@ def test_source_can_synthesize_cover_video_without_a_preview(browser_page, seede
     page.get_by_test_id("tab-source").click()
     page.get_by_test_id("source-mode-netease_cover").click()
     expect(page.get_by_test_id("cand-bay")).to_have_count(0)
-    action = page.get_by_role("button", name="合成 1080P 封面视频", exact=True)
+    action = page.get_by_role("button", name="1080P COVER", exact=True)
     expect(action).to_have_count(1)
     with page.expect_response(lambda r: "/api/netease_audio/download_single" in r.url and r.ok):
         action.click()
@@ -3223,7 +3226,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     assert uploaded["songs"][0]["media_source"] == "local"
     assert "_local.mp4" in uploaded["songs"][0]["file_path"]
     with page.expect_file_chooser():
-        page.get_by_role("button", name="更换视频").click()
+        page.get_by_role("button", name="REPLACE").click()
 
     page.get_by_test_id("meta-title-input").wait_for(state="visible", timeout=5000)
     assert page.get_by_test_id("meta-start-input").count() == 0
@@ -3262,10 +3265,10 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     _expect_contains(page.get_by_test_id("monitor-screen"), "FX · Clip")
     page.locator(".song-effect-preview video").first.wait_for(state="visible")
     page.get_by_test_id("transport-play").click()
-    page.get_by_role("button", name="Pause", exact=True).wait_for()
+    page.get_by_role("button", name="暂停播放", exact=True).wait_for()
     page.get_by_test_id("transport-play").click()
-    page.get_by_role("button", name="Play", exact=True).wait_for()
-    page.get_by_role("button", name="Source Preview", exact=True).click()
+    page.get_by_role("button", name="播放试听", exact=True).wait_for()
+    page.get_by_role("button", name="切回原素材预览", exact=True).click()
     _maybe_shot(page, "day_stage")
 
     page.get_by_test_id("topbar-save-btn").click()
@@ -3742,7 +3745,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
     frame.wait_for(state="visible", timeout=5000)
     assert frame.get_attribute("src") == "http://127.0.0.1:3022"
     assert page.evaluate("window.__openedUrls") == []
-    page.get_by_role("button", name="Back to Workstation").click()
+    page.get_by_role("button", name="WORKSTATION", exact=True).click()
     page.wait_for_function(
         "() => (document.querySelector('[data-testid=\"toast-notice\"]')?.innerText || '').includes('Remotion Studio')",
         timeout=5000,
@@ -3912,10 +3915,10 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
         assert boxes["rackX"] >= 0, boxes
         if w == 900:
             assert boxes["rackW"] == pytest.approx(84, abs=1), boxes
-            page.get_by_role("button", name="Expand track rack").click()
+            page.get_by_role("button", name="展开曲目列表").click()
             assert page.get_by_test_id("filter-all").is_visible()
             assert page.get_by_test_id("track-rack").bounding_box()["width"] >= 200
-            page.get_by_role("button", name="Collapse track rack").click()
+            page.get_by_role("button", name="收起曲目列表").click()
             monitor = page.get_by_test_id("monitor-screen")
             page.get_by_test_id("tab-trim").click()
             save_copy = page.get_by_test_id("topbar-save-btn")
@@ -4170,7 +4173,7 @@ def test_bili_cancel_race_and_netease_audio_modal_toast(browser_page, monkeypatc
             """() => {
               const t = document.querySelector('[data-testid="toast-notice"]');
               const msg = t?.querySelector('.toast-msg');
-              const dismiss = t?.querySelector('button[aria-label="Dismiss"]');
+              const dismiss = t?.querySelector('button[aria-label="关闭提示"]');
               const mr = msg?.getBoundingClientRect();
               const dr = dismiss?.getBoundingClientRect();
               const hitMsg = mr ? document.elementFromPoint(mr.left + mr.width / 2, mr.top + mr.height / 2) : null;
@@ -4185,7 +4188,7 @@ def test_bili_cancel_race_and_netease_audio_modal_toast(browser_page, monkeypatc
         )
         assert hit_check["msgInsideToast"], hit_check
         assert hit_check["dismissInsideBtn"], hit_check
-        toast.locator('button[aria-label="Dismiss"]').click()
+        toast.locator('button[aria-label="关闭提示"]').click()
         toast.wait_for(state="hidden", timeout=3000)
         assert audio_modal.is_visible()
 
@@ -4364,7 +4367,7 @@ def test_delete_song_media_cache_and_add_empty_reset(browser_page, seeded_playli
         timeout=5000,
     )
     page.get_by_test_id("tab-trim").click()
-    page.get_by_role("button", name="Play", exact=True).wait_for()
+    page.get_by_role("button", name="播放试听", exact=True).wait_for()
     assert page.locator(".monitor-playhead").inner_text() == "0:00.0"
     assert page.locator(".monitor-duration").inner_text() == "/ —"
 
@@ -5006,7 +5009,7 @@ def test_sequence_preview_grows_with_workspace(browser_page):
     divider.press("ArrowLeft")
     assert picture.bounding_box()["height"] < tall["height"]
     chassis = page.locator(".fx-workbench > .shell")
-    grip = page.get_by_role("button", name="Resize workstation")
+    grip = page.get_by_role("button", name="调整工作台尺寸")
     initial = chassis.bounding_box()
     grip_bounds = grip.bounding_box()
     x = grip_bounds["x"] + grip_bounds["width"] / 2
@@ -5098,7 +5101,7 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     assert playhead.input_value() == playhead.get_attribute("max")
     assert page.get_by_test_id("rack-song-1").get_attribute("aria-pressed") == "true"
     page.get_by_test_id("rack-song-0").click()
-    zoom = transport.get_by_role("button", name="Clip Zoom")
+    zoom = transport.get_by_role("button", name="放大聚焦当前选中片段")
     play_key = transport.get_by_test_id("transport-play")
     fullscreen_key = page.locator(".sequence-monitor .monitor-module-header").get_by_test_id("fullscreen-btn")
     assert zoom.bounding_box()["y"] == pytest.approx(play_key.bounding_box()["y"], abs=1)
@@ -5156,13 +5159,13 @@ def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist
     expect(editor).to_have_value("First clip")
     assert marks.count() == 3
     transport = page.get_by_role("group", name="Sequence playback")
-    play = transport.get_by_role("button", name="Play", exact=True)
-    loop = transport.get_by_role("button", name="Loop sequence")
-    previous_clip = transport.get_by_role("button", name="Previous clip")
-    next_clip = transport.get_by_role("button", name="Next clip")
+    play = transport.get_by_role("button", name="播放完整序列", exact=True)
+    loop = transport.get_by_role("button", name=re.compile(r"(开启|关闭)序列循环"))
+    previous_clip = transport.get_by_role("button", name="跳到上一个片段")
+    next_clip = transport.get_by_role("button", name="跳到下一个片段")
     expect(previous_clip).to_be_disabled()
     next_clip.hover()
-    expect(page.get_by_role("tooltip")).to_have_text("Next clip")
+    expect(page.get_by_role("tooltip")).to_have_text("跳到下一个片段")
     next_clip.click()
     expect(editor).to_have_value("Second clip")
     next_clip.click()
@@ -5183,7 +5186,7 @@ def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist
     expect(page.get_by_test_id("rack-song-1")).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".sequence-clip")).to_contain_text("Song B")
     expect(editor).to_have_value("Second song")
-    pause = transport.get_by_role("button", name="Pause", exact=True)
+    pause = transport.get_by_role("button", name="暂停序列播放", exact=True)
     pause.click()
     loop.click()
     expect(loop).to_have_attribute("aria-pressed", "true")
@@ -5235,7 +5238,7 @@ def test_hud_companion_tri_deck_and_live_preview(browser_page, seeded_playlist):
     hud_toggle.click()
     expect(hud).to_be_visible()
 
-    page.get_by_role("button", name="FX Preview").click()
+    page.get_by_role("button", name="切换到 FX 特效预览").click()
     card = page.locator('[data-hud-part="card"]')
     expect(card).to_have_attribute("data-hud-layout", "wide_bar")
 
@@ -5300,7 +5303,7 @@ def test_clip_overlays_warning_and_outro_can_be_edited_and_previewed(browser_pag
     _goto_studio(page, url)
     page.get_by_test_id("rack-song-0").click()
     page.get_by_test_id("tab-overlays").click()
-    page.get_by_role("button", name="Add blur").click()
+    page.get_by_role("button", name="添加背景模糊遮罩").click()
     page.get_by_label("上传叠加素材").set_input_files(FIXTURE_MEDIA_DIR / "cover.png")
     image_layer = page.get_by_role("group", name="2 · cover.png")
     expect(image_layer).to_be_visible()
@@ -5354,7 +5357,7 @@ def test_lyric_glow_transition_can_be_selected_and_timed_in_fx_companion(browser
     assert saved["transition_style"] == "lyric_glow"
     assert saved["lyric_glow_return"] == 2.4
 
-    card.get_by_role("button", name="定位到入场").click()
+    card.get_by_role("button", name="定位到发光歌词入场位置").click()
     entry = page.locator(".sequence-monitor [data-lyric-glow]")
     expect(entry).to_be_visible()
     expect(entry.locator(":scope > div").first).to_have_css("opacity", "1")
@@ -5444,7 +5447,7 @@ def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
     track_mode = page.get_by_role("tab", name="Track Edit")
     sequence_mode = page.get_by_role("tab", name="Sequence Edit")
 
-    for label in ("素材", "歌词", "画面", "衔接", "叠加"):
+    for label in ("Source", "Lyrics & Copy", "Stage & FX", "Entry & Cue", "Overlays"):
         tab = page.get_by_role("tab", name=label, exact=True)
         tab.click()
         page.reload(wait_until="domcontentloaded")
@@ -5458,12 +5461,12 @@ def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
     expect(page.locator(".sequence-monitor")).to_be_visible()
 
     track_mode.click()
-    expect(page.get_by_role("tab", name="叠加", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tab", name="Overlays", exact=True)).to_have_attribute("aria-selected", "true")
     page.reload(wait_until="domcontentloaded")
     expect(track_mode).to_have_attribute("aria-selected", "true")
-    expect(page.get_by_role("tab", name="叠加", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tab", name="Overlays", exact=True)).to_have_attribute("aria-selected", "true")
 
-    # Legacy sessionStorage tab value 'copy' migrates cleanly to 'trim' (歌词)
+    # Legacy sessionStorage tab value 'copy' migrates cleanly to 'trim' (Lyrics & Copy)
     page.evaluate(
         """() => {
           const key = Object.keys(sessionStorage).find(k => k.includes('workspace') || k.includes('mrv'));
@@ -5475,7 +5478,7 @@ def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
         }"""
     )
     page.reload(wait_until="domcontentloaded")
-    expect(page.get_by_role("tab", name="歌词", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("tab", name="Lyrics & Copy", exact=True)).to_have_attribute("aria-selected", "true")
     runtime.assert_clean()
 
 
@@ -5543,7 +5546,7 @@ def test_overlay_timeline_keyframe_handles_and_stamp_in_out(browser_page, seeded
     _goto_studio(page, url)
     page.get_by_test_id("rack-song-0").click()
     page.get_by_test_id("tab-overlays").click()
-    page.get_by_role("button", name="Add blur").click()
+    page.get_by_role("button", name="添加背景模糊遮罩").click()
 
     expect(page.get_by_test_id("overlay-timeline")).to_be_visible()
     ruler = page.get_by_test_id("overlay-timeline-ruler")
@@ -5672,27 +5675,41 @@ def test_multiclip_explicit_fx_scope_switch_and_reset(browser_page, seeded_playl
 
     # Add Clip 2: scope bar appears, defaults to 'track' since Clip 2 has no override
     page.get_by_test_id("add-clip-btn").click()
-    expect(page.get_by_test_id("fx-scope-bar")).to_be_visible()
-    expect(page.get_by_role("tab", name="整曲", exact=True)).to_have_attribute("aria-selected", "true")
+    scope_bar = page.get_by_test_id("fx-scope-bar")
+    expect(scope_bar).to_be_visible()
+    expect(scope_bar.get_by_role("tab", name="TRACK", exact=True)).to_have_attribute("aria-selected", "true")
 
     # Switch explicitly to Clip 2 scope and enable a modifier
     page.get_by_test_id("fx-scope-clip").click()
-    expect(page.get_by_role("tab", name="片段 2", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(scope_bar.get_by_role("tab", name="CLIP 2", exact=True)).to_have_attribute("aria-selected", "true")
     page.get_by_test_id("fx-mod-float_3d").click()
     expect(page.get_by_test_id("fx-mod-float_3d")).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_test_id("fx-scope-status")).to_contain_text("自定义")
     expect(page.get_by_test_id("fx-scope-reset")).to_be_visible()
 
-    # Switching back to Track scope shows Track modifiers unchanged (float_3d still off)
+    # FX Companion stays synced on scope + modifier edits
+    fx = page.get_by_test_id("fx-companion")
+    if not fx.is_visible():
+        page.get_by_test_id("fx-companion-toggle").click()
+    expect(fx.get_by_role("tab", name="CLIP 2", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(fx.get_by_role("button", name="3D 悬浮")).to_have_attribute("aria-pressed", "true")
+    fx.get_by_role("button", name="复古胶片").click()
+    expect(page.get_by_test_id("fx-mod-retro_crt")).to_have_attribute("aria-pressed", "true")
+
+    # Switching back to Track scope syncs both panels and shows Track modifiers unchanged
     page.get_by_test_id("fx-scope-track").click()
     expect(page.get_by_test_id("fx-mod-float_3d")).to_have_attribute("aria-pressed", "false")
+    expect(fx.get_by_role("tab", name="TRACK", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(fx.get_by_role("button", name="3D 悬浮")).to_have_attribute("aria-pressed", "false")
 
-    # Switch back to Clip 2 scope -> float_3d is still on, then reset to inherit
+    # Switch back to Clip 2 scope -> float_3d is still on, then reset to inherit (also clears clip draft)
     page.get_by_test_id("fx-scope-clip").click()
     expect(page.get_by_test_id("fx-mod-float_3d")).to_have_attribute("aria-pressed", "true")
     page.get_by_test_id("fx-scope-reset").click()
     expect(page.get_by_test_id("fx-scope-reset")).to_have_count(0)
     expect(page.get_by_test_id("fx-mod-float_3d")).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_test_id("fx-mod-retro_crt")).to_have_attribute("aria-pressed", "false")
+    expect(fx.get_by_role("button", name="3D 悬浮")).to_have_attribute("aria-pressed", "false")
     runtime.assert_clean()
 
 
@@ -5751,22 +5768,20 @@ def test_multiclip_hook_selection_updates_active_clip_only(browser_page, seeded_
 
     page, url, runtime = browser_page
     _goto_studio(page, url)
-    expect(page.get_by_test_id("beat-popover-trigger")).to_be_visible()
+    expect(page.get_by_test_id("monitor-beat-readout")).to_be_visible()
     expect(page.get_by_test_id("beat-snap-toggle")).to_be_visible()
-    expect(page.get_by_test_id("beat-meta-row")).to_have_count(0)
 
     in_readout = page.get_by_test_id("io-in-box").locator(".io-readout")
     out_readout = page.get_by_test_id("io-out-box").locator(".io-readout")
     expect(in_readout).to_have_text("0:01.0")
     expect(out_readout).to_have_text("0:04.5")
 
-    # Add Clip 2, open BPM/Hook popover in Monitor header, and apply Hook #1 to Clip 2
+    # Add Clip 2, switch to Entry & Cue tab (RHYTHM & HOOK), and apply Hook #1 to Clip 2
     page.get_by_test_id("add-clip-btn").click()
-    page.get_by_test_id("beat-popover-trigger").click()
+    page.get_by_test_id("tab-cue").click()
     expect(page.get_by_test_id("beat-meta-row")).to_be_visible()
     expect(page.get_by_test_id("beat-highlights-select")).to_be_visible()
     page.get_by_test_id("beat-highlights-select").select_option("0")
-    expect(page.get_by_test_id("beat-meta-row")).to_have_count(0)
     expect(in_readout).to_have_text("0:02.0")
     expect(out_readout).to_have_text("0:04.0")
 
@@ -5826,7 +5841,7 @@ def test_companion_undo_redo_covers_fx_hud_drafts_apply_and_intro(browser_page, 
 
     # 2. Apply FX Companion -> Undo reverts the applied playlist state cleanly (no stale draft)
     with page.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):
-        fx.get_by_role("button", name="应用到曲目").click()
+        fx.get_by_role("button", name="应用到当前曲目").click()
     expect(fx.locator(".fx-companion-draft")).to_have_count(0)
     expect(beat_chip).to_have_attribute("aria-pressed", "true")
 

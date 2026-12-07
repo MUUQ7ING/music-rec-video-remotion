@@ -216,9 +216,9 @@
 [data-theme="dark"] .shell .te-switch[aria-checked="true"] .switch-thumb { background: #111; }
 
 [data-theme="dark"] .workbench-top-controls .task-console-key[data-rendering="true"] .te-led.accent { background: var(--signal-render); }
-[data-theme="dark"] .shell .task-console[data-rendering="true"] progress { accent-color: var(--signal-render); }
+[data-theme="dark"] .task-console[data-rendering="true"] progress { accent-color: var(--signal-render); }
 
-[data-theme="dark"] .shell .task-console progress {
+[data-theme="dark"] .task-console progress {
   border-radius: 0;
   mask-image: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
 }

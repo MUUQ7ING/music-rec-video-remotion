@@ -23,8 +23,10 @@ export interface FxRackProps {
   onDraftChange?: StagePresetController['onDraftChange'];
   onPointerApply?: () => void;
   onModifierApply?: () => void;
+  fxScope?: FxScope;
+  onFxScopeChange?: (scope: FxScope) => void;
   fxDraft?: FxPreset | null;
-  onFxDraftChange?: (preset: FxPreset) => void;
+  onFxDraftChange?: (preset: FxPreset | null, target?: symbol, options?: { applied?: boolean; coalesceKey?: string }) => void;
 }
 
 export function FxRack({
@@ -32,6 +34,8 @@ export function FxRack({
   onDraftChange,
   onPointerApply,
   onModifierApply,
+  fxScope,
+  onFxScopeChange,
   fxDraft,
   onFxDraftChange,
 }: FxRackProps) {
@@ -60,16 +64,16 @@ export function FxRack({
   const clipHasAnyOverride = clipHasFxOverride || activeClip?.visual_params != null;
 
   const scopeKey = `${activeSong?.song_id ?? activeIdx}:${activeClipIdx}:${multiClip ? 'multi' : 'single'}`;
-  const defaultScope: FxScope = multiClip && clipHasFxOverride ? 'clip' : 'track';
+  const defaultScope: FxScope = multiClip && clipHasAnyOverride ? 'clip' : 'track';
   const [scopeOverride, setScopeOverride] = useState<{ key: string; value: FxScope } | null>(null);
   const scope: FxScope = multiClip
-    ? (scopeOverride?.key === scopeKey ? scopeOverride.value : defaultScope)
+    ? (fxScope ?? (scopeOverride?.key === scopeKey ? scopeOverride.value : defaultScope))
     : 'track';
 
   if (!activeSong) return null;
 
   const isClipScope = multiClip && scope === 'clip';
-  const useFxDraft = Boolean(fxDraft && (!multiClip || isClipScope));
+  const useFxDraft = Boolean(fxDraft);
 
   const storedEffect = isClipScope
     ? (activeClip?.visual_effect ?? 'inherit')
@@ -107,7 +111,8 @@ export function FxRack({
   const modsActive = mods.length > 0;
 
   const handleScopeChange = (next: FxScope) => {
-    setScopeOverride({ key: scopeKey, value: next });
+    if (onFxScopeChange) onFxScopeChange(next);
+    else setScopeOverride({ key: scopeKey, value: next });
     onDraftChange?.('visual');
   };
 
@@ -115,7 +120,8 @@ export function FxRack({
     if (!fxSelection?.clip || resettingScope || isSaving) return;
     setResettingScope(true);
     try {
-      await applyFxPreset(fxSelection, null);
+      const ok = await applyFxPreset(fxSelection, null);
+      if (ok) onFxDraftChange?.(null, fxSelection.clip, { applied: true });
       onDraftChange?.('visual');
     } finally {
       setResettingScope(false);
@@ -124,17 +130,18 @@ export function FxRack({
 
   const handleConfirmVisual = (value: string, source: 'pointer' | 'keyboard') => {
     if (isClipScope) {
-      if (useFxDraft && fxDraft && onFxDraftChange && value !== 'inherit') {
+      if (value === 'inherit') {
+        onFxDraftChange?.(null, fxSelection?.clip ?? undefined, { applied: true });
+        setClipVisualEffect(value);
+      } else if (useFxDraft && fxDraft && onFxDraftChange) {
         onFxDraftChange({ ...fxDraft, visual_effect: value });
       } else {
         setClipVisualEffect(value);
       }
+    } else if (useFxDraft && fxDraft && onFxDraftChange) {
+      onFxDraftChange({ ...fxDraft, visual_effect: value });
     } else if (!multiClip) {
-      if (useFxDraft && fxDraft && onFxDraftChange) {
-        onFxDraftChange({ ...fxDraft, visual_effect: value });
-      } else {
-        setClipVisualEffect(value);
-      }
+      setClipVisualEffect(value);
     } else {
       updateActiveSongField('visual_effect', value);
     }
@@ -143,15 +150,13 @@ export function FxRack({
   };
 
   const selectModifier = (id: VisualModifierId, source: 'pointer' | 'keyboard') => {
-    if (isClipScope || !multiClip) {
-      if (useFxDraft && fxDraft && onFxDraftChange) {
-        onFxDraftChange({
-          ...fxDraft,
-          visual_modifiers: mods.includes(id) ? mods.filter(mod => mod !== id) : [...mods, id],
-        });
-      } else {
-        void toggleVisualModifier(id);
-      }
+    if (useFxDraft && fxDraft && onFxDraftChange) {
+      onFxDraftChange({
+        ...fxDraft,
+        visual_modifiers: mods.includes(id) ? mods.filter(mod => mod !== id) : [...mods, id],
+      });
+    } else if (isClipScope || !multiClip) {
+      void toggleVisualModifier(id);
     } else {
       const normalized = stageSelection(activeSong.visual_effect, activeSong.visual_modifiers);
       const nextMods = normalized.visual_modifiers.includes(id)

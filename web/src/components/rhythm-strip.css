@@ -60,6 +60,24 @@
     flex-shrink: 0;
   }
 
+  .monitor-telemetry-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .monitor-media-telemetry {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    line-height: 1;
+    color: rgba(215, 224, 218, 0.68);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
   .monitor-beat-readout {
     display: inline-flex;
     align-items: center;

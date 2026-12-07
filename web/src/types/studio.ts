@@ -32,6 +32,24 @@ export type ReasonMode = 'auto' | 'manual';
 export type ShadowBoostMode = 'auto' | 'normal' | 'strong';
 export type IntroBgMode = 'black' | 'blur_first_song' | 'image';
 
+export type AudioTransitionStyle =
+  | 'inherit'
+  | 'auto'
+  | 'equal_power'
+  | 'echo_out'
+  | 'filter_sweep'
+  | 'bass_swap'
+  | 'beat_cut';
+
+export const AUDIO_TRANSITION_OPTIONS: Array<{ value: Exclude<AudioTransitionStyle, 'inherit'>; label: string; short: string }> = [
+  { value: 'auto', label: '智能匹配 (Auto · BPM/调性)', short: 'AUTO' },
+  { value: 'equal_power', label: '等响度交叉淡化 (Equal-Power)', short: 'EQ-PWR' },
+  { value: 'echo_out', label: '节拍回声混响拖尾 (Echo Out)', short: 'ECHO' },
+  { value: 'filter_sweep', label: '高低通扫频融合 (Filter Sweep)', short: 'SWEEP' },
+  { value: 'bass_swap', label: '强拍低频互换 (Bass Swap)', short: 'BASS' },
+  { value: 'beat_cut', label: '强拍呼吸硬切 (Beat Cut)', short: 'CUT' },
+];
+
 export type TransitionStyle =
   | 'inherit'
   | 'cross_dissolve'

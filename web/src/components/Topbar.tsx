@@ -1,7 +1,7 @@
 import { useEditorSave } from '../state/editorSave';
 import { shortcutLabel, useShortcuts } from '../state/shortcuts';
 import { isPublicDemo } from '../api/publicDemo';
-import { ConsoleDrawer } from './ConsoleDrawer';
+import { EditModeSwitch } from './DeckEditControls';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './ui/Icon';
 import { IconKey } from './ui/IconKey';
@@ -9,7 +9,13 @@ import { useStudioStatus, useStudioStore } from '../state/useStudioStore';
 import { TactileButton } from './ui/TactileButton';
 import { useWorkstationMove } from './useWorkstationMove';
 
-export function Topbar() {
+export function Topbar({
+  fullEdit,
+  onFullEditChange,
+}: {
+  fullEdit: boolean;
+  onFullEditChange: (fullEdit: boolean) => void;
+}) {
   const { hasDrafts, flush, save } = useEditorSave();
   const { binding } = useShortcuts();
   const status = useStudioStatus();
@@ -57,6 +63,7 @@ export function Topbar() {
       </div>
 
       <div className="topbar-right" role="group" aria-label="Output">
+        <EditModeSwitch fullEdit={fullEdit} onFullEditChange={onFullEditChange} />
         <TactileButton
           className={hasUnsaved ? 'topbar-save-key is-dirty' : 'topbar-save-key'}
           data-testid="topbar-save-btn"
@@ -112,7 +119,6 @@ export function Topbar() {
           />
         )}
       </div>
-      <ConsoleDrawer />
       <dialog className="studio-dialog" ref={studioDialog} onClose={() => setStudioUrl(undefined)} aria-labelledby="studio-dialog-title">
         <div className="studio-dialog-head">
           <strong id="studio-dialog-title">Remotion Studio</strong>

@@ -123,6 +123,7 @@ class TransitionConfig(BaseModel):
     video_beats: float | None = Field(default=None, ge=0.25, le=8, allow_inf_nan=False)
     audio_beats: float | None = Field(default=None, ge=0.25, le=8, allow_inf_nan=False)
     bass_swap: bool = False
+    audio_style: Literal["auto", "equal_power", "echo_out", "filter_sweep", "bass_swap", "beat_cut"] = "equal_power"
     sfx: Literal["none", "whoosh", "riser_impact"] = "none"
 
 
@@ -262,6 +263,7 @@ class SongItem(BaseModel):
     reason_timings: list[float] = Field(default_factory=list)
     incoming_warning: IncomingWarning | None = None
     transition_style: str = "inherit"
+    audio_transition: Literal["inherit", "auto", "equal_power", "echo_out", "filter_sweep", "bass_swap", "beat_cut"] = "inherit"
     lyric_glow_return: float | None = Field(default=None, ge=0.3, le=30, allow_inf_nan=False)
     visual_effect: str = "auto"
     visual_modifiers: list[str] = Field(default_factory=list)
