@@ -21,7 +21,7 @@ import { fmtSec, formatEstimatedExportSize, parseSec } from '../utils/time';
 import { expandPlaylistSegments, getIntroFrames, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
 import { useAvailableOverlayAssets } from '../utils/overlayAssets';
 import type { PlaylistConfig } from '../../../remotion/src/types';
-import type { SongItem } from '../types/studio';
+import type { SequenceInspectorTab, SongItem } from '../types/studio';
 import { useStudioStore } from '../state/useStudioStore';
 import { IntroGlobalView } from '../views/IntroGlobalView';
 import { CueView } from '../views/CueView';
@@ -40,7 +40,7 @@ function SequenceTimecode({ positionStore, fps }: {
 
 export default function TrackCompositionPreview({ full = false, inspectorTab = 'clip', transportRef, initialSourceSec, initiallyPlaying = false, onPlaybackChange, onSourceTimeChange, onMix, trackDraft = null, fxScope, onFxScopeChange, fxDraft = null, songFxDraft = null, clipFxDraft = null, hudDraft = null, songHudDraft = null, onFxDraftChange, previewRequest, onPreviewApplied, stagePreset }: {
   full?: boolean;
-  inspectorTab?: 'clip' | 'stage' | 'cue';
+  inspectorTab?: SequenceInspectorTab;
   stagePreset?: StagePresetController;
   previewRequest?: { frame: number };
   onPreviewApplied?: () => void;
@@ -309,6 +309,9 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
       compositionWidth={width}
       compositionHeight={height}
       fps={fps}
+      // Sequence seeks pause and resume playback. Keep the Web Audio clock
+      // running so the media elements cannot get ahead while it restarts.
+      _experimentalKeepAudioContextAlive={full}
       controls={!full && !transportRef}
       clickToPlay={!full && !transportRef}
       spaceKeyToPlayOrPause={!full && !transportRef}
@@ -394,6 +397,7 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
             selectedIndex={activeView === 'song' ? selectedSegmentIndex : -1}
             focusClipRequest={focusClipRequest}
             onSeek={seekSequence}
+            onTrimStart={() => player.current?.pause()}
             onZoomChange={setSequenceZoom}
           />
           <div className="transport-row">

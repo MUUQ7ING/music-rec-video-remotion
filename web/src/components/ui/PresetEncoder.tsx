@@ -1,27 +1,30 @@
+import type { ReactNode } from 'react';
 import { FxMenuReadout } from './FxMenuReadout';
 import { RotaryKnob } from './RotaryKnob';
 
-export function PresetEncoder({ label, tone, status, options, value, preview, testId, onBrowse, onConfirm, onCancel }: {
+export function PresetEncoder<T extends string>({ label, tone, status, options, value, preview, testId, action, onBrowse, onConfirm, onCancel }: {
   label: string;
   tone: 'blue' | 'orange';
   status: string;
-  options: Array<{ value: string; label: string }>;
-  value: string;
-  preview?: string;
+  options: Array<{ value: T; label: string }>;
+  value: T;
+  preview?: T;
   testId: string;
-  onBrowse: (value: string) => void;
-  onConfirm: (value: string, source: 'pointer' | 'keyboard') => void;
+  action?: ReactNode;
+  onBrowse: (value: T) => void;
+  onConfirm: (value: T, source: 'pointer' | 'keyboard') => void;
   onCancel: () => void;
 }) {
   const index = Math.max(0, options.findIndex(option => option.value === (preview ?? value)));
   const current = options[index];
   const pending = preview !== undefined && preview !== value;
+  const tag = <span className="te-tag">{pending ? 'PREVIEW' : status}</span>;
 
   return (
     <div className={status === 'CUSTOM' ? 'fx-select-field active' : 'fx-select-field'} data-tone={tone}>
       <div className="fx-block-head">
         <span className="fx-block-title">{label}</span>
-        <span className="te-tag">{pending ? 'PREVIEW' : status}</span>
+        {action ? <div className="fx-encoder-head-actions">{tag}{action}</div> : tag}
       </div>
       <div className="fx-encoder">
         <RotaryKnob

@@ -8,6 +8,90 @@
   min-height: 34px;
 }
 
+.sequence-trim-bridge {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  transform: translateX(-50%);
+  inset-block-start: 0;
+  pointer-events: none;
+}
+
+.sequence-trim-bridge[data-row="bottom"] {
+  inset-block: auto 0;
+}
+
+.sequence-trim-handle {
+  position: relative;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #b8c7c3;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.sequence-trim-handle::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  width: 6px;
+  height: 11px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 4px 100%, 4px 2px, 0 2px);
+  pointer-events: none;
+}
+
+.sequence-trim-handle[data-edge="out"]::after {
+  inset-inline-end: 1px;
+}
+
+.sequence-trim-handle[data-edge="in"]::after {
+  inset-inline-start: 1px;
+  transform: scaleX(-1);
+}
+
+.sequence-trim-bridge[data-row="bottom"] .sequence-trim-handle::after {
+  inset-block: auto 2px;
+  scale: 1 -1;
+}
+
+.sequence-trim-handle[data-selected="true"] {
+  color: var(--tape-selection-edge);
+}
+
+.sequence-trim-handle:hover,
+.sequence-trim-handle:focus-visible,
+.sequence-trim-handle[data-dragging="true"] {
+  color: #fff;
+  background: #101a1866;
+}
+
+.sequence-trim-handle:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .sequence-trim-handle {
+    width: 22px;
+  }
+}
+
+.sequence-trim-guide {
+  position: absolute;
+  z-index: 5;
+  inset-block: 0;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 1px 4px #0009;
+  pointer-events: none;
+}
+
 .shell .sequence-review .sequence-transport .transport-row {
   display: flex;
   align-items: center;

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Crosshair, Magnet, WandSparkles } from 'lucide-react';
-import { resolveAudioTransitionMode } from '../../../remotion/src/utils/audioTransitions';
+import { PREVIEW_PREROLL_SECONDS, resolveAudioTransitionMode } from '../../../remotion/src/utils/audioTransitions';
+import { audioTransitionFrames } from '../../../remotion/src/utils/beatAlign';
 import * as api from '../api/client';
 import { EntryCueControls } from '../components/OverlayControls';
 import { RhythmControls } from '../components/RhythmStrip';
@@ -11,7 +12,7 @@ import { TactileButton } from '../components/ui/TactileButton';
 import { usePlaylistSegments } from '../state/usePlaylistSegments';
 import type { StagePresetController, StagePresetDraft } from '../state/useStagePresetDraft';
 import { useStudioStore } from '../state/useStudioStore';
-import { AUDIO_TRANSITION_OPTIONS, TRANSITION_OPTIONS, type AudioTransitionStyle } from '../types/studio';
+import { AUDIO_TRANSITION_OPTIONS, getAudioTransitionOptions, getVideoTransitionOptions, TRANSITION_OPTIONS, type AudioTransitionStyle } from '../types/studio';
 import './cue-view.css';
 
 export interface CueViewProps {
@@ -29,6 +30,7 @@ export function CueView({
 }: CueViewProps) {
   const {
     activeSong,
+    activeSongToken,
     activeIdx,
     activeClipIdx,
     playlist,
@@ -40,6 +42,12 @@ export function CueView({
   } = useStudioStore();
   const [aligning, setAligning] = useState<'in' | 'out' | null>(null);
   const [renderingAudioTx, setRenderingAudioTx] = useState(false);
+  const [audioDraft, setAudioDraft] = useState<{
+    song: symbol | null;
+    original: AudioTransitionStyle;
+    value: AudioTransitionStyle;
+  }>();
+  useEffect(() => setAudioDraft(undefined), [activeSongToken]);
 
   const fps = playlist.fps || 60;
   const segments = usePlaylistSegments(fps);
@@ -85,7 +93,11 @@ export function CueView({
       0,
     );
     const prevEntry = entryIndex > 0 ? segments[entryIndex - 1] : undefined;
-    const leadIn = prevEntry ? Math.ceil(prevEntry.overlayAfterFrames / 2 + fps / 3) : 0;
+    const leadIn = prevEntry ? Math.max(
+      Math.round(fps * PREVIEW_PREROLL_SECONDS),
+      Math.ceil(prevEntry.overlayAfterFrames / 2 + fps / 3),
+      audioTransitionFrames(playlist, prevEntry.song, fps) + Math.ceil(fps / 3),
+    ) : 0;
     onSequencePreview?.(Math.max(0, entryFrame - leadIn));
   };
 
@@ -115,9 +127,15 @@ export function CueView({
   };
 
   const audioTransition: AudioTransitionStyle = activeSong.audio_transition || 'inherit';
+  const pendingAudio = audioDraft?.song === activeSongToken && audioDraft.original === audioTransition
+    ? audioDraft.value
+    : undefined;
   const globalAudioStyle = playlist.transition?.audio_style || 'equal_power';
+  const inheritedAudioStyle = globalAudioStyle === 'equal_power' && playlist.transition?.bass_swap
+    ? 'bass_swap'
+    : globalAudioStyle;
   const globalAudioLabel =
-    AUDIO_TRANSITION_OPTIONS.find(opt => opt.value === globalAudioStyle)?.label ?? globalAudioStyle;
+    AUDIO_TRANSITION_OPTIONS.find(opt => opt.value === inheritedAudioStyle)?.label ?? inheritedAudioStyle;
   const resolvedAudioMode = resolveAudioTransitionMode(audioTransition, globalAudioStyle, {
     outBpm: previous?.song.bpm ?? null,
     inBpm: activeSong.bpm ?? null,
@@ -165,7 +183,7 @@ export function CueView({
               status={txActive ? 'CUSTOM' : 'INHERIT'}
               options={[
                 { value: 'inherit', label: `跟随全局：${globalStyleLabel}` },
-                ...TRANSITION_OPTIONS,
+                ...getVideoTransitionOptions(transitionStyle),
               ]}
               value={transitionStyle}
               preview={draft?.transition}
@@ -219,41 +237,44 @@ export function CueView({
               )}
             </div>
             <div className="cue-audio-block">
-              <div className="fx-block-head">
-                <div className="fx-block-title">
-                  <span>AUDIO MIX</span>
-                </div>
-                <span className="te-tag" data-testid="cue-audio-mix-status">{audioStatusTag}</span>
-              </div>
-              <div className="cue-audio-row">
-                <select
-                  className="te-select"
-                  data-testid="cue-audio-transition-select"
-                  aria-label="入场音频过渡模式"
-                  value={audioTransition}
-                  onChange={(e) =>
-                    updateActiveSongField('audio_transition', e.target.value as AudioTransitionStyle)
-                  }
-                >
-                  <option value="inherit">跟随全局：{globalAudioLabel}</option>
-                  {AUDIO_TRANSITION_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <TactileButton
-                  size="xs"
-                  className="icon-key"
-                  data-testid="cue-render-audio-tx-btn"
-                  disabled={renderingAudioTx || (playlist.songs || []).length < 2}
-                  aria-label="预渲染 DSP 音频过渡"
-                  title="预渲染当前项目的 DSP 音频过渡（回声拖尾 / 扫频 / 低频互换），用于实时预览"
-                  onClick={() => void handleRenderAudioTx()}
-                >
-                  <WandSparkles size={12} strokeWidth={2} aria-hidden="true" />
-                </TactileButton>
-              </div>
+              <PresetEncoder<AudioTransitionStyle>
+                label="AUDIO MIX"
+                tone="blue"
+                status={audioStatusTag}
+                options={[
+                  { value: 'inherit', label: `跟随全局：${globalAudioLabel}` },
+                  ...getAudioTransitionOptions(audioTransition).map(({ value, label, legacy }) => ({
+                    value,
+                    label: legacy ? `${label} · 旧设置` : label,
+                  })),
+                ]}
+                value={audioTransition}
+                preview={pendingAudio}
+                testId="cue-audio-transition-select"
+                onBrowse={value => setAudioDraft(value === audioTransition ? undefined : {
+                  song: activeSongToken, original: audioTransition, value,
+                })}
+                onConfirm={value => {
+                  updateActiveSongField('audio_transition', value);
+                  setAudioDraft(undefined);
+                }}
+                onCancel={() => setAudioDraft(undefined)}
+                action={(
+                  <TactileButton
+                    size="xs"
+                    className="icon-key"
+                    data-testid="cue-render-audio-tx-btn"
+                    disabled={renderingAudioTx || pendingAudio !== undefined || (playlist.songs || []).length < 2}
+                    aria-label="预渲染 DSP 音频过渡"
+                    title={pendingAudio === undefined
+                      ? '预渲染当前项目的音乐转场，用于实时预览'
+                      : '确认音频过渡后可预渲染'}
+                    onClick={() => void handleRenderAudioTx()}
+                  >
+                    <WandSparkles size={12} strokeWidth={2} aria-hidden="true" />
+                  </TactileButton>
+                )}
+              />
             </div>
           </>
         }

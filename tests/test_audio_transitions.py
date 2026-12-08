@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -122,8 +123,50 @@ def test_render_playlist_audio_transitions_writes_and_caches_manifest(tmp_path: 
     entry = next(iter(manifest["entries"].values()))
     assert entry["mode"] == "echo_out"
     assert entry["kind"] == "tail"
+    assert entry["duration_sec"] == pytest.approx(at.ECHO_TAIL_SEC)
     assert (tmp_path / entry["path"]).is_file()
 
     second = at.render_playlist_audio_transitions(playlist, tmp_path)
     assert second["rendered"] == 0
     assert second["cached"] == 1
+
+
+@pytest.mark.parametrize(("style", "mode", "in_start", "starts", "frames", "before_cut"), [
+    ("light_leak", "beat_cut", "0:02", (2.983333333, 1.983333333), 1, 1),
+    ("light_leak", "beat_cut", "0:00", (3, 0), 1, 0),
+    ("light_leak", "equal_power", "0:02", (2.2, 1.2), 48, 48),
+    ("cross_dissolve", "equal_power", "0:02", (1.6, 1.2), 48, 48),
+    ("cross_dissolve", "bass_swap", "0:02", (1.6, 1.2), 48, 48),
+    ("light_leak", "equal_power", "0:00", (3, 0), 48, 0),
+])
+def test_bridge_uses_the_source_time_at_its_playback_position(tmp_path, monkeypatch, style, mode, in_start, starts, frames, before_cut):
+    path = tmp_path / "source.wav"
+    path.touch()
+    monkeypatch.setattr(at.stems_mod, "resolve_song_audio_source", lambda *_: (path, path.name))
+    monkeypatch.setattr(at, "_audio_duration_frames", lambda *_: 240)
+    decoded = []
+
+    def decode(_path, start, duration):
+        decoded.append((start, duration))
+        level = 0.5 if len(decoded) == 1 else 0.2
+        return np.full((round(duration * at.SAMPLE_RATE), 2), level, dtype=np.float32)
+
+    monkeypatch.setattr(at, "_decode_audio_slice", decode)
+    playlist = PlaylistConfig(
+        fps=60,
+        transition=TransitionConfig(video_duration=0.6, audio_duration=0.8),
+        songs=[
+            SongItem(song_id="a", title="A", artist="Artist A", start="0:00", end="0:03"),
+            SongItem(song_id="b", title="B", artist="Artist B", start=in_start, end="0:05",
+                     transition_style=style, audio_transition=mode),
+        ],
+    )
+    entry = at.render_playlist_audio_transitions(playlist, tmp_path)["junctions"][0]["asset"]
+    assert entry["duration_frames"] == frames
+    assert entry["before_cut_frames"] == before_cut
+    assert [item[0] for item in decoded] == pytest.approx(starts)
+    with wave.open(str(tmp_path / entry["path"])) as wav:
+        assert wav.getnframes() == frames * at.SAMPLE_RATE // 60
+        pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").reshape(-1, 2) / 32767
+    assert pcm[0] == pytest.approx([0.5, 0.5], abs=1e-4)
+    assert pcm[-1] == pytest.approx([0.2, 0.2], abs=1e-4)

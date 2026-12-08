@@ -1,8 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Audio, Sequence, continueRender, delayRender } from 'remotion';
+import {
+  Audio,
+  Sequence,
+  continueRender,
+  delayRender,
+  useCurrentFrame,
+  useRemotionEnvironment,
+  useVideoConfig,
+} from 'remotion';
 import type { PlaylistConfig } from '../types';
 import type { ExpandedSegment } from '../utils/segments';
 import {
+  AUDIO_TRANSITION_VERSION,
+  AUDIO_TRANSITIONS_UPDATED,
+  audioFadeIn,
   getAudioTransitionWindowSec,
   getSongJunctionEndSec,
   getSongJunctionStartSec,
@@ -14,26 +25,30 @@ import {
   type AudioTransitionMode,
   type SegmentAudioTransitionCue,
 } from '../utils/audioTransitions';
-import { resolveAssetUrl } from '../utils/time';
+import { parseTime, resolveAssetUrl } from '../utils/time';
 
-export interface ResolvedAudioJunction {
+interface TransitionAudio {
   key: string;
-  outgoingSegmentIndex: number;
-  incomingSegmentIndex: number;
-  mode: AudioTransitionMode;
   from: number;
   durationInFrames: number;
-  revealFrame: number;
-  asset?: AudioTransitionManifestEntry;
-  assetUrl?: string;
+  src: string;
+  sourceStart?: number;
 }
 
 export function useAudioTransitionManifest(mediaBaseUrl?: string, enabled = true): AudioTransitionManifest | null {
   const [manifest, setManifest] = useState<AudioTransitionManifest | null>(null);
+  const [revision, setRevision] = useState(0);
   const manifestUrl = useMemo(
     () => (enabled ? resolveAssetUrl('processed/audio_transitions/manifest.json', mediaBaseUrl) : ''),
     [enabled, mediaBaseUrl],
   );
+
+  useEffect(() => {
+    if (!manifestUrl) return;
+    const refresh = () => setRevision((value) => value + 1);
+    window.addEventListener(AUDIO_TRANSITIONS_UPDATED, refresh);
+    return () => window.removeEventListener(AUDIO_TRANSITIONS_UPDATED, refresh);
+  }, [manifestUrl]);
 
   useEffect(() => {
     if (!manifestUrl) {
@@ -42,11 +57,11 @@ export function useAudioTransitionManifest(mediaBaseUrl?: string, enabled = true
     }
     let cancelled = false;
     const handle = delayRender(`load-audio-transitions-manifest`);
-    fetch(manifestUrl)
+    fetch(manifestUrl, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: AudioTransitionManifest | null) => {
         if (!cancelled) {
-          setManifest(data && typeof data === 'object' && data.entries ? data : null);
+          setManifest(data?.version === AUDIO_TRANSITION_VERSION && data.entries ? data : null);
         }
       })
       .catch(() => {
@@ -58,7 +73,7 @@ export function useAudioTransitionManifest(mediaBaseUrl?: string, enabled = true
     return () => {
       cancelled = true;
     };
-  }, [manifestUrl]);
+  }, [manifestUrl, revision]);
 
   return manifest;
 }
@@ -70,13 +85,13 @@ export function resolvePlaylistAudioJunctions(
   manifest: AudioTransitionManifest | null,
   mediaBaseUrl?: string,
 ): {
-  junctions: ResolvedAudioJunction[];
+  junctions: TransitionAudio[];
   cuesBySegment: Map<number, SegmentAudioTransitionCue>;
 } {
   const safeFps = Math.max(1, fps);
   const globalAudioStyle = playlist.transition?.audio_style ?? 'equal_power';
   const legacyBassSwap = Boolean(playlist.transition?.bass_swap);
-  const junctions: ResolvedAudioJunction[] = [];
+  const junctions: TransitionAudio[] = [];
   const cuesBySegment = new Map<number, SegmentAudioTransitionCue>();
 
   const ensureCue = (segIdx: number): SegmentAudioTransitionCue => {
@@ -91,97 +106,86 @@ export function resolvePlaylistAudioJunctions(
   for (let i = 0; i < segments.length - 1; i++) {
     const seg = segments[i];
     const next = segments[i + 1];
-    if (!next || next.songIndex === seg.songIndex) continue;
-    if (seg.blackAfterFrames > 0) continue;
+    if (!next || seg.blackAfterFrames > 0) continue;
 
-    const requestedRaw = next.song.audio_transition && next.song.audio_transition !== 'inherit'
-      ? next.song.audio_transition
-      : globalAudioStyle;
+    const sameSong = seg.songIndex === next.songIndex;
+    const requested = next.song.audio_transition;
+    const requestedRaw = requested && requested !== 'inherit' ? requested : globalAudioStyle;
+    const mode = sameSong ? 'equal_power' : resolveAudioTransitionMode(requested, globalAudioStyle, {
+      outBpm: seg.song.bpm ?? null,
+      inBpm: next.song.bpm ?? null,
+      legacyBassSwap,
+    });
 
-    let mode = resolveAudioTransitionMode(
-      next.song.audio_transition,
-      globalAudioStyle,
-      {
-        outBpm: seg.song.bpm ?? null,
-        inBpm: next.song.bpm ?? null,
-        legacyBassSwap,
-      },
-    );
-
-    const outEndSec = getSongJunctionEndSec(seg.song);
-    const inStartSec = getSongJunctionStartSec(next.song);
+    // The incoming clip start is the shared edit point. The visual reveal and
+    // the amount of video overlap do not determine the length of the music mix.
+    const cut = next.startFrame;
+    const outCutLocal = cut - seg.startFrame;
+    const outSourceCut = Math.max(0, Math.round(parseTime(seg.clip.start) * safeFps)) + outCutLocal;
+    const inSourceStart = Math.max(0, Math.round(parseTime(next.clip.start) * safeFps));
     const windowSec = getAudioTransitionWindowSec(playlist, seg.song, safeFps);
-    const revealFrame =
-      seg.revealFrame !== null
-        ? Math.max(0, Math.round(seg.revealFrame))
-        : Math.max(0, Math.round(seg.startFrame + seg.durationFrames - seg.transitionAfterFrames / 2));
+    const windowFrames = Math.round(windowSec * safeFps);
+    const customFade = !sameSong && mode === 'equal_power' && (
+      typeof seg.song.audio_fade_out === 'number' || typeof next.song.audio_fade_in === 'number'
+    );
+    const outCue = ensureCue(i);
+    const inCue = ensureCue(i + 1);
+    outCue.outDryEndFrame = Math.max(0, outCutLocal);
+    outCue.outFadeFrames = 0;
+    inCue.inDryStartFrame = 0;
+    inCue.inFadeFrames = 0;
 
-    const outSid = stemIdForSong(seg.song);
-    const inSid = stemIdForSong(next.song);
-    let key = junctionCacheKey(outSid, inSid, outEndSec, inStartSec, mode, windowSec);
-    let asset = manifest?.entries?.[key];
-    if (!asset && requestedRaw === 'auto' && manifest?.entries) {
-      const prefix = `${outSid}__${inSid}__${Math.round(outEndSec * 1000)}__${Math.round(inStartSec * 1000)}__`;
-      const matchedKey = Object.keys(manifest.entries).find((k) => k.startsWith(prefix));
-      if (matchedKey) {
-        key = matchedKey;
-        asset = manifest.entries[matchedKey];
-        mode = asset.mode;
+    if (customFade) {
+      if (typeof seg.song.audio_fade_out === 'number') outCue.outFadeFrames = seg.audioOutFrames;
+      if (typeof next.song.audio_fade_in === 'number') inCue.inFadeFrames = next.audioInFrames;
+      continue;
+    }
+
+    const entries = manifest?.version === AUDIO_TRANSITION_VERSION ? manifest.entries : undefined;
+    const availableModes: AudioTransitionMode[] = requestedRaw === 'auto'
+      ? [mode, 'bass_swap', 'filter_sweep', 'echo_out']
+      : [mode];
+    let asset: AudioTransitionManifestEntry | undefined;
+    let key = '';
+    if (!sameSong && entries) {
+      for (const candidate of new Set(availableModes)) {
+        key = junctionCacheKey(
+          stemIdForSong(seg.song), stemIdForSong(next.song),
+          getSongJunctionEndSec(seg.song), getSongJunctionStartSec(next.song), candidate, windowSec,
+        );
+        const entry = entries[key];
+        if (entry && entry.fps === safeFps && entry.out_cut_frame === outSourceCut &&
+            entry.duration_frames > 0 && entry.before_cut_frames <= outCutLocal &&
+            (entry.kind === 'tail' || entry.duration_frames - entry.before_cut_frames <= next.durationFrames)) {
+          asset = entry;
+          break;
+        }
       }
     }
-    const assetUrl = asset ? resolveAssetUrl(asset.path, mediaBaseUrl) : undefined;
-    const hasAsset = Boolean(asset && assetUrl);
 
-    if (mode === 'beat_cut') {
-      const outCue = ensureCue(i);
-      outCue.outMode = 'beat_cut';
-      outCue.outDryEndFrame = Math.max(0, revealFrame - seg.startFrame);
-      const inCue = ensureCue(i + 1);
-      inCue.inMode = 'beat_cut';
-      inCue.inDryStartFrame = Math.max(0, revealFrame - next.startFrame);
-    } else if (mode === 'echo_out' && hasAsset && asset) {
-      const tailFrames = Math.max(1, Math.round(asset.duration_sec * safeFps));
-      const outCue = ensureCue(i);
-      outCue.outMode = 'echo_out';
-      outCue.outHasAsset = true;
-      outCue.outDryEndFrame = Math.max(0, revealFrame - seg.startFrame);
-      const inCue = ensureCue(i + 1);
-      inCue.inMode = 'echo_out';
-      inCue.inHasAsset = true;
-      inCue.inDryStartFrame = Math.max(0, revealFrame - next.startFrame);
+    if (asset) {
+      const from = cut - asset.before_cut_frames;
+      outCue.outDryEndFrame = from - seg.startFrame;
+      if (asset.kind === 'bridge') {
+        inCue.inDryStartFrame = asset.duration_frames - asset.before_cut_frames;
+      }
       junctions.push({
-        key,
-        outgoingSegmentIndex: i,
-        incomingSegmentIndex: i + 1,
-        mode,
-        from: revealFrame,
-        durationInFrames: tailFrames,
-        revealFrame,
-        asset,
-        assetUrl,
+        key, from, durationInFrames: asset.duration_frames,
+        src: resolveAssetUrl(asset.path, mediaBaseUrl),
       });
-    } else if ((mode === 'filter_sweep' || mode === 'bass_swap') && hasAsset && asset) {
-      const bridgeFrames = Math.max(1, Math.round(asset.duration_sec * safeFps));
-      const bridgeStart = Math.max(0, seg.startFrame + seg.durationFrames - bridgeFrames);
-      const bridgeEnd = bridgeStart + bridgeFrames;
-      const outCue = ensureCue(i);
-      outCue.outMode = mode;
-      outCue.outHasAsset = true;
-      outCue.outDryEndFrame = Math.max(0, bridgeStart - seg.startFrame);
-      const inCue = ensureCue(i + 1);
-      inCue.inMode = mode;
-      inCue.inHasAsset = true;
-      inCue.inDryStartFrame = Math.max(0, bridgeEnd - next.startFrame);
+      continue;
+    }
+
+    // An uncached mix can play live from the incoming file's pre-roll.
+    const duration = Math.min(windowFrames, inSourceStart, outCutLocal);
+    const source = next.song.normalized_path || next.song.file_path || next.song.audio_path;
+    if (duration > 0 && source && mode !== 'beat_cut') {
+      const from = cut - duration;
+      outCue.outFadeFrames = duration;
       junctions.push({
-        key,
-        outgoingSegmentIndex: i,
-        incomingSegmentIndex: i + 1,
-        mode,
-        from: bridgeStart,
-        durationInFrames: bridgeFrames,
-        revealFrame,
-        asset,
-        assetUrl,
+        key: `preroll-${i}`, from, durationInFrames: duration,
+        src: resolveAssetUrl(source, mediaBaseUrl),
+        sourceStart: inSourceStart - duration,
       });
     }
   }
@@ -189,39 +193,96 @@ export function resolvePlaylistAudioJunctions(
   return { junctions, cuesBySegment };
 }
 
-export const AudioTransitionLayer: React.FC<{
-  junctions: ResolvedAudioJunction[];
-  fps: number;
+const CachedAudio: React.FC<{ src: string; meterMix?: boolean }> = ({ src, meterMix }) => {
+  // Keep the playback URL fixed even if a slow preload completes mid-mix.
+  const [playbackSrc] = useState(src);
+  return (
+    <Audio
+      src={playbackSrc}
+      preload="auto"
+      pauseWhenBuffering={!playbackSrc.startsWith('blob:')}
+      useWebAudioApi={meterMix}
+    />
+  );
+};
+
+const CachedAudioPreview: React.FC<{
+  junction: TransitionAudio;
+  active: boolean;
   meterMix?: boolean;
-}> = ({ junctions, fps, meterMix }) => {
+}> = ({ junction, active, meterMix }) => {
+  const [preloadedSrc, setPreloadedSrc] = useState<string>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    // A premounted Remotion Audio is still in the player's shared audio pool.
+    // Preload the bytes without letting the player start or seek that element.
+    fetch(junction.src, { signal: controller.signal })
+      .then((response) => response.ok ? response.blob() : null)
+      .then((blob) => {
+        if (!blob || controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreloadedSrc(objectUrl);
+      })
+      .catch(() => {
+        // Audio can still load the original URL when playback starts.
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [junction.src]);
+
+  if (!active) return null;
+  return (
+    <Sequence from={junction.from} durationInFrames={junction.durationInFrames} layout="none">
+      <CachedAudio src={preloadedSrc ?? junction.src} meterMix={meterMix} />
+    </Sequence>
+  );
+};
+
+export const AudioTransitionLayer: React.FC<{
+  junctions: TransitionAudio[];
+  meterMix?: boolean;
+}> = ({ junctions, meterMix }) => {
+  const { fps } = useVideoConfig();
+  const frame = useCurrentFrame();
+  const { isPlayer } = useRemotionEnvironment();
   if (junctions.length === 0) return null;
-  const microFade = Math.max(1, Math.round(0.015 * Math.max(1, fps)));
 
   return (
     <>
-      {junctions.map((j) => {
-        if (!j.assetUrl) return null;
-        const makeVolume = (frame: number): number => {
-          let gain = 1;
-          if (j.asset?.kind === 'bridge') {
-            if (frame < microFade) {
-              gain *= Math.sin(((frame / microFade) * Math.PI) / 2);
-            }
-            const rem = j.durationInFrames - 1 - frame;
-            if (rem < microFade) {
-              gain *= Math.sin(((Math.max(0, rem) / microFade) * Math.PI) / 2);
-            }
-          }
-          return gain;
-        };
+      {junctions.map((junction) => {
+        if (isPlayer && junction.sourceStart === undefined) {
+          if (frame < junction.from - Math.round(fps * 1.25)
+            || frame >= junction.from + junction.durationInFrames) return null;
+          return (
+            <CachedAudioPreview
+              key={`${junction.key}-${junction.from}-${junction.src}`}
+              junction={junction}
+              active={frame >= junction.from}
+              meterMix={meterMix}
+            />
+          );
+        }
         return (
           <Sequence
-            key={j.key}
-            from={j.from}
-            durationInFrames={j.durationInFrames}
-            layout="none"
+            key={junction.key}
+            from={junction.from}
+            durationInFrames={junction.durationInFrames}
+            premountFor={Math.round(fps * 0.45)}
+            style={{ pointerEvents: 'none' }}
           >
-            <Audio src={j.assetUrl} volume={makeVolume} useWebAudioApi={meterMix} />
+            <Audio
+              src={junction.src}
+              preload="auto"
+              trimBefore={junction.sourceStart}
+              volume={junction.sourceStart === undefined
+                ? 1
+                : (frame) => audioFadeIn(frame / junction.durationInFrames)}
+              useWebAudioApi={meterMix}
+            />
           </Sequence>
         );
       })}

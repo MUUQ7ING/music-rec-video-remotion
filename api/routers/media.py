@@ -92,7 +92,11 @@ def composition_media(folder: str, filename: str):
         raise HTTPException(status_code=404)
     directory = (settings.base_dir / folder).resolve()
     target = (directory / filename).resolve()
-    if not target.is_relative_to(directory) or not target.is_file():
+    if not target.is_relative_to(directory):
+        raise HTTPException(status_code=404)
+    if not target.is_file():
+        if folder == "processed" and filename == "audio_transitions/manifest.json":
+            return None
         raise HTTPException(status_code=404)
     return FileResponse(target)
 

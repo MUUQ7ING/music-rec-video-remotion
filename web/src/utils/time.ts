@@ -27,14 +27,12 @@ export function parseSec(t: string | number | undefined): number {
   return Number.isFinite(v) ? sign * v : 0;
 }
 
-export function fmtSec(sec: number): string {
-  if (!Number.isFinite(sec)) {
-    return '0:00.0';
-  }
-  const tenths = Math.round(Math.max(0, sec) * 10);
-  const m = Math.floor(tenths / 600);
-  const rem = ((tenths % 600) / 10).toFixed(1);
-  return `${m}:${parseFloat(rem) < 10 ? '0' + rem : rem}`;
+export function fmtSec(sec: number, precision = 1): string {
+  const unitsPerSecond = 10 ** precision;
+  const units = Number.isFinite(sec) ? Math.round(Math.max(0, sec) * unitsPerSecond) : 0;
+  const minutes = Math.floor(units / (60 * unitsPerSecond));
+  const remainder = (units % (60 * unitsPerSecond)) / unitsPerSecond;
+  return `${minutes}:${remainder < 10 ? '0' : ''}${remainder.toFixed(precision)}`;
 }
 
 export function splitReasonParagraphs(text: string | undefined): string[] {

@@ -1,4 +1,5 @@
 import { isPublicDemo, publicDemoResponse } from './publicDemo';
+import { AUDIO_TRANSITIONS_UPDATED } from '../../../remotion/src/utils/audioTransitions';
 import type { PlaylistChanges } from '../state/playlistChanges';
 import {
   RUNTIME_SONG_FIELDS,
@@ -490,7 +491,7 @@ export async function uploadOverlayAsset(file: File): Promise<{
 }
 
 export async function renderAudioTransitions(force = false) {
-  return requestJson<{
+  const result = await requestJson<{
     status: string;
     rendered: number;
     cached: number;
@@ -511,4 +512,6 @@ export async function renderAudioTransitions(force = false) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ force }),
   });
+  window.dispatchEvent(new Event(AUDIO_TRANSITIONS_UPDATED));
+  return result;
 }

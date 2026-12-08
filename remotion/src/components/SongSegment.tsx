@@ -418,11 +418,10 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
               durationInFrames,
               audioInFrames,
               audioOutFrames,
-              fps,
               audioTransitionCue,
             )
         : createAudioEnvelope(durationInFrames, audioInFrames, audioOutFrames),
-    [audioTransitionCue, durationInFrames, audioInFrames, audioOutFrames, fps],
+    [audioTransitionCue, durationInFrames, audioInFrames, audioOutFrames],
   );
   const computeLowVolume = useMemo(
     () => (f: number) =>

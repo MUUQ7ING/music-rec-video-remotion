@@ -1790,6 +1790,109 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
     runtime.assert_clean()
 
 
+def test_video_transition_only_offers_core_effects_and_keeps_existing_choices(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["transition"]["video_style"] = "whip_pan"
+    playlist["songs"][1]["transition_style"] = "light_leak_neon"
+    save_playlist(playlist, path)
+
+    page, url, _ = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-intro").click()
+    page.get_by_test_id("intro-subtab-transition").click()
+    global_transition = page.get_by_test_id("global-transition-select")
+    primary = ["cross_dissolve", "none", "blur_slide", "light_leak", "dip_to_black", "lyric_glow"]
+    values = lambda: global_transition.locator("option").evaluate_all("options => options.map(o => o.value)")
+    expect(global_transition).to_have_value("whip_pan")
+    assert values() == primary + ["whip_pan"]
+    global_transition.select_option("cross_dissolve")
+    assert values() == primary
+    _maybe_shot(page, "video-transition-global")
+
+    with page.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):
+        page.get_by_test_id("topbar-save-btn").click()
+    assert json.loads(path.read_text())["songs"][1]["transition_style"] == "light_leak_neon"
+
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_role("tab", name="Entry & Cue").click()
+    track_transition = page.get_by_test_id("fx-transition-select-readout")
+    expect(track_transition).to_have_attribute("data-value", "light_leak_neon")
+    track_transition.click()
+    menu = page.get_by_role("menu", name="TRANSITION", exact=True)
+    options = menu.get_by_role("menuitemradio")
+    expect(options).to_have_count(len(primary) + 2)
+    expect(menu.get_by_role("menuitemradio", name=re.compile("霓虹漏光.*旧设置"))).to_have_attribute("aria-checked", "true")
+    menu.get_by_role("menuitemradio", name=re.compile("模糊滑入")).click()
+    expect(track_transition).to_have_attribute("data-value", "blur_slide")
+    track_transition.click()
+    expect(options).to_have_count(len(primary) + 1)
+    _maybe_shot(page, "video-transition-track")
+
+
+def test_audio_mix_only_offers_core_modes_and_keeps_existing_choices(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["transition"].update(audio_style="filter_sweep", bass_swap=True)
+    playlist["songs"][1]["audio_transition"] = "echo_out"
+    save_playlist(playlist, path)
+
+    page, url, _ = browser_page
+    _goto_studio(page, url)
+    page.get_by_test_id("rack-intro").click()
+    page.get_by_test_id("intro-subtab-transition").click()
+    global_mix = page.get_by_test_id("transition-audio-style-select")
+    primary = ["equal_power", "beat_cut", "bass_swap"]
+    values = lambda control: control.locator("option").evaluate_all("options => options.map(o => o.value)")
+    expect(global_mix).to_have_value("filter_sweep")
+    assert values(global_mix) == primary + ["filter_sweep"]
+
+    legacy_bass = page.get_by_test_id("transition-bass-swap-switch")
+    expect(legacy_bass).to_be_visible()
+    legacy_bass.click()
+    expect(legacy_bass).to_have_count(0)
+    global_mix.select_option("equal_power")
+    assert values(global_mix) == primary
+    _maybe_shot(page, "audio-mix-global")
+
+    with page.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):
+        page.get_by_test_id("topbar-save-btn").click()
+    assert json.loads(path.read_text())["songs"][1]["audio_transition"] == "echo_out"
+
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_role("tab", name="Entry & Cue").click()
+    knob = page.get_by_test_id("cue-audio-transition-select")
+    track_mix = page.get_by_test_id("cue-audio-transition-select-readout")
+    render = page.get_by_test_id("cue-render-audio-tx-btn")
+    expect(track_mix).to_have_attribute("data-value", "echo_out")
+    knob.press("ArrowLeft")
+    expect(track_mix).to_have_attribute("data-value", "bass_swap")
+    expect(track_mix).to_have_attribute("data-pending", "true")
+    expect(render).to_be_disabled()
+    knob.press("Escape")
+    expect(track_mix).to_have_attribute("data-value", "echo_out")
+    expect(render).to_be_enabled()
+
+    track_mix.click()
+    menu = page.get_by_role("menu", name="AUDIO MIX", exact=True)
+    options = menu.get_by_role("menuitemradio")
+    expect(options).to_have_count(5)
+    expect(menu.get_by_role("menuitemradio", name=re.compile("回声拖尾.*旧设置"))).to_have_attribute("aria-checked", "true")
+    menu.get_by_role("menuitemradio", name=re.compile("强拍硬切")).click()
+    expect(track_mix).to_have_attribute("data-value", "beat_cut")
+    track_mix.click()
+    expect(options).to_have_count(4)
+    page.keyboard.press("Escape")
+    with page.expect_response(lambda r: r.url.endswith("/api/audio-transitions/render") and r.request.method == "POST" and r.ok):
+        render.click()
+    assert json.loads(path.read_text())["songs"][1]["audio_transition"] == "beat_cut"
+    _maybe_shot(page, "audio-mix-track")
+
+
 def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist):
     page, url, runtime = browser_page
     _goto_studio(page, url)
@@ -1844,6 +1947,14 @@ def test_intro_auto_duration_and_global_transition(browser_page, seeded_playlist
     audio_fade = page.get_by_role("spinbutton", name="Audio crossfade exact value")
     audio_fade.fill("4.2")
     audio_fade.press("Enter")
+    page.get_by_test_id("audio-transition-unit-beat").click()
+    assert page.get_by_role("slider", name="Audio beats").is_visible()
+    assert page.get_by_role("slider", name="Video duration").is_visible()
+    page.get_by_test_id("audio-transition-unit-sec").click()
+    page.get_by_test_id("transition-unit-beat").click()
+    assert page.get_by_role("slider", name="Video beats").is_visible()
+    assert page.get_by_role("spinbutton", name="Audio crossfade exact value").input_value() == "4.2"
+    page.get_by_test_id("transition-unit-sec").click()
     _assert_no_layout_overflow(
         page,
         required_testids=(
@@ -3239,7 +3350,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("meta-album-input").fill("Album Gold")
 
     page.get_by_test_id("tab-cue").click()
-    _select_fx_preset(page, "fx-transition-select", "whip_pan")
+    _select_fx_preset(page, "fx-transition-select", "blur_slide")
     _assert_no_layout_overflow(
         page,
         required_testids=("fx-transition-select", "topbar-save-btn"),
@@ -3281,7 +3392,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
     page.get_by_test_id("tab-source").click()
     assert page.get_by_test_id("meta-title-input").input_value() == "Song A Remastered"
     page.get_by_test_id("tab-cue").click()
-    assert page.get_by_test_id("fx-transition-select-readout").get_attribute("data-value") == "whip_pan"
+    assert page.get_by_test_id("fx-transition-select-readout").get_attribute("data-value") == "blur_slide"
     page.get_by_test_id("tab-stage").click()
     assert page.get_by_test_id("fx-visual-select-readout").get_attribute("data-value") == "cover"
     persisted = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
@@ -5136,6 +5247,170 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
 
 
 
+def test_sequence_trims_both_sides_of_a_junction_independently(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    source = FIXTURE_MEDIA_DIR / "project-review.mp4"
+    shutil.copyfile(source, seeded_playlist / "processed/song_a_norm.mp4")
+    shutil.copyfile(source, seeded_playlist / "raw/song_b.mp4")
+    playlist["songs"][0].update(start="0:01", end="0:03")
+    playlist["songs"][1].update(start="0:01", end="0:03", file_path="raw/song_b.mp4", transition_style="none")
+    save_playlist(playlist, path)
+
+    page, url, _ = browser_page
+    page.goto(url)
+    page.get_by_role("tab", name="Sequence Edit").click()
+    page.get_by_test_id("rack-song-0").click()
+    tape = page.locator(".sequence-tape-track")
+    outgoing = tape.get_by_role("button", name="裁剪 Song A 出点")
+    incoming = tape.get_by_role("button", name="裁剪 Song B 入点")
+    expect(outgoing).to_be_visible()
+    expect(incoming).to_be_visible()
+    _maybe_shot(page, "sequence-trim-handles")
+
+    def drag_out(ratio, cancel=False):
+        grip = outgoing.bounding_box()
+        width = tape.bounding_box()["width"]
+        x = grip["x"] + grip["width"] / 2
+        y = grip["y"] + grip["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + width * ratio, y, steps=5)
+        expect(tape.locator(".sequence-trim-guide")).to_be_attached()
+        if cancel:
+            page.keyboard.press("Escape")
+        page.mouse.up()
+        expect(tape.locator(".sequence-trim-guide")).to_have_count(0)
+
+    undo = page.get_by_test_id("undo-btn")
+    drag_out(0.1, cancel=True)
+    expect(undo).to_be_disabled()
+    drag_out(0.1)
+    expect(undo).to_be_enabled()
+    incoming.press("Shift+ArrowRight")
+    undo.click()
+    assert page.get_by_test_id("redo-btn").is_enabled()
+    page.get_by_test_id("redo-btn").click()
+
+    with page.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):
+        page.get_by_test_id("topbar-save-btn").click()
+    song_a, song_b = json.loads(path.read_text())["songs"]
+    assert song_a["start"] == "0:01"
+    assert 3.35 < float(song_a["end"].split(":")[-1]) < 3.45
+    assert song_b["start"] == "0:01.5"
+    assert song_b["end"] == "0:03"
+    assert song_b["transition_style"] == "none"
+
+
+def test_sequence_premounts_the_next_video_before_a_hard_cut(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    shutil.copyfile(seeded_playlist / "raw/song_a.mp4", seeded_playlist / "raw/song_b.mp4")
+    playlist["songs"][1].update(file_path="raw/song_b.mp4", transition_style="none")
+    save_playlist(playlist, path)
+
+    page, url, _ = browser_page
+    page.goto(url)
+    page.get_by_role("tab", name="Sequence Edit").click()
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("sequence-tab-cue").click()
+    page.get_by_test_id("cue-preview-transition-btn").click()
+
+    playhead = page.get_by_role("slider", name="Sequence playhead")
+    assert int(playhead.input_value()) < 240
+    incoming = page.locator('.sequence-monitor video[src*="song_b.mp4"]')
+    expect(incoming).to_have_count(1)
+    assert incoming.evaluate("""video => {
+      const ancestors = [];
+      for (let element = video.parentElement; element; element = element.parentElement) {
+        ancestors.push(element);
+      }
+      return video.paused && ancestors.some(element => getComputedStyle(element).opacity === '0');
+    }""")
+
+
+def test_cached_audio_transition_keeps_time_on_first_play_and_replay(browser_page, seeded_playlist):
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["intro"]["enabled"] = False
+    playlist["transition"].update(audio_style="equal_power", audio_duration=0.8)
+    for index, song in enumerate(playlist["songs"]):
+        video = f"raw/bridge-{index}.mp4"
+        shutil.copyfile(FIXTURE_MEDIA_DIR / "project-review.mp4", seeded_playlist / video)
+        song.update(start="0:01", end="0:04", file_path=video, normalized_path="", audio_path="")
+    playlist["songs"][1]["transition_style"] = "none"
+    save_playlist(playlist, path)
+
+    page, url, _ = browser_page
+    rendered = page.request.post(f"{url}/api/audio-transitions/render", data={"force": True})
+    assert rendered.ok and rendered.json()["rendered"] == 1
+    manifest = seeded_playlist / "processed/audio_transitions/manifest.json"
+    entry, = json.loads(manifest.read_text())["entries"].values()
+    mix_start = 180 - entry["before_cut_frames"]
+    page.add_init_script("""(() => {
+      window.mixEvents = [];
+      for (const type of ['loadstart', 'playing', 'seeking']) {
+        document.addEventListener(type, event => {
+          if (event.target instanceof HTMLAudioElement &&
+              (event.target.src.startsWith('blob:') || event.target.src.includes('/audio_transitions/'))) {
+            window.mixEvents.push({
+              type,
+              frame: Number(document.querySelector('[aria-label="Sequence playhead"]').value),
+              offset: event.target.currentTime,
+            });
+          }
+        }, true);
+      }
+    })()""")
+
+    page.goto(url)
+    page.get_by_role("tab", name="Sequence Edit").click()
+    page.get_by_test_id("rack-song-0").click()
+    playhead = page.get_by_role("slider", name="Sequence playhead")
+
+    def seek(frame):
+        playhead.evaluate("""(slider, frame) => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(frame));
+          slider.dispatchEvent(new Event('input', {bubbles: true}));
+        }""", frame)
+
+    def check_mix(start):
+        page.wait_for_function(
+            """frame => Number(document.querySelector('[aria-label="Sequence playhead"]').value) > frame""",
+            arg=mix_start + entry["duration_frames"] + 8,
+        )
+        events = page.evaluate("window.mixEvents.splice(0)")
+        loads = [event for event in events if event["type"] == "loadstart"]
+        assert len(loads) == 1, events
+        playing = [event for event in events if event["type"] == "playing"]
+        assert playing and playing[0]["frame"] >= start - 1, events
+        offsets = [event["offset"] for event in events]
+        assert offsets == sorted(offsets), events
+        return playing[0]["offset"]
+
+    with page.expect_response(lambda res: res.ok and res.url.endswith(entry["path"])) as preloaded:
+        seek(mix_start - 24)
+    assert preloaded.value.request.resource_type == "fetch"
+    assert preloaded.value.finished() is None
+    assert page.locator('audio[src*="audio_transitions/"], audio[src^="blob:"]').count() == 0
+
+    play = page.get_by_test_id("transport-play")
+    play.click()
+    check_mix(mix_start)
+
+    seek(mix_start - 12)
+    check_mix(mix_start)
+
+    play.click()
+    seek(mix_start + 12)
+    play.click()
+    assert check_mix(mix_start + 12) == pytest.approx(0.2, abs=0.05)
+
+
 def test_sequence_playback_follows_songs_and_clips(browser_page, seeded_playlist):
     from playwright.sync_api import expect
 
@@ -5439,7 +5714,7 @@ def test_track_rack_restores_song_and_scroll_after_reload(browser_page, seeded_p
     runtime.assert_clean()
 
 
-def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
+def test_workspace_restores_edit_mode_and_inspector_tabs_after_reload(browser_page):
     from playwright.sync_api import expect
 
     page, url, runtime = browser_page
@@ -5456,15 +5731,22 @@ def test_workspace_restores_edit_mode_and_track_tab_after_reload(browser_page):
 
     sequence_mode.click()
     expect(page.locator(".sequence-monitor")).to_be_visible()
-    page.reload(wait_until="domcontentloaded")
-    expect(sequence_mode).to_have_attribute("aria-selected", "true")
-    expect(page.locator(".sequence-monitor")).to_be_visible()
+    for label, content in (("Stage & FX", "fx-rack"), ("Entry & Cue", "cue-view")):
+        sequence_tab = page.get_by_role("tab", name=label, exact=True)
+        sequence_tab.click()
+        page.reload(wait_until="domcontentloaded")
+        expect(sequence_mode).to_have_attribute("aria-selected", "true")
+        expect(sequence_tab).to_have_attribute("aria-selected", "true")
+        expect(page.get_by_test_id("sequence-review-inspector").get_by_test_id(content)).to_be_visible()
 
     track_mode.click()
     expect(page.get_by_role("tab", name="Overlays", exact=True)).to_have_attribute("aria-selected", "true")
     page.reload(wait_until="domcontentloaded")
     expect(track_mode).to_have_attribute("aria-selected", "true")
     expect(page.get_by_role("tab", name="Overlays", exact=True)).to_have_attribute("aria-selected", "true")
+    sequence_mode.click()
+    expect(page.get_by_role("tab", name="Entry & Cue", exact=True)).to_have_attribute("aria-selected", "true")
+    track_mode.click()
 
     # Legacy sessionStorage tab value 'copy' migrates cleanly to 'trim' (Lyrics & Copy)
     page.evaluate(

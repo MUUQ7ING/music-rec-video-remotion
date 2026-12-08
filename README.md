@@ -31,7 +31,7 @@ music-rec-video/
 │       ├── lyrics.py               ←    歌词读取与重新抓取
 │       ├── sources.py              ←    候选检索、B 站登录、YouTube Cookie、音源配置
 │       ├── download.py             ←    下载与预处理任务入队
-│       └── render.py               ←    Remotion Studio 与成片渲染
+│       └── render.py               ←    音乐转场预渲染、Remotion Studio 与成片渲染
 ├── backend/                        ← Python 核心业务模块
 │   ├── settings.py                 ←    运行配置(路径、端口),测试时可整体替换
 │   ├── tasks.py                    ←    任务状态机:日志环形缓冲、下载队列、独占任务
@@ -46,6 +46,7 @@ music-rec-video/
 │   ├── bilibili.py                 ←    B 站开放接口搜索(免登录 Wbi 签名,支持二维码登录)
 │   ├── download.py                 ←    1080p MV 下载引擎(yt-dlp + Node.js 运行时 + FFmpeg)
 │   ├── preprocess.py               ←    1:1 封面裁剪,EBU R128 响度归一化(-14 LUFS)
+│   ├── audio_transitions.py         ←    交接混音 DSP 与 WAV 缓存清单
 │   ├── lyrics.py                   ←    YRC 毫秒级逐词与 LRC 双语歌词解析,SRT 导出
 │   ├── overlay_assets.py           ←    片段叠加素材（图片/GIF/视频）内容哈希存储与校验
 │   ├── analyze_visuals.py          ←    画面分区亮度分析与封面主色板(palette)回填
@@ -55,7 +56,7 @@ music-rec-video/
 │   ├── src/                        ←    组件、状态管理、样式与快捷键
 │   │   ├── components/RhythmStrip.tsx  ← Monitor 顶栏 BPM/调性胶囊与 BPM 校准/高潮建议浮层
 │   │   ├── components/fx/              ← 画面栏修饰器目录(fxCatalog)与 3 组矩阵/显式范围机架(FxRack)
-│   │   ├── views/CueView.tsx           ← 衔接栏:入场转场、对拍到上一首、黑场与苏醒、预警及音频淡入淡出
+│   │   ├── views/CueView.tsx           ← 画面转场、音乐转场、对拍与试听定位
 │   │   ├── components/HudCompanion.tsx ← MRV-03 卡片副机:合辑全局 / 单曲卡片布局、材质、字体与动效
 │   │   ├── components/FxCompanion.tsx  ← MRV-02 FX 副机:三段式可拖拽宽度参数机架、预设导入/导出
 │   │   ├── components/OverlayControls.tsx ← 片段叠加多轨关键帧时间轴 + Entry & Cue 切入衔接整合卡
@@ -82,6 +83,7 @@ music-rec-video/
 │       │   └── customTransitions.tsx ← 纯 CSS GPU 合成转场(含甩镜/帷幕/模糊/变焦/闪白/黑场/color_flood/cover_match/title_mask)
 │       └── components/
 │           ├── PlaylistVideo.tsx   ← TransitionSeries 主时间线、切入黑屏、漏光叠加、吸气/全舞台冲击与音效层编排
+│           ├── AudioTransitionLayer.tsx ← 交接混音排程、预渲染缓存与浏览器预加载
 │           ├── TransitionSfxLayer.tsx ← 转场音效层(whoosh / riser + impact,按揭开帧对齐)
 │           ├── LightLeakOverlay.tsx ← 基于 @remotion/effects 的透明滤色(screen)漏光层
 │           ├── LyricGlowTransition.tsx ← 歌词流光入场转场
@@ -156,13 +158,16 @@ MRV_LAN_HOST=192.168.1.20 .venv/bin/python server.py
 - **剪辑与节奏（Monitor）**:在 **Monitor** 顶栏左侧查看并点开 **BPM · 调性胶囊** 校准 BPM、半拍偏移或选取高潮建议片段（写入当前片段或新增为新片段）；顶栏右侧紧挨 `FX` / 全屏键切换或增删片段（多片段支持横向滚动）。Monitor 下方紧贴波形进度条（含节拍/强拍/乐句/Drop 网格，放大时右上角悬浮复位按钮）与单行播控（播放 / 循环 / 缩放 / 强拍吸附 `🧲`，按住 `Alt` 临时反转；`IN` / `OUT` 时间框支持滚轮或方向键 ±0.1s、按住 `Shift` ±1s 精调）。
 - **歌词与文案（歌词）**:在 **歌词** 栏头部菜单抓取或导入歌词，在固定 4 行的等高队列里对齐双语歌词、调整偏移或同步 MV（默认开启双语歌词，文字阴影等外观在卡片副机中调整）；下方编排推荐文案（自动字数分配或手动打点）。
 - **画面与特效（画面）**:在 **画面** 栏显式切换作用范围（`整曲 / 片段 N`），选择视觉舞台，在一屏 3 组 14 键矩阵里开关可叠加修饰器（不可用项会禁用并标注原因，已开启项点 `⚙` 可唤起右侧 **FX 副机** 微调参数），也可配合左侧 **卡片副机（MRV-03 HUD）** 调整卡片样式。
-- **衔接与转场（衔接）**:在 **衔接** 栏配置单曲入场转场、一键「对拍到上一首」、定位预览入场转场，以及切入黑屏与苏醒入场、入场预警和单曲独立音频淡入淡出。
+- **衔接与转场**：在 **Entry & Cue** 中设置歌曲如何接入，也可配置黑场、入场预警和音频淡入淡出。单曲与整片共用这套衔接控件，操作见下节。
 - **片段叠加（叠加）**:在 **叠加** 栏为任意片段叠加背景模糊（支持自动/手动打点分页文案）、图片（带平滑淡入淡出）、GIF 与静音视频，通过多轨关键帧时间轴拖动入出点或一键对齐播放头。
 - **保存**:所有编辑统一由顶栏 **保存** 键（带未保存指示灯）或 `⌘/Ctrl + S` 保存。
 
 ### 3. 在 Sequence Edit 检查整片
 
-- 沿 Monitor 下方的全局波形与能量条检查片段衔接，用 **Clip Zoom** 放大当前片段，可通过交接点的「对拍」或 Monitor 顶栏的「全部交接对拍」一键对齐双曲强拍（支持撤销）。右侧同步提供 **片段文案 / 画面 / 衔接** 3 栏编辑；点击左侧列表顶部 **00 开场与全局** 可在「开场与结尾 / 全局转场与输出」两子栏中配置开场白、结尾文案与全局转场默认值（支持秒 / 拍切换）。
+- **修剪交接点**：在波形交界拖动上一首的出点或下一首的入点。想让上一首多播一点，就把出点往右拖。聚焦手柄后，方向键微调一帧，按住 Shift 则移动半秒。修剪后可撤销，并通过 **SAVE** 保存。
+- **设置转场**：在 **Entry & Cue** 用 **TRANSITION** 选择画面效果，用 **AUDIO MIX** 选择音乐混音。两者各自使用旋钮和 LED 显示，默认跟随全局，也可逐曲覆盖。到 **INTRO → 全局转场与输出** 可以分别设置画面和音乐的默认效果、时长与单位（秒或拍）。
+- **对拍和复听**：用交接点的「对拍」、**SYNC IN / SYNC OUT** 或 Monitor 的「全部交接对拍」调整切点。按 **CUE** 定位到入场前，再按播放试听，也可把播放头拖回重听。**AUDIO MIX** 旁的魔棒用于预渲染当前项目的交接混音。
+- 刷新当前浏览器标签页时，会恢复这个项目上次打开的编辑模式和对应的 Inspector 栏目。
 - 两种编辑模式都支持视频全屏。工作台内的 Monitor 会在视频留白处显示点阵。
 
 ### 4. 视觉动效与逐词歌词
@@ -224,3 +229,9 @@ MRV_SCREENSHOT_DIR=/tmp/mrv_shots .venv/bin/pytest -v tests/test_frontend_e2e.py
 # 运行完整测试套件
 .venv/bin/pytest -v
 ```
+
+### Sequence 音乐交接
+
+音乐混音以后一首片段的起始帧为基准。画面揭开帧供画面效果、对拍和转场音效使用，音乐混音用独立的时长和包络。预渲染 WAV 和版本清单位于 `processed/audio_transitions/`，由 `backend/audio_transitions.py` 生成，`AudioTransitionLayer.tsx` 根据切点匹配并安排播放。
+
+浏览器可以提前下载 WAV，到混音起始帧才挂载音频，并在一次播放期间固定音源。Sequence 播放器在回拖时保持 Web Audio 时钟运行，避免恢复播放时媒体走在播放头前面。修改这一链路后，验证首播、播过交接后回拖、以及直接跳进混音中段后再播。对应浏览器测试为 `test_cached_audio_transition_keeps_time_on_first_play_and_replay`。画面揭开帧可用 `scripts/qa_junctions.py --dry-run` 核对。

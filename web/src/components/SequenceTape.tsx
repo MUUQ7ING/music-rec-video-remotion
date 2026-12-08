@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, Magnet } from 'lucide-react';
-import { editingRatio } from './workstation3d/coordinates';
+import { captureEditingCoordinates, editingRatio } from './workstation3d/coordinates';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { getBeats, loadPreviewWaveform, type PreviewWaveform } from '../api/client';
@@ -155,7 +156,8 @@ function useSequenceBeatMaps(segments: TapeSegment[]): Map<number, BeatMap | nul
     const controller = new AbortController();
     async function load() {
       const next = new Map(initial);
-      const concurrency = Math.min(4, missing.length);
+      // Leave browser connections available for the preview player's media ranges.
+      const concurrency = Math.min(2, missing.length);
       let cursor = 0;
       const worker = async () => {
         while (cursor < missing.length) {
@@ -176,14 +178,7 @@ function useSequenceBeatMaps(segments: TapeSegment[]): Map<number, BeatMap | nul
   return beatMaps;
 }
 
-function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showBeatLines }: {
-  segments: TapeSegment[];
-  fps: number;
-  firstFrame: number;
-  endFrame: number;
-  beatMaps: Map<number, BeatMap | null>;
-  showBeatLines: boolean;
-}) {
+function useSequenceWaveforms(segments: TapeSegment[]) {
   const { mediaVersion, mediaSyncPending } = useStudioStore();
   const sources = useMemo(() => {
     const media = new Map<number, string>();
@@ -203,21 +198,15 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showB
     async function load() {
       const waveforms = new Map<number, PreviewWaveform>();
       const items = JSON.parse(sources) as [number, string][];
-      const concurrency = Math.min(4, items.length);
-      let cursor = 0;
-      const worker = async () => {
-        while (cursor < items.length) {
-          const [index] = items[cursor++];
-          const waveform = await loadPreviewWaveform(index, controller.signal).catch(() => null);
-          if (controller.signal.aborted) return;
-          if (waveform?.bins.length && waveform.duration > 0) {
-            waveforms.set(index, waveform);
-            setResult({ key: requestKey, waveforms: new Map(waveforms), loading: true });
-          }
+      // A waveform miss can decode a whole track on the server.
+      for (const [index] of items) {
+        const waveform = await loadPreviewWaveform(index, controller.signal).catch(() => null);
+        if (controller.signal.aborted) return;
+        if (waveform?.bins.length && waveform.duration > 0) {
+          waveforms.set(index, waveform);
+          setResult({ key: requestKey, waveforms: new Map(waveforms), loading: true });
         }
-      };
-      await Promise.all(Array.from({ length: concurrency }, () => worker()));
-      if (controller.signal.aborted) return;
+      }
       setResult({ key: requestKey, waveforms, loading: false });
     }
 
@@ -225,12 +214,24 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showB
     return () => controller.abort();
   }, [mediaSyncPending, requestKey, sources]);
 
-  const current = !mediaSyncPending && result?.key === requestKey ? result : undefined;
+  return !mediaSyncPending && result?.key === requestKey ? result : undefined;
+}
+
+function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showBeatLines, waveforms, loading }: {
+  segments: TapeSegment[];
+  fps: number;
+  firstFrame: number;
+  endFrame: number;
+  beatMaps: Map<number, BeatMap | null>;
+  showBeatLines: boolean;
+  waveforms?: Map<number, PreviewWaveform>;
+  loading: boolean;
+}) {
   const spans = useMemo(() => {
     const visible: WaveformSpan[] = [];
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i];
-      const waveform = current?.waveforms.get(segment.songIndex);
+      const waveform = waveforms?.get(segment.songIndex);
       const visSpan = getSegmentVisualSpan(segments, i);
       const start = Math.max(firstFrame, visSpan.start);
       const end = Math.min(endFrame, visSpan.end);
@@ -244,7 +245,7 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showB
       });
     }
     return visible;
-  }, [current, fps, firstFrame, endFrame, segments]);
+  }, [waveforms, fps, firstFrame, endFrame, segments]);
 
   const viewDuration = (endFrame - firstFrame) / fps;
   const sequenceBeatMap = useMemo<BeatMap | null>(() => {
@@ -308,14 +309,34 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showB
   return <TapeWaveformDisplay
     spans={spans}
     duration={viewDuration}
-    loading={sources !== '[]' && current?.loading !== false}
+    loading={loading}
     testId="sequence-tape-waveform"
     beatMap={sequenceBeatMap}
     showBeatLines={showBeatLines}
   />;
 }
 
-export function SequenceTape({ segments, fps, frames, positionStore, selectedIndex, focusClipRequest, onSeek, onZoomChange }: {
+type TrimEdge = 'in' | 'out';
+
+type TapeTrimHandle = {
+  segmentIndex: number;
+  junctionIndex: number;
+  edge: TrimEdge;
+  frame: number;
+  seconds: number;
+  min: number;
+  max: number;
+};
+
+type TapeTrimDrag = {
+  pointerId: number;
+  handle: TapeTrimHandle;
+  anchorX: number;
+  framesPerPixel: number;
+  pointerX: (x: number, y: number) => number;
+};
+
+export function SequenceTape({ segments, fps, frames, positionStore, selectedIndex, focusClipRequest, onSeek, onTrimStart, onZoomChange }: {
   segments: TapeSegment[];
   fps: number;
   frames: number;
@@ -323,13 +344,17 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
   selectedIndex: number;
   focusClipRequest: number;
   onSeek: (frame: number) => void;
+  onTrimStart: () => void;
   onZoomChange?: (zoom: { factor: number; reset: () => void } | null) => void;
 }) {
   const position = useSyncExternalStore(positionStore.subscribe, positionStore.getSnapshot);
-  const { alignSegmentJunction } = useStudioStore();
+  const { alignSegmentJunction, setSequenceClipPoint } = useStudioStore();
   const beatMaps = useSequenceBeatMaps(segments);
+  const waveformData = useSequenceWaveforms(segments);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const projectedDrag = useRef<number | null>(null);
+  const trimDrag = useRef<TapeTrimDrag | null>(null);
+  const [trimPreview, setTrimPreview] = useState<{ handle: TapeTrimHandle; seconds: number } | null>(null);
   const lastFocusRequest = useRef(focusClipRequest);
   const lastSelectedIndex = useRef(selectedIndex);
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
@@ -494,6 +519,85 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     return items;
   }, [beatMaps, endFrame, firstFrame, fps, segments]);
 
+  const makeHandle = (segmentIndex: number, junctionIndex: number, edge: TrimEdge, frame: number): TapeTrimHandle => {
+    const segment = segments[segmentIndex];
+    const previous = segments[segmentIndex - 1];
+    const start = parseSec(segment.clip.start);
+    const end = parseSec(segment.clip.end);
+    const minFrames = Math.max(
+      fps, previous?.transitionAfterFrames ?? 0, segment.transitionAfterFrames,
+      Math.ceil((previous?.overlayAfterFrames ?? 0) / 2), Math.ceil(segment.overlayAfterFrames / 2),
+    );
+    const minDuration = Math.min(end - start, minFrames / fps);
+    const sourceDuration = waveformData?.waveforms.get(segment.songIndex)?.duration ??
+      beatMaps.get(segment.songIndex)?.duration ?? Infinity;
+    return {
+      segmentIndex, junctionIndex, edge, frame,
+      seconds: edge === 'in' ? start : end,
+      min: edge === 'in' ? 0 : start + minDuration,
+      max: edge === 'in' ? end - minDuration : Math.max(end, sourceDuration),
+    };
+  };
+
+  const clampTrim = (handle: TapeTrimHandle, deltaFrames: number) =>
+    Math.min(handle.max, Math.max(handle.min, handle.seconds + deltaFrames / fps));
+
+  const trimAtPointer = (drag: TapeTrimDrag, event: ReactPointerEvent<HTMLButtonElement>) => {
+    const delta = drag.pointerX(event.clientX, event.clientY) - drag.anchorX;
+    return clampTrim(drag.handle, Math.round(delta * drag.framesPerPixel));
+  };
+
+  const commitTrim = (handle: TapeTrimHandle, seconds: number) => {
+    const segment = segments[handle.segmentIndex];
+    if (segment) setSequenceClipPoint(segment.songIndex, segment.clipIndex, handle.edge, seconds);
+  };
+
+  const startTrim = (handle: TapeTrimHandle, event: ReactPointerEvent<HTMLButtonElement>) => {
+    const track = trackRef.current;
+    if (event.button !== 0 || trimDrag.current || !track) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    onTrimStart();
+    const project = captureEditingCoordinates(track);
+    const pointerX = (x: number, y: number) => project(x, y).x;
+    const anchorX = pointerX(event.clientX, event.clientY);
+    const width = Math.max(1, track.closest('[data-workstation3d]') && !document.fullscreenElement
+      ? track.offsetWidth
+      : track.getBoundingClientRect().width);
+    let dragRange = frameRange;
+    const detailedSpan = Math.round(fps * 20);
+    if (frameRange > detailedSpan * 1.5) {
+      const ratio = Math.max(0, Math.min(1, (handle.frame - firstFrame) / frameRange));
+      const start = Math.max(0, Math.min(frames - detailedSpan, Math.round(handle.frame - ratio * detailedSpan)));
+      setViewWindow({ start, end: start + detailedSpan });
+      dragRange = detailedSpan - 1;
+    }
+    trimDrag.current = {
+      pointerId: event.pointerId, handle, anchorX, framesPerPixel: dragRange / width, pointerX,
+    };
+    setHoverFrame(null);
+    setTrimPreview({ handle, seconds: handle.seconds });
+  };
+
+  const clearTrim = () => {
+    trimDrag.current = null;
+    setTrimPreview(null);
+  };
+
+  const editJunctions = visibleJunctions.filter(j => (
+    j.frame >= firstFrame && j.frame <= endFrame && (j.index === selectedIndex || j.index + 1 === selectedIndex)
+  ));
+  // Keep the captured handle mounted if the user zooms into its junction mid-drag.
+  if (trimPreview && !editJunctions.some(j => j.index === trimPreview.handle.junctionIndex)) {
+    const active = visibleJunctions.find(j => j.index === trimPreview.handle.junctionIndex);
+    if (active) editJunctions.push(active);
+  }
+
+  const trimHandlesCrowded = editJunctions.length === 2 &&
+    Math.abs(editJunctions[0].frame - editJunctions[1].frame) < frameRange * 0.1;
+
   const energyArcItems = useMemo(() => {
     const items: Array<{
       key: string;
@@ -558,7 +662,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
         ref={trackRef}
         className="scrubber-track sequence-tape-track"
         onPointerMove={event => {
-          if (event.pointerType === 'touch') return;
+          if (event.pointerType === 'touch' || trimDrag.current) return;
           const ratio = editingRatio(event.currentTarget, event, 'x');
           setHoverFrame(firstFrame + Math.round(ratio * (maxFrame - firstFrame)));
         }}
@@ -613,6 +717,8 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           endFrame={endFrame}
           beatMaps={beatMaps}
           showBeatLines={wheelZoom > 1.05}
+          waveforms={waveformData?.waveforms}
+          loading={waveformData?.loading ?? segments.some(({ song }) => Boolean(song.normalized_path || song.file_path || song.audio_path))}
         />
         <div className="scrubber-head" style={{ left: `min(${percent(shownFrame)}, calc(100% - 2px))` }} aria-hidden="true" />
         <input
@@ -639,7 +745,77 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           }}
           onLostPointerCapture={() => { projectedDrag.current = null; }}
         />
-        {hoverFrame !== null && hoverFrame >= firstFrame && hoverFrame <= maxFrame && (
+        {editJunctions.map(junction => (
+          <div
+            className="sequence-trim-bridge"
+            key={junction.index}
+            data-row={trimHandlesCrowded && junction.index === selectedIndex ? 'bottom' : 'top'}
+            style={{ left: `clamp(12px, ${percent(junction.frame)}, calc(100% - 12px))` }}
+          >
+            {([
+              makeHandle(junction.index, junction.index, 'out', junction.frame),
+              makeHandle(junction.index + 1, junction.index, 'in', junction.frame),
+            ]).map(handle => {
+              const name = segments[handle.segmentIndex].song.title;
+              const point = handle.edge === 'in' ? '入点' : '出点';
+              const active = trimPreview?.handle.junctionIndex === handle.junctionIndex &&
+                trimPreview.handle.edge === handle.edge;
+              return (
+                <button
+                  key={handle.edge}
+                  type="button"
+                  className="sequence-trim-handle"
+                  data-edge={handle.edge}
+                  data-selected={handle.segmentIndex === selectedIndex}
+                  data-dragging={active}
+                  data-testid={`sequence-trim-${junction.index}-${handle.edge}`}
+                  aria-label={`裁剪 ${name} ${point}`}
+                  data-control-tooltip={active ? undefined : `拖动调整「${name}」的${point}（${fmtSec(handle.seconds, 3)}）。方向键移动一帧，按 Shift 移动半秒`}
+                  onPointerDown={event => startTrim(handle, event)}
+                  onPointerMove={event => {
+                    const drag = trimDrag.current;
+                    if (drag?.pointerId !== event.pointerId) return;
+                    setTrimPreview({ handle: drag.handle, seconds: trimAtPointer(drag, event) });
+                  }}
+                  onPointerUp={event => {
+                    const drag = trimDrag.current;
+                    if (drag?.pointerId !== event.pointerId) return;
+                    clearTrim();
+                    commitTrim(drag.handle, trimAtPointer(drag, event));
+                  }}
+                  onLostPointerCapture={clearTrim}
+                  onPointerCancel={clearTrim}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape' && trimDrag.current) {
+                      event.stopPropagation();
+                      clearTrim();
+                      return;
+                    }
+                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const frames = (event.shiftKey ? Math.round(fps / 2) : 1) * (event.key === 'ArrowRight' ? 1 : -1);
+                    onTrimStart();
+                    commitTrim(handle, clampTrim(handle, frames));
+                  }}
+                />
+              );
+            })}
+          </div>
+        ))}
+        {trimPreview && (
+          <>
+            <span
+              aria-hidden="true"
+              className="sequence-trim-guide"
+              style={{ left: `clamp(0px, ${percent(trimPreview.handle.frame + (trimPreview.seconds - trimPreview.handle.seconds) * fps)}, 100%)` }}
+            />
+            <output className="sequence-tape-hint mono">
+              {trimPreview.handle.edge === 'in' ? 'IN' : 'OUT'} {fmtSec(trimPreview.seconds, 3)}
+            </output>
+          </>
+        )}
+        {!trimPreview && hoverFrame !== null && hoverFrame >= firstFrame && hoverFrame <= maxFrame && (
           <output className="sequence-tape-hint" aria-hidden="true">{describe(hoverFrame)}</output>
         )}
       </div>

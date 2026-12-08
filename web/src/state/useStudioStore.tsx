@@ -66,6 +66,7 @@ import {
   type RackFilter,
   type ReasonMode,
   type SaveState,
+  type SequenceInspectorTab,
   type SongClip,
   type SongItem,
   type StatusState,
@@ -385,6 +386,8 @@ export interface StudioStoreContextValue {
   setFullEdit: Dispatch<SetStateAction<boolean>>;
   activeTab: WorkspaceTab;
   setActiveTab: (t: WorkspaceTab) => void;
+  sequenceInspectorTab: SequenceInspectorTab;
+  setSequenceInspectorTab: (tab: SequenceInspectorTab) => void;
   activeClipIdx: number;
   fxSelection: FxSelection | null;
   activeSongToken: symbol | null;
@@ -438,6 +441,7 @@ export interface StudioStoreContextValue {
   setTrimPoint: (which: 'in' | 'out', seconds?: number) => void;
   nudgeTrim: (which: 'in' | 'out', delta: number) => void;
   setScrubPoint: (which: 'in' | 'out', sec: number) => void;
+  setSequenceClipPoint: (songIndex: number, clipIndex: number, edge: 'in' | 'out', seconds: number) => void;
   setClipReason: (text: string) => void;
   setClipReasonMode: (mode: ReasonMode) => void;
   setClipReasonTiming: (pIdx: number, val: number) => void;
@@ -556,6 +560,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const [fullEdit, setFullEdit] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('trim');
+  const [sequenceInspectorTab, setSequenceInspectorTab] = useState<SequenceInspectorTab>('clip');
   const [activeClipIdx, setActiveClipIdx] = useState(0);
   const [mediaVersion, setMediaVersion] = useState(() => Date.now());
   const [mediaSyncPending, setMediaSyncPending] = useState(false);
@@ -795,6 +800,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
             if (tab === 'trim' || tab === 'copy') setActiveTab('trim');
             else if (tab === 'source' || tab === 'stage' || tab === 'cue' || tab === 'overlays') setActiveTab(tab);
             else setActiveTab('trim');
+            const sequenceTab: unknown = workspace?.sequenceTab;
+            setSequenceInspectorTab(sequenceTab === 'stage' || sequenceTab === 'cue' ? sequenceTab : 'clip');
           } catch {
           }
         }
@@ -1063,10 +1070,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       sessionStorage.setItem(workspaceStorageKey(projectId), JSON.stringify({
         mode: fullEdit ? 'sequence' : 'track',
         tab: activeTab,
+        sequenceTab: sequenceInspectorTab,
       }));
     } catch {
     }
-  }, [activeTab, fullEdit, hydrated, projectId]);
+  }, [activeTab, fullEdit, hydrated, projectId, sequenceInspectorTab]);
 
   const activeClips = useMemo(() => getEffectiveClips(activeSong), [activeSong]);
 
@@ -1353,6 +1361,22 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     const padded = parseFloat(rem) < 10 ? `0${rem}` : rem;
     return `${m}:${padded}`;
   }, []);
+
+  const setSequenceClipPoint = useCallback((
+    songIndex: number, clipIndex: number, edge: 'in' | 'out', seconds: number,
+  ) => {
+    const song = playlistRef.current.songs[songIndex];
+    if (!song || !Number.isFinite(seconds) || seconds < 0) return;
+    const clips = getEffectiveClips(song);
+    const clip = clips[clipIndex];
+    const field = edge === 'in' ? 'start' : 'end';
+    if (!clip || Math.abs(parseSec(clip[field]) - seconds) < 0.0005) return;
+    if (edge === 'in' ? seconds >= parseSec(clip.end) : seconds <= parseSec(clip.start)) return;
+    const updated = clips.map((item, index) => index === clipIndex
+      ? transferClipToken(item, { ...item, [field]: formatClipSec(seconds) })
+      : item);
+    updateSongAt(songIndex, current => applyClipsToSong(current, updated));
+  }, [formatClipSec, updateSongAt]);
 
   const setScrubPoint = useCallback(
     (which: 'in' | 'out', sec: number) => {
@@ -2847,6 +2871,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setFullEdit,
     activeTab,
     setActiveTab,
+    sequenceInspectorTab,
+    setSequenceInspectorTab,
     activeClipIdx: clampedClipIdx,
     fxSelection,
     activeSongToken,
@@ -2900,6 +2926,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setTrimPoint,
     nudgeTrim,
     setScrubPoint,
+    setSequenceClipPoint,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,
@@ -2993,6 +3020,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     activeIdx,
     fullEdit,
     activeTab,
+    sequenceInspectorTab,
     clampedClipIdx,
     fxSelection,
     activeSongToken,
@@ -3042,6 +3070,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setTrimPoint,
     nudgeTrim,
     setScrubPoint,
+    setSequenceClipPoint,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,

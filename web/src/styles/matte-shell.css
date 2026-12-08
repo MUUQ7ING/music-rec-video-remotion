@@ -77,7 +77,7 @@
   background-size: 96px 96px;
 }
 
-[data-theme="light"] .shell :where(button:not(.rack-item, .workstation-resize, .candidate-row, [role="tab"], .tab-btn, .seg-btn)),
+[data-theme="light"] .shell :where(button:not(.rack-item, .workstation-resize, .candidate-row, [role="tab"], .tab-btn, .seg-btn, .sequence-trim-handle)),
 [data-theme="light"] .shell .clip-pill.andeus-key:not(.active),
 [data-theme="light"] :is(.shell, .fx-companion) .knob-grip,
 [data-theme="light"] .fx-companion :where(button:not(.te-btn-ghost, .fx-companion-resize, .fx-companion-close)) {

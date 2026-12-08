@@ -9,7 +9,7 @@ import { WorkstationResize } from './components/WorkstationResize';
 import { WorkstationPrintStrip } from './components/WorkstationPrintStrip';
 import type { FxScope } from './components/fx/FxRack';
 import type { FxEdit, FxPreset } from './state/fxPreset';
-import type { VisualModifierId } from './types/studio';
+import type { SequenceInspectorTab, VisualModifierId } from './types/studio';
 import { EditorSaveContext } from './state/editorSave';
 import type { HudDraft, HudScope } from './state/hudPreset';
 import { useStagePresetDraft } from './state/useStagePresetDraft';
@@ -76,7 +76,6 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   focusModifier?: { id: VisualModifierId; nonce: number } | null;
 }) {
   const [sequencePreview, setSequencePreview] = useState<{ frame: number }>();
-  const [sequenceInspectorTab, setSequenceInspectorTab] = useState<'clip' | 'stage' | 'cue'>('clip');
   const previewSequence = (frame: number) => {
     setSequencePreview({ frame });
     setFullEdit(true);
@@ -94,6 +93,8 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     setFullEdit,
     activeTab,
     setActiveTab,
+    sequenceInspectorTab,
+    setSequenceInspectorTab,
     activeSong,
     activeSongToken,
     activeClip,
@@ -358,7 +359,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
             <div className="deck-edit-controls" role="group" aria-label="Edit controls">
               {sequenceEdit ? (
                 activeView !== 'intro' && (
-                  <Segmented<'clip' | 'stage' | 'cue'>
+                  <Segmented<SequenceInspectorTab>
                     className="sequence-inspector-tabs deck-panel-tabs"
                     value={sequenceInspectorTab}
                     onChange={setSequenceInspectorTab}

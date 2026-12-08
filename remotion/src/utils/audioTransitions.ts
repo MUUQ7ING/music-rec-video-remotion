@@ -11,6 +11,10 @@ export type AudioTransitionMode =
 
 export type AudioTransitionStyle = 'inherit' | 'auto' | AudioTransitionMode;
 
+export const AUDIO_TRANSITION_VERSION = 3;
+export const AUDIO_TRANSITIONS_UPDATED = 'audio-transitions-updated';
+export const PREVIEW_PREROLL_SECONDS = 1.25;
+
 export interface AudioTransitionManifestEntry {
   path: string;
   mode: AudioTransitionMode;
@@ -18,6 +22,10 @@ export interface AudioTransitionManifestEntry {
   duration_sec: number;
   window_sec: number;
   reveal_ratio: number;
+  duration_frames: number;
+  fps: number;
+  before_cut_frames: number;
+  out_cut_frame: number;
 }
 
 export interface AudioTransitionManifest {
@@ -116,7 +124,7 @@ export function junctionCacheKey(
 
 export function getAudioTransitionWindowSec(playlist: PlaylistConfig, outSong: SongItem, fps: number): number {
   const frames = audioTransitionFrames(playlist, outSong, fps);
-  return Math.max(0.25, Math.min(6, frames / Math.max(1, fps)));
+  return frames / Math.max(1, fps);
 }
 
 export function getSongJunctionEndSec(song: SongItem): number {
@@ -130,111 +138,31 @@ export function getSongJunctionStartSec(song: SongItem): number {
 }
 
 export interface SegmentAudioTransitionCue {
-  /** Mode for incoming boundary (start of this segment). */
-  inMode?: AudioTransitionMode;
-  /** Local frame where incoming track starts playing dry (e.g. revealFrame or bridge end). */
-  inDryStartFrame?: number | null;
-  /** Mode for outgoing boundary (end of this segment). */
-  outMode?: AudioTransitionMode;
-  /** Local frame where outgoing track stops playing dry (e.g. revealFrame or bridge start). */
-  outDryEndFrame?: number | null;
-  /** Whether a pre-rendered DSP bridge/tail asset is active at the incoming boundary. */
-  inHasAsset?: boolean;
-  /** Whether a pre-rendered DSP bridge/tail asset is active at the outgoing boundary. */
-  outHasAsset?: boolean;
+  /** Local dry-audio boundaries. These may differ from the visual clip boundaries. */
+  inDryStartFrame?: number;
+  outDryEndFrame?: number;
+  /** Fades immediately inside the dry boundaries. */
+  inFadeFrames?: number;
+  outFadeFrames?: number;
 }
 
-/**
- * Deterministic volume envelope supporting:
- * - equal_power (sin/cos crossfade)
- * - beat_cut (crisp downbeat breath dip + clean attack)
- * - echo_out (clean dry cut at revealFrame while DSP tail rings out)
- * - filter_sweep / bass_swap (clean dry handoff to/from pre-rendered DSP bridge)
- */
+export const audioFadeIn = (progress: number): number =>
+  Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI / 2);
+
 export function computeTransitionAwareVolume(
   frame: number,
   durationInFrames: number,
   audioInFrames: number,
   audioOutFrames: number,
-  fps: number,
-  cue?: SegmentAudioTransitionCue,
+  cue: SegmentAudioTransitionCue,
 ): number {
-  const safeFps = Math.max(1, fps);
-  const microFade = Math.max(1, Math.round(0.02 * safeFps)); // 20ms anti-click
-  let gain = 1;
-
-  // --- Incoming boundary ---
-  const inMode = cue?.inMode;
-  const inDryStart = cue?.inDryStartFrame;
-  if (inMode === 'beat_cut' && typeof inDryStart === 'number') {
-    if (frame < inDryStart) {
-      gain *= 0;
-    } else if (frame < inDryStart + microFade) {
-      const t = (frame - inDryStart) / microFade;
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-  } else if (inMode === 'echo_out' && cue?.inHasAsset && typeof inDryStart === 'number') {
-    if (frame < inDryStart) {
-      gain *= 0;
-    } else if (frame < inDryStart + microFade) {
-      const t = (frame - inDryStart) / microFade;
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-  } else if (
-    (inMode === 'filter_sweep' || inMode === 'bass_swap') &&
-    cue?.inHasAsset &&
-    typeof inDryStart === 'number'
-  ) {
-    if (frame < inDryStart) {
-      gain *= 0;
-    } else if (frame < inDryStart + microFade) {
-      const t = (frame - inDryStart) / microFade;
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-  } else if (audioInFrames > 0 && frame < audioInFrames) {
-    const t = Math.max(0, Math.min(1, frame / audioInFrames));
-    gain *= Math.sin((t * Math.PI) / 2);
-  }
-
-  // --- Outgoing boundary ---
-  const outMode = cue?.outMode;
-  const outDryEnd = cue?.outDryEndFrame;
-  if (outMode === 'beat_cut' && typeof outDryEnd === 'number') {
-    const dipFrames = Math.max(microFade, Math.round(0.12 * safeFps)); // crisp 120ms breath dip
-    const dipStart = outDryEnd - dipFrames;
-    if (frame >= outDryEnd) {
-      gain *= 0;
-    } else if (frame > dipStart) {
-      const t = Math.max(0, Math.min(1, (outDryEnd - frame) / dipFrames));
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-  } else if (outMode === 'echo_out' && cue?.outHasAsset && typeof outDryEnd === 'number') {
-    const cutStart = outDryEnd - microFade;
-    if (frame >= outDryEnd) {
-      gain *= 0;
-    } else if (frame > cutStart) {
-      const t = Math.max(0, Math.min(1, (outDryEnd - frame) / microFade));
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-  } else if (
-    (outMode === 'filter_sweep' || outMode === 'bass_swap') &&
-    cue?.outHasAsset &&
-    typeof outDryEnd === 'number'
-  ) {
-    const cutStart = outDryEnd - microFade;
-    if (frame >= outDryEnd) {
-      gain *= 0;
-    } else if (frame > cutStart) {
-      const t = Math.max(0, Math.min(1, (outDryEnd - frame) / microFade));
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-  } else {
-    const remaining = durationInFrames - 1 - frame;
-    if (audioOutFrames > 0 && remaining < audioOutFrames) {
-      const t = Math.max(0, Math.min(1, remaining / audioOutFrames));
-      gain *= Math.sin((t * Math.PI) / 2);
-    }
-  }
-
-  return gain;
+  const inStart = cue.inDryStartFrame ?? 0;
+  const outEnd = cue.outDryEndFrame ?? durationInFrames;
+  if (frame < inStart || frame >= outEnd) return 0;
+  const fadeIn = cue.inFadeFrames ?? audioInFrames;
+  const fadeOut = cue.outFadeFrames ?? audioOutFrames;
+  const incoming = fadeIn > 0 ? audioFadeIn((frame - inStart) / fadeIn) : 1;
+  const remaining = outEnd - frame - (cue.outDryEndFrame === undefined ? 1 : 0);
+  const outgoing = fadeOut > 0 ? audioFadeIn(remaining / fadeOut) : 1;
+  return incoming * outgoing;
 }

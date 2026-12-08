@@ -442,3 +442,58 @@ def test_beat_align_determinism():
     src = (REMOTION_DIR / "src" / "utils" / "beatAlign.ts").read_text(encoding="utf-8")
     assert "Math.random" not in src
     assert "Date.now" not in src
+
+
+def test_audio_crossfade_duration_is_independent_of_video(tmp_path: Path):
+    src = REMOTION_DIR / "src"
+    segments = json.dumps(str(src / "utils/segments.ts"))
+    transitions = json.dumps(str(src / "utils/audioTransitions.ts"))
+    layer = json.dumps(str(src / "components/AudioTransitionLayer.tsx"))
+    result = _run_ts_check(
+        tmp_path,
+        f"""
+import {{ expandPlaylistSegments }} from {segments};
+import {{ resolvePlaylistAudioJunctions }} from {layer};
+import {{ computeTransitionAwareVolume }} from {transitions};
+
+function timing(style: string, videoSecs: number, audioSecs: number) {{
+  const playlist = {{
+    transition: {{ video_style: style, video_duration: videoSecs, audio_duration: audioSecs }},
+    songs: [{{ start: '0:00', end: '0:03' }}, {{ start: '0:02', end: '0:05', audio_path: 'b.wav' }}],
+  }};
+  const segments = expandPlaylistSegments(playlist, 60);
+  const {{ junctions, cuesBySegment }} = resolvePlaylistAudioJunctions(segments, playlist, 60, null, '/media');
+  const cut = segments[1].startFrame;
+  const volume = (index: number, time: number) => {{
+    const segment = segments[index];
+    return computeTransitionAwareVolume(
+      time + cut - segment.startFrame,
+      segment.durationFrames, segment.audioInFrames, segment.audioOutFrames, cuesBySegment.get(index)!,
+    );
+  }};
+  return {{
+    videoFrames: segments[0].transitionAfterFrames,
+    audioFrames: junctions[0]?.durationInFrames ?? 0,
+    beforeCut: cut - (junctions[0]?.from ?? cut),
+    sourceStart: junctions[0]?.sourceStart,
+    midway: volume(0, -24),
+    atCut: [volume(0, 0), volume(1, 0)],
+  }};
+}}
+console.log(JSON.stringify({{
+  dissolve: timing('cross_dissolve', 0.6, 0.8),
+  longDissolve: timing('cross_dissolve', 1.2, 0.8),
+  lightLeak: timing('light_leak', 0.6, 0.8),
+  shortAudio: timing('cross_dissolve', 0.6, 0.2),
+  noAudio: timing('cross_dissolve', 0.6, 0),
+}}));
+""",
+    )
+    for style, frames in [("dissolve", 36), ("longDissolve", 72), ("lightLeak", 0)]:
+        assert result[style] == {
+            "videoFrames": frames, "audioFrames": 48, "beforeCut": 48,
+            "sourceStart": 72, "midway": pytest.approx(2**-0.5), "atCut": [0, 1],
+        }
+    assert result["shortAudio"]["videoFrames"] == result["noAudio"]["videoFrames"] == 36
+    assert result["shortAudio"]["audioFrames"] == 12
+    assert result["noAudio"]["audioFrames"] == 0

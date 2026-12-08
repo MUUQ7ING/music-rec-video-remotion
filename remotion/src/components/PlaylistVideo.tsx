@@ -22,6 +22,7 @@ import {
   cssZoomBlur,
 } from '../utils/customTransitions';
 import { expandPlaylistSegments } from '../utils/segments';
+import { PREVIEW_PREROLL_SECONDS } from '../utils/audioTransitions';
 import { glide, impulse } from '../utils/motion';
 import { resolveAssetUrl } from '../utils/time';
 import { LightLeakOverlay } from './LightLeakOverlay';
@@ -163,13 +164,10 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
     () => expandPlaylistSegments(playlist, fps),
     [playlist, fps],
   );
-  const needsAudioManifest = useMemo(() => {
-    const globalAudio = playlist.transition?.audio_style ?? 'equal_power';
-    if (globalAudio !== 'equal_power' && globalAudio !== 'beat_cut') return true;
-    return (playlist.songs || []).some(
-      (s) => s.audio_transition && s.audio_transition !== 'inherit' && s.audio_transition !== 'equal_power' && s.audio_transition !== 'beat_cut',
-    );
-  }, [playlist]);
+  const needsAudioManifest = segments.some((seg, index) => {
+    const next = segments[index + 1];
+    return next && seg.songIndex !== next.songIndex && seg.blackAfterFrames === 0;
+  });
   const audioManifest = useAudioTransitionManifest(mediaBaseUrl, needsAudioManifest);
   const { junctions: audioJunctions, cuesBySegment: audioCuesBySegment } = useMemo(
     () => resolvePlaylistAudioJunctions(segments, playlist, fps, audioManifest, mediaBaseUrl),
@@ -212,7 +210,10 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
             <React.Fragment
               key={`${seg.song.netease_id || seg.song.title}-${seg.songIndex}-${seg.clipIndex}`}
             >
-              <TransitionSeries.Sequence durationInFrames={seg.durationFrames}>
+              <TransitionSeries.Sequence
+                durationInFrames={seg.durationFrames}
+                premountFor={flatIdx > 0 ? Math.round(fps * PREVIEW_PREROLL_SECONDS) : 0}
+              >
                 <BreathInWrapper
                   active={seg.isBeatMode && seg.revealFrame !== null}
                   localRevealFrame={
@@ -234,7 +235,7 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                     audioInFrames={seg.audioInFrames}
                     audioOutFrames={seg.audioOutFrames}
                     audioTransitionCue={audioCuesBySegment.get(flatIdx)}
-                    bassSwap={Boolean(playlist.transition?.bass_swap) && !audioCuesBySegment.get(flatIdx)?.inHasAsset && !audioCuesBySegment.get(flatIdx)?.outHasAsset}
+                    bassSwap={Boolean(playlist.transition?.bass_swap) && !audioCuesBySegment.has(flatIdx)}
                     bassSwapOutFrame={
                       seg.revealFrame !== null &&
                       flatIdx < segments.length - 1 &&
@@ -315,7 +316,6 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
       />
       <AudioTransitionLayer
         junctions={audioJunctions}
-        fps={fps}
         meterMix={meterMix}
       />
     </AbsoluteFill>

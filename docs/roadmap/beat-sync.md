@@ -1,9 +1,9 @@
 # 节拍卡点进化：修改清单（交给执行 Agent）
 
 > 状态：2026-12-06 全部代码、测试与文档同步已完成（W0–W6，197 passed / 0 failed；待人工目视审片后可删除本施工文档）。借鉴 [motion-showreel](https://github.com/ConardLi/garden-skills/tree/main/skills/motion-showreel) 的 `craft.md` / `sound.md` / `scripts/audio.mjs`。
-> 这是一次性的施工文档。全部完成后，按 W6 把仍然有效的内容并入 README，本文件列为删除候选。
+> 这是一次性的施工记录。当前音乐混音、画面揭开帧与回拖复听以 [README 中的 Sequence 音乐交接](../../README.md#sequence-音乐交接) 为准。下文保留实施过程和待验收项。
 
-## 0. 执行规则（每个 Agent 开工前必读）
+## 0. 当时的执行规则
 
 1. **先读** `AGENTS.md`、`README.md` 的「项目结构」，以及本文件的「§1 数据契约」。
 2. **工作区有别人的改动**（立项时有 114 个未提交文件）。不 stash、不覆盖、不提交别人的改动。开工前 `git status`，只要碰到的文件里有别人未提交的改动，先停下来问用户。

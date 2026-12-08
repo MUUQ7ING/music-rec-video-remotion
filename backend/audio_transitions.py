@@ -1,11 +1,11 @@
 """DSP audio transition renderer & BPM/Camelot auto-selector for MRV-02.
 
 Renders deterministic, studio-grade DJ audio transitions between adjacent songs:
-- equal_power:  Built-in Remotion equal-power sin/cos crossfade (no pre-render)
-- beat_cut:     Built-in Remotion crisp downbeat breath-dip cut (no pre-render)
+- equal_power:  Equal-power sin/cos crossfade
+- beat_cut:     Short, de-clicked cut at the shared edit point
 - echo_out:     Tempo-synced stereo ping-pong delay + damped reverb tail (wet tail)
 - filter_sweep: Smooth logarithmic HPF-out / LPF-in SVF sweep bridge
-- bass_swap:    160 Hz crossover low-end swap at reveal point + equal-power highs
+- bass_swap:    160 Hz crossover low-end swap at the edit point + equal-power highs
 - auto:         Deterministic selection from outgoing/incoming BPM & Camelot key
 """
 
@@ -17,6 +17,7 @@ import math
 import os
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -25,13 +26,14 @@ import numpy as np
 from backend import preprocess as preprocess_mod
 from backend import stems as stems_mod
 
-AUDIO_TRANSITION_VERSION = 1
+AUDIO_TRANSITION_VERSION = 3
 SAMPLE_RATE = 48000
 CHANNELS = 2
 SUBPROCESS_TIMEOUT = 120
 ECHO_TAIL_SEC = 2.4
 ECHO_CAPTURE_SEC = 1.2
 CROSSOVER_HZ = 160.0
+CUT_BLEND_SEC = 0.010
 
 VALID_AUDIO_STYLES = frozenset({
     "auto",
@@ -41,29 +43,6 @@ VALID_AUDIO_STYLES = frozenset({
     "bass_swap",
     "beat_cut",
 })
-DSP_RENDERED_STYLES = frozenset({"echo_out", "filter_sweep", "bass_swap"})
-
-# Keep in sync with remotion/src/utils/beatAlign.ts REVEAL_RATIO
-_REVEAL_RATIO: dict[str, float] = {
-    "cross_dissolve": 0.50,
-    "light_leak": 0.50,
-    "light_leak_neon": 0.50,
-    "whip_pan": 0.48,
-    "curtain_split": 0.45,
-    "blur_slide": 0.48,
-    "zoom_blur": 0.48,
-    "cross_zoom": 0.48,
-    "color_flood": 0.48,
-    "cover_match": 0.50,
-    "title_mask": 0.50,
-    "dip_to_black": 0.50,
-    "flash_white": 0.50,
-    "flip": 0.50,
-    "slide": 0.50,
-    "wipe": 0.50,
-    "lyric_glow": 0.0,
-    "none": 0.50,
-}
 
 
 def parse_time_sec(value: str | float | int | None) -> float:
@@ -445,8 +424,8 @@ def _decode_audio_slice(src_path: Path, start_sec: float, duration_sec: float) -
     cmd = [
         ffmpeg_bin,
         "-v", "error",
-        "-ss", f"{max(0.0, start_sec):.4f}",
-        "-t", f"{max(0.05, duration_sec):.4f}",
+        "-ss", f"{max(0.0, start_sec):.9f}",
+        "-t", f"{duration_sec:.9f}",
         "-i", str(src_path),
         "-vn",
         "-ac", str(CHANNELS),
@@ -468,37 +447,20 @@ def _decode_audio_slice(src_path: Path, start_sec: float, duration_sec: float) -
     return arr
 
 
-def _encode_audio_m4a(samples: np.ndarray, target_path: Path) -> None:
+def _encode_audio_wav(samples: np.ndarray, target_path: Path) -> None:
+    """Write PCM without codec priming at the handoff to the original audio."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    ffmpeg_bin = preprocess_mod.find_ffmpeg() or "ffmpeg"
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target_path.stem}_", suffix=".m4a", dir=str(target_path.parent))
-    os.close(fd)
-    tmp_path = Path(tmp_name)
+    fd, name = tempfile.mkstemp(prefix=f".{target_path.stem}_", suffix=".wav", dir=target_path.parent)
     try:
-        cmd = [
-            ffmpeg_bin,
-            "-y",
-            "-v", "error",
-            "-f", "f32le",
-            "-ar", str(SAMPLE_RATE),
-            "-ac", str(CHANNELS),
-            "-i", "pipe:0",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-movflags", "+faststart",
-            str(tmp_path),
-        ]
-        pcm_bytes = np.ascontiguousarray(samples, dtype=np.float32).tobytes()
-        proc = subprocess.run(cmd, input=pcm_bytes, capture_output=True, timeout=SUBPROCESS_TIMEOUT)
-        if proc.returncode != 0 or not tmp_path.is_file() or tmp_path.stat().st_size == 0:
-            raise RuntimeError(proc.stderr.decode("utf-8", errors="ignore").strip() or "ffmpeg encode failed")
-        os.replace(tmp_path, target_path)
-    except Exception:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+        with os.fdopen(fd, "wb") as output, wave.open(output, "wb") as wav:
+            wav.setnchannels(CHANNELS)
+            wav.setsampwidth(2)
+            wav.setframerate(SAMPLE_RATE)
+            pcm = np.rint(np.clip(samples, -1, 1) * 32767).astype("<i2")
+            wav.writeframes(pcm.tobytes())
+        os.replace(name, target_path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def _write_json_atomic(target: Path, payload: dict) -> None:
@@ -526,22 +488,51 @@ def _song_clips(song) -> list:
     return [{"start": _song_get(song, "start", "0:00"), "end": _song_get(song, "end", "0:30")}]
 
 
-def _transition_duration_sec(playlist, out_song) -> tuple[float, float]:
-    """Return (transition_overlap_sec, reveal_ratio) for an outgoing song junction."""
-    tr = _song_get(playlist, "transition", None)
-    video_style = str(_song_get(out_song, "transition_style", "inherit") or "inherit")
-    global_video = str(_song_get(tr, "video_style", "cross_dissolve") or "cross_dissolve")
-    style = video_style if video_style != "inherit" else global_video
+def _round_frame(value: float) -> int:
+    return math.floor(value + 0.5)
 
-    audio_beats = _song_get(tr, "audio_beats", None)
-    out_bpm = _song_get(out_song, "bpm", None)
-    if isinstance(audio_beats, (int, float)) and audio_beats > 0 and isinstance(out_bpm, (int, float)) and 40 <= out_bpm <= 240:
-        audio_sec = float(audio_beats) * (60.0 / float(out_bpm))
-    else:
-        audio_sec = float(_song_get(tr, "audio_duration", 0.8) or 0.8)
-    audio_sec = max(0.25, min(6.0, audio_sec))
-    reveal_ratio = _REVEAL_RATIO.get(style, 0.5)
-    return audio_sec, reveal_ratio
+
+def _transition_frames(transition, axis: str, bpm: float | None, fps: int, default: float) -> int:
+    """Match the Remotion time and beat units for each transition axis."""
+    beats = _song_get(transition, f"{axis}_beats", None)
+    if (
+        isinstance(beats, (int, float)) and math.isfinite(beats) and beats > 0
+        and isinstance(bpm, (int, float)) and math.isfinite(bpm) and bpm > 0
+    ):
+        return max(1, _round_frame(beats * 60 / bpm * fps))
+    seconds = _song_get(transition, f"{axis}_duration", default)
+    return _round_frame(max(0, seconds if seconds is not None else default) * fps)
+
+
+def _render_cut_blend(out_slice: np.ndarray, in_slice: np.ndarray, *, before_cut: bool) -> np.ndarray:
+    samples = min(len(out_slice), round(CUT_BLEND_SEC * SAMPLE_RATE))
+    angles = np.linspace(0, math.pi / 2, samples, dtype=np.float32)[:, None]
+    window = slice(-samples, None) if before_cut else slice(None, samples)
+    blend = out_slice[window] * np.cos(angles) ** 2 + in_slice[window] * np.sin(angles) ** 2
+    if before_cut:
+        return np.concatenate((out_slice[:-samples], blend))
+    return np.concatenate((blend, in_slice[samples:]))
+
+
+def _audio_duration_frames(path: Path, fps: int) -> int:
+    ffprobe = preprocess_mod.find_ffprobe()
+    if not ffprobe:
+        return 0
+    try:
+        probe = subprocess.run(
+            [ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+             "stream=duration:format=duration", "-of", "json", str(path)],
+            capture_output=True, check=True, timeout=10,
+        )
+        info = json.loads(probe.stdout)
+        if not info.get("streams"):
+            return 0
+        duration = info["streams"][0].get("duration") or info.get("format", {}).get("duration")
+        if duration == "N/A":
+            duration = info.get("format", {}).get("duration")
+        return math.floor(float(duration) * fps)
+    except (OSError, ValueError, TypeError, OverflowError, subprocess.SubprocessError):
+        return 0
 
 
 def junction_cache_key(
@@ -553,8 +544,8 @@ def junction_cache_key(
     window_sec: float,
 ) -> str:
     return (
-        f"{out_song_id}__{in_song_id}__{int(round(out_end_sec * 1000))}"
-        f"__{int(round(in_start_sec * 1000))}__{mode}__{int(round(window_sec * 1000))}"
+        f"{out_song_id}__{in_song_id}__{_round_frame(out_end_sec * 1000)}"
+        f"__{_round_frame(in_start_sec * 1000)}__{mode}__{_round_frame(window_sec * 1000)}"
     )
 
 
@@ -571,6 +562,7 @@ def render_playlist_audio_transitions(
     global_audio_style = str(_song_get(tr, "audio_style", "equal_power") or "equal_power")
     legacy_bass_swap = bool(_song_get(tr, "bass_swap", False))
 
+    fps = max(1, _song_get(playlist, "fps", 60) or 60)
     out_dir = base_dir / "processed" / "audio_transitions"
     manifest_path = out_dir / "manifest.json"
     entries: dict[str, dict] = {}
@@ -604,12 +596,28 @@ def render_playlist_audio_transitions(
         in_clips = _song_clips(in_song)
         out_end_sec = parse_time_sec(_song_get(out_clips[-1], "end", "0:30"))
         in_start_sec = parse_time_sec(_song_get(in_clips[0], "start", "0:00"))
-        window_sec, reveal_ratio = _transition_duration_sec(playlist, out_song)
+        out_start_sec = parse_time_sec(_song_get(out_clips[-1], "start", "0:00"))
+        in_end_sec = parse_time_sec(_song_get(in_clips[0], "end", "0:30"))
+        out_frames = max(fps, _round_frame((out_end_sec - out_start_sec) * fps))
+        in_frames = max(fps, _round_frame((in_end_sec - in_start_sec) * fps))
+        out_start_frame = _round_frame(out_start_sec * fps)
+        in_start_frame = _round_frame(in_start_sec * fps)
+        track_bpm = _song_get(out_song, "bpm", None)
+        audio_frames = _transition_frames(tr, "audio", track_bpm, fps, 0.8)
+        window_sec = audio_frames / fps
+        style = _song_get(in_song, "transition_style", None)
+        if not style or style == "inherit":
+            style = _song_get(tr, "video_style", None) or "cross_dissolve"
+        overlap = 0
+        if style not in ("none", "lyric_glow", "light_leak", "light_leak_neon"):
+            overlap = _transition_frames(tr, "video", track_bpm, fps, 0.6)
+        # Video overlap locates the shared edit point in the outgoing source.
+        # It does not constrain the music window.
+        out_cut_frame = out_start_frame + out_frames - overlap
 
         out_sid = stems_mod.stem_id_for_song(out_song)
         in_sid = stems_mod.stem_id_for_song(in_song)
         key = junction_cache_key(out_sid, in_sid, out_end_sec, in_start_sec, mode, window_sec)
-
         summary = {
             "junction_index": i,
             "outgoing_song_id": out_sid,
@@ -621,15 +629,19 @@ def render_playlist_audio_transitions(
             "out_key": out_key,
             "in_key": in_key,
         }
+        junction_summaries.append(summary)
 
-        if mode not in DSP_RENDERED_STYLES:
-            junction_summaries.append(summary)
+        manual_fade = (
+            _song_get(out_song, "audio_fade_out", None) is not None
+            or _song_get(in_song, "audio_fade_in", None) is not None
+        )
+        if out_cut_frame <= out_start_frame or (audio_frames == 0 and mode != "beat_cut"):
             continue
-
+        if mode == "equal_power" and manual_fade:
+            continue
         out_src = stems_mod.resolve_song_audio_source(out_song, base_dir)
         in_src = stems_mod.resolve_song_audio_source(in_song, base_dir)
         if out_src is None or (mode != "echo_out" and in_src is None):
-            junction_summaries.append(summary)
             continue
 
         out_path, _ = out_src
@@ -637,39 +649,62 @@ def render_playlist_audio_transitions(
         out_stat = out_path.stat()
         in_stat = in_path.stat() if in_path is not None else None
 
+        kind = "tail" if mode == "echo_out" else "bridge"
+        requested_frames = audio_frames
+        if mode == "beat_cut":
+            requested_frames = math.ceil(CUT_BLEND_SEC * fps)
+        elif kind == "tail":
+            requested_frames = max(requested_frames, _round_frame(ECHO_TAIL_SEC * fps))
+
+        before_cut = 0
+        duration_frames = min(requested_frames, in_frames)
+        if kind == "bridge":
+            before_cut = min(requested_frames, out_cut_frame - out_start_frame, in_start_frame)
+            after_cut = 0
+            if before_cut < requested_frames:
+                # Close to the incoming file's start, use the outgoing file's
+                # remaining material on the other side of the same edit point.
+                out_available = _audio_duration_frames(out_path, fps) - out_cut_frame
+                after_cut = min(requested_frames - before_cut, in_frames, max(0, out_available))
+            duration_frames = before_cut + after_cut
+            if duration_frames == 0:
+                continue
+
+        dur_sec = duration_frames / fps
+        reveal_ratio = before_cut / duration_frames
         digest_input = (
             f"v{AUDIO_TRANSITION_VERSION}|{key}|{out_stat.st_mtime_ns}:{out_stat.st_size}"
             f"|{in_stat.st_mtime_ns if in_stat else 0}:{in_stat.st_size if in_stat else 0}"
-            f"|{reveal_ratio:.3f}|{out_bpm or 0:.2f}"
+            f"|{fps}|{out_cut_frame}|{in_start_frame}|{before_cut}|{duration_frames}|{out_bpm or 0:.2f}"
         )
         file_hash = hashlib.sha1(digest_input.encode("utf-8")).hexdigest()[:16]
-        audio_file = out_dir / f"{file_hash}.m4a"
-        rel_path = f"processed/audio_transitions/{file_hash}.m4a"
-        kind = "tail" if mode == "echo_out" else "bridge"
-        dur_sec = ECHO_TAIL_SEC if mode == "echo_out" else window_sec
+        rel_path = f"processed/audio_transitions/{file_hash}.wav"
+        audio_file = base_dir / rel_path
 
         if not force and audio_file.is_file() and audio_file.stat().st_size > 0:
             cached_count += 1
         else:
             if log_fn:
                 log_fn(f"渲染音频过渡 [{mode}]: {_song_get(out_song, 'title', '')} → {_song_get(in_song, 'title', '')}")
-            if mode == "echo_out":
-                cut_sec = max(0.0, out_end_sec - window_sec * (1.0 - reveal_ratio))
+            if kind == "tail":
+                cut_sec = out_cut_frame / fps
                 cap_start = max(0.0, cut_sec - ECHO_CAPTURE_SEC)
-                cap_dur = max(0.1, cut_sec - cap_start)
-                out_pcm = _decode_audio_slice(out_path, cap_start, cap_dur)
-                rendered = render_echo_out_tail(out_pcm, bpm=out_bpm, tail_sec=ECHO_TAIL_SEC)
-            elif mode == "filter_sweep":
+                out_pcm = _decode_audio_slice(out_path, cap_start, cut_sec - cap_start)
+                rendered = render_echo_out_tail(out_pcm, bpm=out_bpm, tail_sec=dur_sec)
+            else:
                 assert in_path is not None
-                out_pcm = _decode_audio_slice(out_path, max(0.0, out_end_sec - window_sec), window_sec)
-                in_pcm = _decode_audio_slice(in_path, max(0.0, in_start_sec), window_sec)
-                rendered = render_filter_sweep_bridge(out_pcm, in_pcm, reveal_ratio=reveal_ratio)
-            else:  # bass_swap
-                assert in_path is not None
-                out_pcm = _decode_audio_slice(out_path, max(0.0, out_end_sec - window_sec), window_sec)
-                in_pcm = _decode_audio_slice(in_path, max(0.0, in_start_sec), window_sec)
-                rendered = render_bass_swap_bridge(out_pcm, in_pcm, reveal_ratio=reveal_ratio)
-            _encode_audio_m4a(rendered, audio_file)
+                out_pcm = _decode_audio_slice(out_path, (out_cut_frame - before_cut) / fps, dur_sec)
+                in_pcm = _decode_audio_slice(in_path, (in_start_frame - before_cut) / fps, dur_sec)
+                if mode == "beat_cut":
+                    rendered = _render_cut_blend(out_pcm, in_pcm, before_cut=before_cut > 0)
+                elif mode == "filter_sweep":
+                    rendered = render_filter_sweep_bridge(out_pcm, in_pcm, reveal_ratio=reveal_ratio)
+                elif mode == "bass_swap":
+                    rendered = render_bass_swap_bridge(out_pcm, in_pcm, reveal_ratio=reveal_ratio)
+                else:
+                    t = np.linspace(0, math.pi / 2, len(out_pcm), dtype=np.float32)[:, None]
+                    rendered = _soft_limit(out_pcm * np.cos(t) + in_pcm * np.sin(t))
+            _encode_audio_wav(rendered, audio_file)
             rendered_count += 1
 
         entry = {
@@ -679,15 +714,15 @@ def render_playlist_audio_transitions(
             "duration_sec": round(dur_sec, 4),
             "window_sec": round(window_sec, 4),
             "reveal_ratio": round(reveal_ratio, 4),
+            "duration_frames": duration_frames,
+            "fps": fps,
+            "before_cut_frames": before_cut,
+            "out_cut_frame": out_cut_frame,
         }
         entries[key] = entry
         summary["asset"] = entry
-        junction_summaries.append(summary)
 
-    manifest = {
-        "version": AUDIO_TRANSITION_VERSION,
-        "entries": entries,
-    }
+    manifest = {"version": AUDIO_TRANSITION_VERSION, "entries": entries}
     _write_json_atomic(manifest_path, manifest)
     return {
         "status": "ok",

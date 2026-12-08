@@ -10,7 +10,7 @@ import { TactileButton } from '../components/ui/TactileButton';
 import { usePlaylistSegments } from '../state/usePlaylistSegments';
 import { useStudioStore } from '../state/useStudioStore';
 import * as api from '../api/client';
-import { AUDIO_TRANSITION_OPTIONS, TRANSITION_OPTIONS, type AudioTransitionStyle, type IntroBgMode } from '../types/studio';
+import { getAudioTransitionOptions, getVideoTransitionOptions, type AudioTransitionStyle, type IntroBgMode } from '../types/studio';
 
 function visibleFrame(span: { from: number; to: number }, fps: number) {
   return span.from + Math.min(Math.floor((span.to - span.from - 1) / 2), Math.round(fps * 0.35));
@@ -66,8 +66,11 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
 
   const intro = playlist.intro;
   const transition = playlist.transition;
+  const audioStyle = transition.audio_style || 'equal_power';
+  const videoStyle = transition.video_style || 'cross_dissolve';
   const outro = playlist.outro ?? { enabled: false, text: '', duration: 5, clear_tail: 2 };
-  const isBeatUnit = transition.video_beats != null || transition.audio_beats != null;
+  const videoUsesBeats = transition.video_beats != null;
+  const audioUsesBeats = transition.audio_beats != null;
   const resW = playlist.resolution?.width || 1920;
   const resH = playlist.resolution?.height || 1080;
   const fps = playlist.fps || 60;
@@ -310,12 +313,12 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                         id="intro-video-transition"
                         className="te-select"
                         data-testid="global-transition-select"
-                        value={transition.video_style || 'cross_dissolve'}
+                        value={videoStyle}
                         onChange={(e) =>
                           updateGlobalTransition({ video_style: e.target.value })
                         }
                       >
-                        {TRANSITION_OPTIONS.map((opt) => (
+                        {getVideoTransitionOptions(videoStyle).map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}
                           </option>
@@ -323,38 +326,24 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                       </select>
                     </div>
 
-                    <div className="field">
-                      <div className="field-label" id="transition-unit-label">
-                        <PanelLegend label="单位" legend="Unit" />
-                      </div>
-                      <div role="group" aria-labelledby="transition-unit-label">
-                        <Segmented<'sec' | 'beat'>
-                          value={isBeatUnit ? 'beat' : 'sec'}
-                          onChange={(unit) => {
-                            if (unit === 'beat') {
-                              updateGlobalTransition({
-                                video_beats: transition.video_beats ?? 1,
-                                audio_beats: transition.audio_beats ?? 2,
-                              });
-                            } else {
-                              updateGlobalTransition({
-                                video_beats: null,
-                                audio_beats: null,
-                              });
-                            }
-                          }}
-                          options={[
-                            { value: 'sec', label: 'SEC', tooltip: '按秒设置转场时长', testId: 'transition-unit-sec' },
-                            { value: 'beat', label: 'BEAT', tooltip: '按出场歌曲 BPM 拍数设置转场时长', testId: 'transition-unit-beat' },
-                          ]}
-                        />
-                      </div>
-                    </div>
                   </div>
 
                   <div className="field-grid-2 transition-knobs">
-                    {isBeatUnit ? (
-                      <>
+                    <div className="field">
+                      <div className="fx-block-title" id="transition-unit-label">VIDEO UNIT</div>
+                      <div role="group" aria-labelledby="transition-unit-label">
+                        <Segmented<'sec' | 'beat'>
+                          value={videoUsesBeats ? 'beat' : 'sec'}
+                          onChange={(unit) => updateGlobalTransition({
+                            video_beats: unit === 'beat' ? transition.video_beats ?? 1 : null,
+                          })}
+                          options={[
+                            { value: 'sec', label: 'SEC', tooltip: '按秒设置画面转场时长', testId: 'transition-unit-sec' },
+                            { value: 'beat', label: 'BEAT', tooltip: '按出场歌曲的拍数设置画面转场时长', testId: 'transition-unit-beat' },
+                          ]}
+                        />
+                      </div>
+                      {videoUsesBeats ? (
                         <RotaryKnob
                           label="Video beats"
                           tone="orange"
@@ -367,21 +356,7 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                           defaultValue={1}
                           onChange={video_beats => updateGlobalTransition({ video_beats })}
                         />
-                        <RotaryKnob
-                          label="Audio beats"
-                          tone="ivory"
-                          min={0.25}
-                          max={8}
-                          exactMax={8}
-                          step={0.25}
-                          unit="拍"
-                          value={transition.audio_beats ?? 2}
-                          defaultValue={2}
-                          onChange={audio_beats => updateGlobalTransition({ audio_beats })}
-                        />
-                      </>
-                    ) : (
-                      <>
+                      ) : (
                         <RotaryKnob
                           label="Video duration"
                           tone="orange"
@@ -394,6 +369,36 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                           defaultValue={0.6}
                           onChange={video_duration => updateGlobalTransition({ video_duration })}
                         />
+                      )}
+                    </div>
+                    <div className="field">
+                      <div className="fx-block-title" id="audio-transition-unit-label">AUDIO UNIT</div>
+                      <div role="group" aria-labelledby="audio-transition-unit-label">
+                        <Segmented<'sec' | 'beat'>
+                          value={audioUsesBeats ? 'beat' : 'sec'}
+                          onChange={(unit) => updateGlobalTransition({
+                            audio_beats: unit === 'beat' ? transition.audio_beats ?? 2 : null,
+                          })}
+                          options={[
+                            { value: 'sec', label: 'SEC', tooltip: '按秒设置音乐转场时长', testId: 'audio-transition-unit-sec' },
+                            { value: 'beat', label: 'BEAT', tooltip: '按出场歌曲的拍数设置音乐转场时长', testId: 'audio-transition-unit-beat' },
+                          ]}
+                        />
+                      </div>
+                      {audioUsesBeats ? (
+                        <RotaryKnob
+                          label="Audio beats"
+                          tone="ivory"
+                          min={0.25}
+                          max={8}
+                          exactMax={8}
+                          step={0.25}
+                          unit="拍"
+                          value={transition.audio_beats ?? 2}
+                          defaultValue={2}
+                          onChange={audio_beats => updateGlobalTransition({ audio_beats })}
+                        />
+                      ) : (
                         <RotaryKnob
                           label="Audio crossfade"
                           tone="ivory"
@@ -406,12 +411,12 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                           defaultValue={0.8}
                           onChange={audio_duration => updateGlobalTransition({ audio_duration })}
                         />
-                      </>
-                    )}
+                      )}
+                    </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
-                    <div className="field">
+                  <div className="field-row">
+                    <div className="field" style={{ flex: 1 }}>
                       <label className="field-label" htmlFor="intro-transition-sfx">
                         <PanelLegend label="转场音效" legend="SFX" />
                       </label>
@@ -432,19 +437,21 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                       </select>
                     </div>
 
-                    <div className="field" style={{ alignItems: 'flex-end' }}>
-                      <div className="field-label">
-                        <PanelLegend label="低频交换" legend="Bass" />
+                    {transition.bass_swap && (
+                      <div className="field">
+                        <div className="field-label">
+                          <PanelLegend label="旧版低频交换" legend="Legacy Bass" />
+                        </div>
+                        <div style={{ height: 32, display: 'flex', alignItems: 'center' }}>
+                          <Switch
+                            checked
+                            onChange={(next) => updateGlobalTransition({ bass_swap: next })}
+                            label="停用旧版全局低频交换"
+                            testId="transition-bass-swap-switch"
+                          />
+                        </div>
                       </div>
-                      <div style={{ height: 32, display: 'flex', alignItems: 'center' }}>
-                        <Switch
-                          checked={Boolean(transition.bass_swap)}
-                          onChange={(next) => updateGlobalTransition({ bass_swap: next })}
-                          label="DJ 低频交换"
-                          testId="transition-bass-swap-switch"
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
 
                   <div className="field-row">
@@ -456,16 +463,16 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                         id="intro-audio-transition-style"
                         className="te-select"
                         data-testid="transition-audio-style-select"
-                        value={transition.audio_style || 'equal_power'}
+                        value={audioStyle}
                         onChange={(e) =>
                           updateGlobalTransition({
                             audio_style: e.target.value as Exclude<AudioTransitionStyle, 'inherit'>,
                           })
                         }
                       >
-                        {AUDIO_TRANSITION_OPTIONS.map((opt) => (
+                        {getAudioTransitionOptions(audioStyle).map((opt) => (
                           <option key={opt.value} value={opt.value}>
-                            {opt.label}
+                            {opt.label}{opt.legacy && ' · 旧设置'}
                           </option>
                         ))}
                       </select>
@@ -476,7 +483,7 @@ export function IntroGlobalView({ embedded = false, onPreview }: { embedded?: bo
                         data-testid="render-audio-transitions-btn"
                         disabled={renderingAudioTx || trackCount < 2}
                         aria-label="预渲染全部 DSP 音频过渡"
-                        title="按当前音频过渡模式预渲染所有曲目衔接点的 DSP 过渡音频用于实时预览"
+                        title="预渲染所有曲目交接的音乐转场，用于实时预览"
                         onClick={() => void handleRenderAudioTransitions()}
                       >
                         <WandSparkles size={13} strokeWidth={2} aria-hidden="true" />

@@ -495,6 +495,13 @@
   white-space: nowrap;
 }
 
+.fx-encoder-head-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
 .fx-encoder {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

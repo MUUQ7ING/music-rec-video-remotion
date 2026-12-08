@@ -27,20 +27,7 @@
 }
 
 .cue-audio-block {
-  display: grid;
-  gap: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--border-hair);
-}
-
-.cue-audio-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.cue-audio-row .te-select {
-  flex: 1 1 auto;
-  min-width: 0;
 }
 }

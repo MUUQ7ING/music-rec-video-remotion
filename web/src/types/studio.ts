@@ -41,14 +41,23 @@ export type AudioTransitionStyle =
   | 'bass_swap'
   | 'beat_cut';
 
-export const AUDIO_TRANSITION_OPTIONS: Array<{ value: Exclude<AudioTransitionStyle, 'inherit'>; label: string; short: string }> = [
-  { value: 'auto', label: '智能匹配 (Auto · BPM/调性)', short: 'AUTO' },
-  { value: 'equal_power', label: '等响度交叉淡化 (Equal-Power)', short: 'EQ-PWR' },
-  { value: 'echo_out', label: '节拍回声混响拖尾 (Echo Out)', short: 'ECHO' },
-  { value: 'filter_sweep', label: '高低通扫频融合 (Filter Sweep)', short: 'SWEEP' },
-  { value: 'bass_swap', label: '强拍低频互换 (Bass Swap)', short: 'BASS' },
-  { value: 'beat_cut', label: '强拍呼吸硬切 (Beat Cut)', short: 'CUT' },
+export const AUDIO_TRANSITION_OPTIONS: Array<{
+  value: Exclude<AudioTransitionStyle, 'inherit'>;
+  label: string;
+  short: string;
+  legacy?: true;
+}> = [
+  { value: 'equal_power', label: '交叉淡化 (Equal-Power)', short: 'EQ-PWR' },
+  { value: 'beat_cut', label: '强拍硬切 (Beat Cut)', short: 'CUT' },
+  { value: 'bass_swap', label: '低频互换 (Bass Swap)', short: 'BASS' },
+  { value: 'auto', label: '智能匹配 (Auto)', short: 'AUTO', legacy: true },
+  { value: 'echo_out', label: '回声拖尾 (Echo Out)', short: 'ECHO', legacy: true },
+  { value: 'filter_sweep', label: '扫频融合 (Filter Sweep)', short: 'SWEEP', legacy: true },
 ];
+
+export function getAudioTransitionOptions(current: AudioTransitionStyle) {
+  return AUDIO_TRANSITION_OPTIONS.filter(option => !option.legacy || option.value === current);
+}
 
 export type TransitionStyle =
   | 'inherit'
@@ -210,6 +219,7 @@ export interface NeteaseAudioConfig {
 export type SaveState = 'saved' | 'dirty' | 'error';
 export type ActiveView = 'song' | 'intro';
 export type WorkspaceTab = 'source' | 'trim' | 'stage' | 'cue' | 'overlays';
+export type SequenceInspectorTab = 'clip' | 'stage' | 'cue';
 export type RackFilter = 'all' | 'missing';
 export type ThemeMode = 'light' | 'dark';
 
@@ -220,23 +230,35 @@ export interface ToastState {
   showRetry: boolean;
 }
 
-export const TRANSITION_OPTIONS: Array<{ value: string; label: string }> = [
+export const TRANSITION_OPTIONS: Array<{ value: string; label: string; legacy?: true }> = [
   { value: 'cross_dissolve', label: '交叉叠化 (Fade)' },
-  { value: 'light_leak', label: '主色漏光 (Light Leak)' },
-  { value: 'whip_pan', label: '高速甩镜横移 (Whip Pan)' },
-  { value: 'curtain_split', label: '电影帷幕拉开 (Curtain)' },
-  { value: 'blur_slide', label: '动态模糊滑入 (Blur Slide)' },
-  { value: 'zoom_blur', label: '缩放模糊切入 (Zoom Blur)' },
-  { value: 'cross_zoom', label: '交叉变焦 (Cross Zoom)' },
-  { value: 'color_flood', label: '主色涌入 (Color Flood)' },
-  { value: 'cover_match', label: '封面形变 (Cover Match)' },
-  { value: 'title_mask', label: '歌名遮罩 (Title Mask)' },
-  { value: 'lyric_glow', label: '发光歌词 (Lyric Glow)' },
-  { value: 'dip_to_black', label: '黑场过渡 (Dip Black)' },
-  { value: 'flash_white', label: '闪白转场 (Flash White)' },
-  { value: 'flip', label: '3D 翻转 (Flip)' },
-  { value: 'none', label: '硬切 (None)' },
+  { value: 'none', label: '直切 (Cut)' },
+  { value: 'blur_slide', label: '模糊滑入 (Blur Slide)' },
+  { value: 'light_leak', label: '漏光 (Light Leak)' },
+  { value: 'dip_to_black', label: '淡入黑场 (Dip to Black)' },
+  { value: 'lyric_glow', label: '歌词发光 (Lyric Glow)' },
+  { value: 'light_leak_neon', label: '霓虹漏光 (Neon Light Leak)', legacy: true },
+  { value: 'whip_pan', label: '甩镜横移 (Whip Pan)', legacy: true },
+  { value: 'curtain_split', label: '帷幕拉开 (Curtain)', legacy: true },
+  { value: 'zoom_blur', label: '缩放模糊 (Zoom Blur)', legacy: true },
+  { value: 'cross_zoom', label: '交叉变焦 (Cross Zoom)', legacy: true },
+  { value: 'color_flood', label: '主色涌入 (Color Flood)', legacy: true },
+  { value: 'cover_match', label: '封面形变 (Cover Match)', legacy: true },
+  { value: 'title_mask', label: '歌名遮罩 (Title Mask)', legacy: true },
+  { value: 'flash_white', label: '闪白 (Flash White)', legacy: true },
+  { value: 'flip', label: '3D 翻转 (Flip)', legacy: true },
 ];
+
+export function getVideoTransitionOptions(current: string) {
+  const options = TRANSITION_OPTIONS.filter(option => !option.legacy || option.value === current);
+  if (current !== 'inherit' && !options.some(option => option.value === current)) {
+    options.push({ value: current, label: current, legacy: true });
+  }
+  return options.map(({ value, label, legacy }) => ({
+    value,
+    label: legacy ? `${label} · 旧设置` : label,
+  }));
+}
 
 export const VISUAL_EFFECT_OPTIONS: Array<{ value: VisualEffectMode; label: string }> = [
   { value: 'mv', label: 'MV' },

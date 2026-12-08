@@ -58,6 +58,7 @@
 - **TAPE 区域**：
   - 波形 + 顶部橙色 `▼` 高潮标记（与 HOOK 1-to-1 对应）+ 底部绿色 `▲` 节拍标记（仅缩放后在选中片段内显示，大三角 = 强拍，小三角 = 普通拍）。
   - Sequence 模式按 `revealFrame` 切分相邻波形与节拍，并绘制真实转场斜纹带与对拍竖线（绿实线 = 已对齐 ±35ms，琥珀虚线 = 未对齐）；下方 `sequence-junction-bar` 恒定高度 `22px`（禁止卸载或折行导致缩放跳动）。
+  - Sequence 的交接线两侧各有裁剪手柄，分别修改出场片段的出点和入场片段的入点。手柄聚焦时，方向键移动一帧，Shift + 方向键移动半秒。
   - 传输栏：播放 / 循环 / 片段聚焦 / 强拍吸附（磁铁）+ `IN / OUT` 时间读数与 `I / O` 打点键。
 
 ### 3.3 右侧 Inspector（单曲 5 Tab / 序列 3 Tab，Tab 栏已上移至曲目命令栏右侧）
@@ -67,7 +68,7 @@
 3. **Stage & FX（`sparkles`）**：`LOOK`（`VISUAL STAGE` 编码器 + `MODIFIERS` 三组矩阵）。
 4. **Entry & Cue（`arrow-left-right`）**：
    - `RHYTHM & HOOK`：BPM 输入与置信度、`÷2 / ×2 / +0.5 / ↻`、HOOK 下拉选择；
-   - `ENTRY & CUE`：`TRANSITION` 编码器 + **`SYNC IN` / `SYNC OUT` / `CUE`** + **`AUDIO MIX`**（音频过渡模式与预渲染）+ Black Interlude / Cue Warning / Audio Fade。
+   - `ENTRY & CUE`：`TRANSITION`（画面）与 `AUDIO MIX`（音乐）各用旋钮和 LED 显示。中间放 `SYNC IN` / `SYNC OUT` / `CUE`，音乐编码器右侧保留预渲染图标键；其余控件为 Black Interlude / Cue Warning / Audio Fade。
 5. **Overlays（`layers`）**：`OVERLAYS`（标题栏右侧同行放置「添加模糊 / 上传素材 / 保存」三个图标键）+ 时间轴 + 属性编辑。
 
 ---
