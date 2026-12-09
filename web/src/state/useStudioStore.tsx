@@ -670,12 +670,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [clearToastTimer]);
 
   const notify = useCallback(
-    (message: string, kind: 'info' | 'success' = 'info') => {
+    (message: string, kind: 'info' | 'success' = 'info', opts?: { showUndo?: boolean }) => {
       clearToastTimer();
-      setToast({ message, kind, persistent: false, showRetry: false });
+      const showUndo = Boolean(opts?.showUndo);
+      setToast({ message, kind, persistent: false, showRetry: false, showUndo });
       toastTimerRef.current = window.setTimeout(() => {
         setToast(null);
-      }, 2400);
+      }, showUndo ? 6000 : 3000);
     },
     [clearToastTimer],
   );
@@ -995,7 +996,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setTrimTotalSec(0);
       setSourceGalleryOpen(false);
       if (nextIdx >= 0) {
-        void loadLyrics(nextIdx);
+        if (songsChanged) {
+          lyricsEpochRef.current += 1;
+          setLyricsLines([]);
+          setLoadingLyrics(false);
+          pendingLyricsReloadRef.current = true;
+        } else {
+          void loadLyrics(nextIdx);
+        }
       } else {
         lyricsEpochRef.current += 1;
         setLyricsLines([]);
@@ -2137,7 +2145,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     async (idx: number) => {
       const songs = playlistRef.current.songs || [];
       const target = songs[idx];
-      if (!target || !window.confirm(`确定删除「${target.title}」及其未被引用的本地素材文件？`)) return;
+      if (!target) return;
+      const deletedTitle = target.title || `Track ${idx + 1}`;
       const deletedToken = songTokenMap.get(target);
       if (deletedToken) {
         autoSearchedTokensRef.current.delete(deletedToken);
@@ -2170,9 +2179,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         setLoadingLyrics(false);
         pendingLyricsReloadRef.current = nextIdx >= 0;
       }
+      notify(`已移除「${deletedTitle}」`, 'info', { showUndo: true });
       const ok = await savePlaylist({
         silent: true,
-        cleanupRemoved: true,
+        cleanupRemoved: false,
       });
       if (ok) {
         if (
@@ -2183,7 +2193,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
           pendingLyricsReloadRef.current = false;
           loadLyrics(nextIdx);
         }
-        notify('已删除曲目');
       }
     },
     [commitPlaylist, loadLyrics, notify, savePlaylist],

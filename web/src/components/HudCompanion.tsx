@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { AlignLeft, AlignRight, Check, Download, Globe, RotateCcw, Unlink, Upload } from 'lucide-react';
+import { AlignLeft, AlignRight, Check, Download, Globe, Pin, PinOff, RotateCcw, Unlink, Upload } from 'lucide-react';
 import {
   DEFAULT_HUD_PARAMS,
   HUD_CARD_PRESETS,
@@ -71,6 +71,8 @@ export function HudCompanion({
   onScopeChange,
   draft,
   onDraft,
+  pinned,
+  onTogglePin,
   onClose,
 }: {
   hidden: boolean;
@@ -78,6 +80,8 @@ export function HudCompanion({
   onScopeChange: (scope: HudScope) => void;
   draft: HudDraft | null;
   onDraft: (draft: HudDraft | null, options?: { applied?: boolean; coalesceKey?: string }) => void;
+  pinned?: boolean;
+  onTogglePin?: () => void;
   onClose?: () => void;
 }) {
   const { playlist, activeSong, activeIdx, activeSongToken, applyHudStyle, isSaving } = useStudioStore();
@@ -241,14 +245,35 @@ export function HudCompanion({
                 ? 'GLOBAL'
                 : `#${String(activeIdx + 1).padStart(2, '0')} ${songHasOverride ? 'OVR' : 'INH'}`}
             </span>
+            {onTogglePin && (
+              <button
+                type="button"
+                className={`fx-companion-pin${pinned ? ' is-pinned' : ''}`}
+                data-testid="hud-companion-pin"
+                aria-label={pinned ? '取消固定 HUD 副机' : '固定 HUD 副机'}
+                aria-pressed={Boolean(pinned)}
+                data-control-tooltip={pinned ? '取消固定（改为靠边自动弹出与收回）' : '固定副机（鼠标离开不自动收回）'}
+                onPointerDown={event => event.stopPropagation()}
+                onClick={event => {
+                  event.stopPropagation();
+                  onTogglePin();
+                }}
+              >
+                {pinned ? <PinOff size={12} strokeWidth={2.2} aria-hidden="true" /> : <Pin size={12} strokeWidth={2.2} aria-hidden="true" />}
+              </button>
+            )}
             {onClose && (
               <button
                 type="button"
                 className="fx-companion-close"
                 data-testid="hud-companion-close"
-                aria-label="关闭卡片副机"
-                title="关闭卡片副机"
-                onClick={onClose}
+                aria-label="收起卡片副机"
+                data-control-tooltip="收起卡片副机到屏幕左侧"
+                onPointerDown={event => event.stopPropagation()}
+                onClick={event => {
+                  event.stopPropagation();
+                  onClose();
+                }}
               >
                 ×
               </button>

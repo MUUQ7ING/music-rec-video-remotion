@@ -258,7 +258,10 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
         })}
 
         {rackFilter === 'missing' && filteredSongs.length === 0 ? (
-          <div className="rack-empty-note">ALL TRACKS READY</div>
+          <div className="rack-empty-note" role="status">
+            <span className="te-led green" aria-hidden="true" />
+            <span>全部曲目素材已就绪</span>
+          </div>
         ) : null}
       </div>
 

@@ -28,6 +28,7 @@ export function EmptyStateView() {
               手动新增曲目
             </TactileButton>
           </div>
+          <div className="empty-card-hint mono">按 ⌘/Ctrl + K 可随时打开指令面板</div>
         </div>
       </Bay>
     </div>

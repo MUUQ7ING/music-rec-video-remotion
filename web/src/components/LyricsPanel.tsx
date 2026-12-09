@@ -1,4 +1,5 @@
 import { RefreshCw, WandSparkles } from 'lucide-react';
+import { isPublicDemo } from '../api/publicDemo';
 import { useShortcutActions } from '../state/shortcuts';
 import { PanelLegend } from './ui/PanelLegend';
 import { IconKey } from './ui/IconKey';
@@ -12,7 +13,7 @@ import { useWheelSteps } from './ui/useWheelSteps';
 import { revealInScroller } from './workstation3d/coordinates';
 import './lyrics-panel.css';
 
-const VISIBLE_LYRICS = 4;
+const MIN_VISIBLE_LYRICS = 4;
 
 export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: number) => void }) {
   const {
@@ -23,6 +24,7 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
     nudgeLyricsOffset,
     resetLyricsOffset,
     alignLyricToCurrent,
+    refetchLyrics,
     syncLyricsToMv,
     syncingLyricsMv,
   } = useStudioStore();
@@ -31,6 +33,25 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   const viewportRef = useRef<HTMLDivElement>(null);
   const focusedRow = useRef<HTMLDivElement>(null);
   const [manualFocusIdx, setManualFocusIdx] = useState<number | null>(null);
+  const [visibleLyrics, setVisibleLyrics] = useState(MIN_VISIBLE_LYRICS);
+
+  const hasTranslation = lyricsLines.some((ln) => Boolean(ln.trans));
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const rowHeight = hasTranslation ? 48 : 34;
+    const compute = () => {
+      const h = el.clientHeight;
+      if (h > 0) {
+        setVisibleLyrics(Math.max(MIN_VISIBLE_LYRICS, Math.floor((h - 4) / rowHeight)));
+      }
+    };
+    compute();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(compute);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasTranslation]);
 
   const offset = Number(activeSong?.lyrics_offset) || 0;
   const activeLyricIdx = lyricsLines.findIndex((line, idx) => {
@@ -44,7 +65,10 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
   const autoFocusIdx = activeLyricIdx >= 0 ? activeLyricIdx : 0;
   const focusIdx = Math.max(0, Math.min(maxIdx, manualFocusIdx ?? autoFocusIdx));
 
-  const firstVisible = Math.max(0, Math.min(focusIdx - 1, lyricsLines.length - VISIBLE_LYRICS));
+  const firstVisible = Math.max(
+    0,
+    Math.min(focusIdx - Math.max(1, Math.floor(visibleLyrics / 3)), lyricsLines.length - visibleLyrics),
+  );
   const alignIndex = manualFocusIdx ?? activeLyricIdx;
   useEffect(() => {
     setManualFocusIdx(null);
@@ -78,11 +102,26 @@ export function LyricsPanel({ onPreviewSeek }: { onPreviewSeek?: (seconds: numbe
       </div>
       <div ref={viewportRef} className="lyrics-scroll">
         {loadingLyrics ? (
-          <div className="lyrics-empty">LOADING LYRICS...</div>
+          <div className="lyrics-skeleton-list" role="status" aria-label="正在加载歌词">
+            <div className="lyrics-skeleton-row"><span className="lyrics-skeleton-time" /><span className="lyrics-skeleton-line w-70" /></div>
+            <div className="lyrics-skeleton-row"><span className="lyrics-skeleton-time" /><span className="lyrics-skeleton-line w-90" /></div>
+            <div className="lyrics-skeleton-row"><span className="lyrics-skeleton-time" /><span className="lyrics-skeleton-line w-55" /></div>
+          </div>
         ) : lyricsLines.length === 0 ? (
-          <div className="lyrics-empty">NO LYRICS LOADED</div>
+          <div className="lyrics-empty">
+            <span>NO LYRICS LOADED</span>
+            {!isPublicDemo && (
+              <TactileButton
+                size="xs"
+                data-testid="lyrics-empty-fetch-btn"
+                onClick={() => void refetchLyrics()}
+              >
+                拉取歌词
+              </TactileButton>
+            )}
+          </div>
         ) : (
-          lyricsLines.slice(firstVisible, firstVisible + VISIBLE_LYRICS).map((ln, index) => {
+          lyricsLines.slice(firstVisible, firstVisible + visibleLyrics).map((ln, index) => {
             const lIdx = firstVisible + index;
             const isActive = lIdx === activeLyricIdx;
             const isFocused = lIdx === manualFocusIdx;

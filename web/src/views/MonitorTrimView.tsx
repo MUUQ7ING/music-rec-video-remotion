@@ -82,6 +82,7 @@ export function MonitorTrimView({
     setTrimLoopPlaying,
     onFxTimeUpdate,
     activeMediaUrl,
+    setActiveTab,
     trimTotalSec,
     videoRef,
     switchTrimClip,
@@ -416,6 +417,19 @@ export function MonitorTrimView({
                     fallback={null}
                   />
                   <div className="mono">{isPublicDemo ? 'COVER ONLY · ONLINE DEMO' : `NO VIDEO SIGNAL FOR TRACK ${activeIdx + 1}`}</div>
+                  {!isPublicDemo && (
+                    <TactileButton
+                      size="xs"
+                      className="screen-empty-action"
+                      data-testid="screen-empty-source-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveTab('source');
+                      }}
+                    >
+                      去素材页检索 MV
+                    </TactileButton>
+                  )}
                 </div>
               )}
             </div>

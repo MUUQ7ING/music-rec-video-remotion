@@ -150,7 +150,7 @@
   --dur-move: 240ms;
 }
 
-:is(.shell, .fx-companion, .task-console) {
+:is(.shell, .fx-companion, .task-console, .workbench-drawer, .command-palette, .viewport-toast-dock) {
   --case-top: #eeede7;
   --case-base: #cfcdc3;
   --case-edge: #aaa79d;
@@ -209,7 +209,7 @@
   --tape-transition-stripes: repeating-linear-gradient(135deg, #b9d3cb80 0 1px, #b9d3cb22 1px 3px);
 }
 
-[data-theme='dark'] :is(.shell, .fx-companion, .task-console) {
+[data-theme='dark'] :is(.shell, .fx-companion, .task-console, .workbench-drawer, .command-palette, .viewport-toast-dock) {
   --case-top: #111111;
   --case-base: #0b0b0b;
   --case-edge: #080808;

@@ -228,6 +228,7 @@ export interface ToastState {
   kind: 'info' | 'error' | 'success';
   persistent: boolean;
   showRetry: boolean;
+  showUndo?: boolean;
 }
 
 export const TRANSITION_OPTIONS: Array<{ value: string; label: string; legacy?: true }> = [

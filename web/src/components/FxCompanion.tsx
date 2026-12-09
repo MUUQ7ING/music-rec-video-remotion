@@ -1,6 +1,6 @@
 import { useEditorSave } from '../state/editorSave';
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { Check, Crosshair, Download, RotateCcw, Save, Unlink, Upload, X } from 'lucide-react';
+import { Check, Crosshair, Download, Pin, PinOff, RotateCcw, Save, Unlink, Upload, X } from 'lucide-react';
 import {
   defaultVisualParams,
   visualParamControls,
@@ -116,6 +116,8 @@ export function FxCompanion({
   onScopeChange,
   draft,
   onDraft,
+  pinned,
+  onTogglePin,
   onClose,
   onSequencePreview,
   focusModifier,
@@ -125,6 +127,8 @@ export function FxCompanion({
   onScopeChange?: (scope: FxScope) => void;
   draft: FxPreset | null;
   onDraft: (preset: FxPreset | null, target?: symbol, options?: { applied?: boolean; coalesceKey?: string }) => void;
+  pinned?: boolean;
+  onTogglePin?: () => void;
   onClose?: () => void;
   onSequencePreview: (frame: number) => void;
   focusModifier?: { id: VisualModifierId; nonce: number } | null;
@@ -388,13 +392,30 @@ export function FxCompanion({
           <span className="fx-companion-badges">
             <span className="fx-companion-count">{enabledModifiers.length} FX</span>
             <span>MRV–02</span>
+            {onTogglePin && (
+              <button
+                type="button"
+                className={`fx-companion-pin${pinned ? ' is-pinned' : ''}`}
+                data-testid="fx-companion-pin"
+                aria-label={pinned ? '取消固定 FX 副机' : '固定 FX 副机'}
+                aria-pressed={Boolean(pinned)}
+                data-control-tooltip={pinned ? '取消固定（改为靠边自动弹出与收回）' : '固定副机（鼠标离开不自动收回）'}
+                onPointerDown={event => event.stopPropagation()}
+                onClick={event => {
+                  event.stopPropagation();
+                  onTogglePin();
+                }}
+              >
+                {pinned ? <PinOff size={12} strokeWidth={2.2} aria-hidden="true" /> : <Pin size={12} strokeWidth={2.2} aria-hidden="true" />}
+              </button>
+            )}
             {onClose && (
               <button
                 type="button"
                 className="fx-companion-close"
                 data-testid="fx-companion-close"
-                aria-label="关闭 FX 副机"
-                title="关闭 FX 副机"
+                aria-label="收起 FX 副机"
+                data-control-tooltip="收起 FX 副机到屏幕右侧"
                 onPointerDown={event => event.stopPropagation()}
                 onClick={event => {
                   event.stopPropagation();

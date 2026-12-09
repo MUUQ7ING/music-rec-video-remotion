@@ -399,46 +399,48 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
             onSeek={seekSequence}
             onTrimStart={() => player.current?.pause()}
             onZoomChange={setSequenceZoom}
-          />
-          <div className="transport-row">
-            <div className="transport-btns">
-              <IconKey
-                icon={playing ? 'pause' : 'play'}
-                label={playing ? '暂停序列播放' : '播放完整序列'}
-                data-testid="transport-play"
-                onClick={event => player.current?.toggle(event)}
-              />
-              <IconKey
-                icon="repeat"
-                data-testid="transport-loop"
-                label={sequenceLoop ? '关闭序列循环' : '开启序列循环'}
-                active={sequenceLoop}
-                aria-pressed={sequenceLoop}
-                onClick={() => setSequenceLoop(!sequenceLoop)}
-              />
-            </div>
-            <div className="transport-btns sequence-clip-transport" role="group" aria-label="Clip navigation">
-              <IconKey
-                icon="jump-in"
-                label="跳到上一个片段"
-                disabled={!previousSegment}
-                onClick={seekPrevious}
-              />
-              <IconKey
-                icon="jump-out"
-                label="跳到下一个片段"
-                disabled={!nextSegment}
-                onClick={seekNext}
-              />
-              {activeView === 'song' && chosen && (
+            transportStart={(
+              <div className="transport-btns">
                 <IconKey
-                  icon="zoom-in"
-                  label="放大聚焦当前选中片段"
-                  onClick={() => setFocusClipRequest(n => n + 1)}
+                  icon={playing ? 'pause' : 'play'}
+                  label={playing ? '暂停序列播放' : '播放完整序列'}
+                  data-testid="transport-play"
+                  onClick={event => player.current?.toggle(event)}
                 />
-              )}
-            </div>
-          </div>
+                <IconKey
+                  icon="repeat"
+                  data-testid="transport-loop"
+                  label={sequenceLoop ? '关闭序列循环' : '开启序列循环'}
+                  active={sequenceLoop}
+                  aria-pressed={sequenceLoop}
+                  onClick={() => setSequenceLoop(!sequenceLoop)}
+                />
+              </div>
+            )}
+            transportEnd={(
+              <div className="transport-btns sequence-clip-transport" role="group" aria-label="Clip navigation">
+                <IconKey
+                  icon="jump-in"
+                  label="跳到上一个片段"
+                  disabled={!previousSegment}
+                  onClick={seekPrevious}
+                />
+                <IconKey
+                  icon="jump-out"
+                  label="跳到下一个片段"
+                  disabled={!nextSegment}
+                  onClick={seekNext}
+                />
+                {activeView === 'song' && chosen && (
+                  <IconKey
+                    icon="zoom-in"
+                    label="放大聚焦当前选中片段"
+                    onClick={() => setFocusClipRequest(n => n + 1)}
+                  />
+                )}
+              </div>
+            )}
+          />
         </div>
       </div>
 

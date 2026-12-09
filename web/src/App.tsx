@@ -13,8 +13,10 @@ import type { SequenceInspectorTab, VisualModifierId } from './types/studio';
 import { EditorSaveContext } from './state/editorSave';
 import type { HudDraft, HudScope } from './state/hudPreset';
 import { useStagePresetDraft } from './state/useStagePresetDraft';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
+import { CommandPalette } from './components/CommandPalette';
+import { BackdropSettings } from './components/BackdropSettings';
 import { ShortcutSettings } from './components/ShortcutSettings';
 import { DeckHistoryControls } from './components/DeckEditControls';
 import { Topbar } from './components/Topbar';
@@ -23,6 +25,7 @@ import { IconKey } from './components/ui/IconKey';
 import { Segmented } from './components/ui/Segmented';
 import { Toast } from './components/ui/Toast';
 import { ControlTooltip } from './components/ui/ControlTooltip';
+import { EdgeCompanionDock } from './components/ui/EdgeCompanionDock';
 import { StudioProvider, useHistoryState, useStudioStatus, useStudioStore } from './state/useStudioStore';
 import { useUnifiedHistory } from './state/useCompanionHistory';
 import { formatSongDuration } from './utils/time';
@@ -46,33 +49,42 @@ const NeteaseImportModal = lazy(() => import('./components/modals/NeteaseImportM
 const BiliAuthModal = lazy(() => import('./components/modals/BiliAuthModal').then((m) => ({ default: m.BiliAuthModal })));
 const NeteaseAudioModal = lazy(() => import('./components/modals/NeteaseAudioModal').then((m) => ({ default: m.NeteaseAudioModal })));
 
-const COMPANION_OPEN_KEY = 'mrv_fx_companion_open';
-const HUD_OPEN_KEY = 'mrv_hud_companion_open';
+const COMPANION_PIN_KEY = 'mrv_fx_companion_pinned';
+const HUD_PIN_KEY = 'mrv_hud_companion_pinned';
 
-function readCompanionOpen() {
+function readCompanionPinned() {
   try {
-    return localStorage.getItem(COMPANION_OPEN_KEY) !== 'false';
+    return localStorage.getItem(COMPANION_PIN_KEY) === 'true';
   } catch {
-    return true;
+    return false;
   }
 }
 
-function readHudOpen() {
+function readHudPinned() {
   try {
-    return localStorage.getItem(HUD_OPEN_KEY) !== 'false';
+    return localStorage.getItem(HUD_PIN_KEY) === 'true';
   } catch {
-    return true;
+    return false;
   }
 }
 
-function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseCompanion, onCloseHud, focusModifier, children }: {
-  children: ReactNode;
+function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleView, onReset3d, companionPinned, hudPinned, onCloseCompanion, onCloseHud, onToggleCompanion, onToggleHud, paletteOpen, onOpenPalette, onClosePalette, focusModifier }: {
   shellRef: RefObject<HTMLDivElement | null>;
   projected: boolean;
-  companionHidden: boolean;
-  hudHidden: boolean;
+  view: 'flat' | 'loading' | 'projected';
+  desktop: boolean;
+  viewError: boolean;
+  onToggleView: () => void;
+  onReset3d: () => void;
+  companionPinned: boolean;
+  hudPinned: boolean;
   onCloseCompanion: () => void;
   onCloseHud: () => void;
+  onToggleCompanion: () => void;
+  onToggleHud: () => void;
+  paletteOpen: boolean;
+  onOpenPalette: () => void;
+  onClosePalette: () => void;
   focusModifier?: { id: VisualModifierId; nonce: number } | null;
 }) {
   const [sequencePreview, setSequencePreview] = useState<{ frame: number }>();
@@ -281,6 +293,7 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
   }, [flushEditorDrafts, savePlaylist]);
 
   useShortcutActions(!hydrated ? {} : {
+    palette: () => onOpenPalette(),
     save: () => void saveEditor(editingTrack && activeTab === 'trim'
       ? { successMessage: '定剪分段、文案与歌词偏移已保存' } : undefined),
     undo: canUndo ? undo : undefined,
@@ -288,9 +301,15 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     mode: songs.length ? () => setFullEdit(next => !next) : undefined,
     trackBack: () => stepTrack(-1),
     trackNext: () => stepTrack(1),
-    sourceTab: editingTrack && !sequenceEdit ? () => setActiveTab('source') : undefined,
-    lyricsTab: editingTrack && !sequenceEdit ? () => setActiveTab('trim') : undefined,
-    fxTab: editingTrack && !sequenceEdit ? () => setActiveTab('stage') : undefined,
+    sourceTab: sequenceEdit
+      ? (activeView !== 'intro' ? () => setSequenceInspectorTab('clip') : undefined)
+      : (editingTrack ? () => setActiveTab('source') : undefined),
+    lyricsTab: sequenceEdit
+      ? (activeView !== 'intro' ? () => setSequenceInspectorTab('stage') : undefined)
+      : (editingTrack ? () => setActiveTab('trim') : undefined),
+    fxTab: sequenceEdit
+      ? (activeView !== 'intro' ? () => setSequenceInspectorTab('cue') : undefined)
+      : (editingTrack ? () => setActiveTab('stage') : undefined),
     cueTab: editingTrack && !sequenceEdit ? () => setActiveTab('cue') : undefined,
     overlaysTab: editingTrack && !sequenceEdit ? () => setActiveTab('overlays') : undefined,
   });
@@ -315,11 +334,173 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
     redo,
   }), [hasDrafts, flushEditorDrafts, saveEditor, canUndo, canRedo, undo, redo]);
 
+  const [hudCollapseNonce, setHudCollapseNonce] = useState(0);
+  const [fxCollapseNonce, setFxCollapseNonce] = useState(0);
+  const handleCloseHud = useCallback(() => {
+    onCloseHud();
+    setHudCollapseNonce(n => n + 1);
+  }, [onCloseHud]);
+  const handleCloseCompanion = useCallback(() => {
+    onCloseCompanion();
+    setFxCollapseNonce(n => n + 1);
+  }, [onCloseCompanion]);
+
+  const controlsLayerRef = useRef<HTMLDivElement>(null);
+  const toastLayerRef = useRef<HTMLDivElement>(null);
+  const [renderedToast, setRenderedToast] = useState(toast);
+  const [islandWidth, setIslandWidth] = useState<number | null>(null);
+  const [islandReady, setIslandReady] = useState(false);
+
+  // Retain toast content briefly during exit so it blurs & scales out smoothly as the island morphs back.
+  useEffect(() => {
+    if (toast) {
+      setRenderedToast(toast);
+      return;
+    }
+    const timer = window.setTimeout(() => setRenderedToast(null), 240);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Measure active layer width (ResizeObserver + useLayoutEffect) for authentic Dynamic Island width morphing.
+  useLayoutEffect(() => {
+    const activeEl = toast ? toastLayerRef.current : controlsLayerRef.current;
+    if (!activeEl) return;
+    const pad = toast ? 24 : 16;
+    const measure = () => {
+      const maxW = Math.max(200, window.innerWidth - 20);
+      const next = Math.min(maxW, Math.ceil(activeEl.scrollWidth + pad));
+      setIslandWidth(prev => (prev === next ? prev : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(activeEl);
+    window.addEventListener('resize', measure);
+    if (!islandReady) {
+      const raf = requestAnimationFrame(() => setIslandReady(true));
+      return () => {
+        cancelAnimationFrame(raf);
+        ro.disconnect();
+        window.removeEventListener('resize', measure);
+      };
+    }
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [toast, renderedToast, view, desktop, viewError, hudPinned, companionPinned, islandReady]);
+
+  const activeToast = toast ?? renderedToast;
+
+  const topDynamicIsland = (
+    <div className="workbench-island-stage">
+      <section
+        className="workbench-top-controls"
+        data-testid="workbench-top-controls"
+        data-view-mode={view === 'flat' ? '2d' : '3d'}
+        data-toast-active={toast ? 'true' : 'false'}
+        data-toast-tone={activeToast ? (activeToast.kind === 'error' ? 'error' : 'info') : undefined}
+        data-morph-ready={islandReady ? 'true' : undefined}
+        style={islandWidth ? { width: `${islandWidth}px` } : undefined}
+        aria-label="Workbench controls"
+      >
+        <div
+          ref={controlsLayerRef}
+          className="island-controls-layer"
+          data-active={toast ? 'false' : 'true'}
+          aria-hidden={Boolean(toast) || undefined}
+        >
+          <WorkbenchProject />
+          <div className="workbench-actions">
+            <WorkbenchTasks />
+            {viewError && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
+            <div className="workbench-control-group workbench-island" role="group" aria-label="View">
+              {view === 'flat' && (
+                <>
+                  <button
+                    type="button"
+                    className="workbench-top-btn"
+                    data-testid="hud-companion-toggle"
+                    aria-label={hudPinned ? '取消固定 HUD 样式副机' : '固定展开 HUD 样式副机'}
+                    data-control-tooltip={hudPinned ? '取消固定 HUD 副机（改为靠左自动弹出）' : '固定展开左侧 HUD 样式副机'}
+                    aria-pressed={hudPinned}
+                    onClick={onToggleHud}
+                  >
+                    <span className="workbench-btn-led" aria-hidden="true" />
+                    HUD
+                  </button>
+                  <button
+                    type="button"
+                    className="workbench-top-btn"
+                    data-testid="fx-companion-toggle"
+                    aria-label={companionPinned ? '取消固定 FX 特效副机' : '固定展开 FX 特效副机'}
+                    data-control-tooltip={companionPinned ? '取消固定 FX 副机（改为靠右自动弹出）' : '固定展开右侧 FX 特效副机'}
+                    aria-pressed={companionPinned}
+                    onClick={onToggleCompanion}
+                  >
+                    <span className="workbench-btn-led" aria-hidden="true" />
+                    FX
+                  </button>
+                </>
+              )}
+              {desktop && (
+                <button
+                  type="button"
+                  className="workstation-view-switch"
+                  data-testid="workstation-view-switch"
+                  aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'}
+                  data-control-tooltip={view === 'flat' ? '切换到 3D 工作台视角' : '返回 2D 平面视角'}
+                  aria-pressed={view === 'projected'}
+                  onClick={onToggleView}
+                >
+                  <span className="workbench-btn-led" aria-hidden="true" />
+                  {view === 'flat' ? '3D' : '2D'}
+                </button>
+              )}
+              {view !== 'flat' && (
+                <button
+                  className="workstation-front"
+                  type="button"
+                  data-testid="workstation-front"
+                  aria-label="重置到正面视角"
+                  data-control-tooltip="重置 3D 视角到正面"
+                  onClick={onReset3d}
+                >
+                  FRONT
+                </button>
+              )}
+            </div>
+            <WorkbenchPreferences onOpenPalette={onOpenPalette} />
+          </div>
+        </div>
+        {activeToast && (
+          <div
+            ref={toastLayerRef}
+            className="island-toast-layer"
+            data-active={toast ? 'true' : 'false'}
+          >
+            <Toast
+              message={activeToast.message}
+              tone={activeToast.kind === 'error' ? 'error' : 'info'}
+              actionLabel={activeToast.showRetry ? '重试保存' : activeToast.showUndo && canUndo ? '撤销' : undefined}
+              actionTestId={activeToast.showRetry ? 'save-retry-btn' : activeToast.showUndo ? 'toast-undo-btn' : undefined}
+              onAction={activeToast.showRetry
+                ? () => { flushEditorDrafts(); void retrySave(); }
+                : activeToast.showUndo && canUndo
+                  ? () => { undo(); dismissToast(); void saveEditor({ silent: true }); }
+                  : undefined}
+              onDismiss={dismissToast}
+            />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+
   if (!hydrated) {
     return (
       <EditorSaveContext.Provider value={editorSaveValue}>
-        {children}
-        <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
+        {topDynamicIsland}
+        <div className="fx-workbench" data-hud-visible="false" data-companion-visible="false">
           <div key="workstation-shell" ref={shellRef} className="shell" />
         </div>
       </EditorSaveContext.Provider>
@@ -397,17 +578,6 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
         </main>
       </div>
 
-      <div className="dock-footer" hidden={!toast}>
-        <Toast
-          message={toast?.message ?? null}
-          tone={toast?.kind === 'error' ? 'error' : 'info'}
-          actionLabel={toast?.showRetry ? '重试保存' : undefined}
-          actionTestId={toast?.showRetry ? 'save-retry-btn' : undefined}
-          onAction={toast?.showRetry ? () => { flushEditorDrafts(); void retrySave(); } : undefined}
-          onDismiss={dismissToast}
-        />
-      </div>
-
       <WorkstationPrintStrip />
       <WorkstationResize />
       {projected
@@ -418,67 +588,127 @@ function StudioShell({ shellRef, projected, companionHidden, hudHidden, onCloseC
 
   return (
     <EditorSaveContext.Provider value={editorSaveValue}>
-    {children}
-    <div className="fx-workbench" data-hud-visible={!hudHidden} data-companion-visible={!companionHidden}>
+    {topDynamicIsland}
+    <div className="fx-workbench" data-hud-visible={hudPinned && !projected} data-companion-visible={companionPinned && !projected}>
       {workstation}
-      {!hudHidden && (
+      <EdgeCompanionDock
+        side="left"
+        label="HUD"
+        tooltip={hudPinned ? '取消固定 HUD 样式副机' : '靠边弹出 / 点击固定 HUD 样式副机'}
+        pinned={hudPinned}
+        hidden={projected}
+        collapseNonce={hudCollapseNonce}
+        hasActiveSignal={Boolean(hudDraft)}
+        testId="hud-edge-dock"
+        onPinToggle={onToggleHud}
+      >
         <Suspense fallback={null}>
           <HudCompanion
-            hidden={hudHidden}
+            hidden={projected}
             scope={hudScope}
             onScopeChange={setHudScope}
             draft={hudDraft}
             onDraft={setHudDraft}
-            onClose={onCloseHud}
+            pinned={hudPinned}
+            onTogglePin={onToggleHud}
+            onClose={handleCloseHud}
           />
         </Suspense>
-      )}
-      {!companionHidden && (
+      </EdgeCompanionDock>
+      <EdgeCompanionDock
+        side="right"
+        label="FX"
+        tooltip={companionPinned ? '取消固定 FX 特效副机' : '靠边弹出 / 点击固定 FX 特效副机'}
+        pinned={companionPinned}
+        hidden={projected}
+        collapseNonce={fxCollapseNonce}
+        hasActiveSignal={Boolean(fxDraft)}
+        testId="fx-edge-dock"
+        onPinToggle={onToggleCompanion}
+      >
         <Suspense fallback={null}>
           <FxCompanion
             onSequencePreview={previewSequence}
-            hidden={companionHidden}
+            hidden={projected}
             scope={fxScope}
             onScopeChange={setFxScope}
             draft={fxDraft}
             onDraft={setFxDraft}
-            onClose={onCloseCompanion}
+            pinned={companionPinned}
+            onTogglePin={onToggleCompanion}
+            onClose={handleCloseCompanion}
             focusModifier={focusModifier}
           />
         </Suspense>
-      )}
+      </EdgeCompanionDock>
     </div>
+    <CommandPalette
+      open={paletteOpen}
+      onClose={onClosePalette}
+      canUndo={canUndo}
+      canRedo={canRedo}
+      onUndo={undo}
+      onRedo={redo}
+      hudOpen={hudPinned && !projected}
+      fxOpen={companionPinned && !projected}
+      onToggleHud={onToggleHud}
+      onToggleFx={onToggleCompanion}
+    />
     </EditorSaveContext.Provider>
   );
 }
 
 function WorkbenchTasks() {
   const status = useStudioStatus();
+  const { setShowLogs, setShowTools } = useStudioStore();
   const active = status.is_rendering || status.is_downloading;
   const progress = Math.max(0, Math.min(100, Math.round(status.progress_percent || 0)));
 
   return (
-    <div className="workbench-control-group" role="group" aria-label="Tasks">
+    <div className="workbench-control-group workbench-island" role="group" aria-label="Tasks">
       {!isPublicDemo && <BatchTools />}
       <ConsoleToggle />
       <ConsoleDrawer />
       {active && (
-        <span
+        <button
+          type="button"
           className="workbench-task-progress"
           role="progressbar"
           aria-label={status.is_rendering ? 'Export progress' : 'Download progress'}
           aria-valuenow={progress}
-        >{progress}%</span>
+          data-control-tooltip="查看实时任务日志与进度"
+          onClick={() => {
+            setShowTools(false);
+            setShowLogs(true);
+          }}
+        >
+          <span className={status.is_rendering ? 'te-led accent pulse' : 'te-led amber pulse'} aria-hidden="true" />
+          <span>{progress}%</span>
+        </button>
       )}
     </div>
   );
 }
 
-function WorkbenchPreferences() {
+function WorkbenchPreferences({ onOpenPalette }: { onOpenPalette: () => void }) {
   const { theme, toggleTheme } = useStudioStore();
 
   return (
-    <div className="workbench-control-group" role="group" aria-label="Preferences">
+    <div className="workbench-control-group workbench-island" role="group" aria-label="Preferences">
+      <button
+        type="button"
+        className="workbench-cmd-trigger"
+        aria-label="打开指令面板"
+        data-control-tooltip="打开指令面板 (⌘ / Ctrl + K)"
+        data-testid="command-palette-trigger"
+        onClick={onOpenPalette}
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <kbd className="workbench-kbd">⌘K</kbd>
+      </button>
       <IconKey
         size="xs"
         icon={theme === 'light' ? 'moon' : 'sun'}
@@ -486,6 +716,7 @@ function WorkbenchPreferences() {
         data-testid="theme-toggle"
         onClick={toggleTheme}
       />
+      <BackdropSettings />
       <ShortcutSettings />
     </div>
   );
@@ -496,8 +727,9 @@ export function App() {
   const reset3dRef = useRef<() => void>(() => {});
   const [desktop, setDesktop] = useState(() => window.matchMedia(desktopViewport).matches);
   const [view, setView] = useState<'flat' | 'loading' | 'projected'>('flat');
-  const [companionOpen, setCompanionOpen] = useState(readCompanionOpen);
-  const [hudOpen, setHudOpen] = useState(readHudOpen);
+  const [companionPinned, setCompanionPinned] = useState(readCompanionPinned);
+  const [hudPinned, setHudPinned] = useState(readHudPinned);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [error, setError] = useState(false);
   const onReady = useCallback(() => setView('projected'), []);
   const onFailure = useCallback(() => {
@@ -505,17 +737,17 @@ export function App() {
     setView('flat');
   }, []);
   const setCompanionVisible = useCallback((next: boolean) => {
-    setCompanionOpen(next);
+    setCompanionPinned(next);
     try {
-      localStorage.setItem(COMPANION_OPEN_KEY, String(next));
+      localStorage.setItem(COMPANION_PIN_KEY, String(next));
     } catch {
       return;
     }
   }, []);
   const setHudVisible = useCallback((next: boolean) => {
-    setHudOpen(next);
+    setHudPinned(next);
     try {
-      localStorage.setItem(HUD_OPEN_KEY, String(next));
+      localStorage.setItem(HUD_PIN_KEY, String(next));
     } catch {
       return;
     }
@@ -548,81 +780,29 @@ export function App() {
   return (
     <StudioProvider>
       <ShortcutProvider>
-        <WorkbenchBackdrop shellRef={shellRef} />
+        <WorkbenchBackdrop shellRef={shellRef} viewMode={view} />
         <StudioShell
           shellRef={shellRef}
           projected={view === 'projected'}
-          companionHidden={view !== 'flat' || !companionOpen}
-          hudHidden={view !== 'flat' || !hudOpen}
+          view={view}
+          desktop={desktop}
+          viewError={error}
+          onToggleView={() => {
+            setError(false);
+            setView(view === 'flat' ? 'loading' : 'flat');
+          }}
+          onReset3d={() => reset3dRef.current()}
+          companionPinned={view === 'flat' && companionPinned}
+          hudPinned={view === 'flat' && hudPinned}
           onCloseCompanion={() => setCompanionVisible(false)}
           onCloseHud={() => setHudVisible(false)}
+          onToggleCompanion={() => setCompanionVisible(!companionPinned)}
+          onToggleHud={() => setHudVisible(!hudPinned)}
+          paletteOpen={paletteOpen}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onClosePalette={() => setPaletteOpen(false)}
           focusModifier={focusModifier}
-        >
-          <section className="workbench-top-controls" data-testid="workbench-top-controls" aria-label="Workbench controls">
-            <WorkbenchProject />
-            <div className="workbench-actions">
-              <WorkbenchTasks />
-              {error && <span className="workstation-view-status" role="status">3D 暂不可用，已返回二维。</span>}
-              <div className="workbench-control-group" role="group" aria-label="View">
-                {view === 'flat' && (
-                  <>
-                    <button
-                      type="button"
-                      className="workbench-top-btn"
-                      data-testid="hud-companion-toggle"
-                      aria-label={hudOpen ? '关闭 HUD 样式面板' : '打开 HUD 样式面板'}
-                      data-control-tooltip={hudOpen ? '关闭 HUD 样式面板' : '打开 HUD 样式面板'}
-                      aria-pressed={hudOpen}
-                      onClick={() => setHudVisible(!hudOpen)}
-                    >
-                      HUD
-                    </button>
-                    <button
-                      type="button"
-                      className="workbench-top-btn"
-                      data-testid="fx-companion-toggle"
-                      aria-label={companionOpen ? '关闭 FX 特效副机' : '打开 FX 特效副机'}
-                      data-control-tooltip={companionOpen ? '关闭 FX 特效副机' : '打开 FX 特效副机'}
-                      aria-pressed={companionOpen}
-                      onClick={() => setCompanionVisible(!companionOpen)}
-                    >
-                      FX
-                    </button>
-                  </>
-                )}
-                {desktop && (
-                  <button
-                    type="button"
-                    className="workstation-view-switch"
-                    data-testid="workstation-view-switch"
-                    aria-label={view === 'flat' ? '进入 3D 工作台' : '返回 2D 工作台'}
-                    data-control-tooltip={view === 'flat' ? '切换到 3D 工作台视角' : '返回 2D 平面视角'}
-                    aria-pressed={view === 'projected'}
-                    onClick={() => {
-                      setError(false);
-                      setView(view === 'flat' ? 'loading' : 'flat');
-                    }}
-                  >
-                    {view === 'flat' ? '3D' : '2D'}
-                  </button>
-                )}
-                {view !== 'flat' && (
-                  <button
-                    className="workstation-front"
-                    type="button"
-                    data-testid="workstation-front"
-                    aria-label="重置到正面视角"
-                    data-control-tooltip="重置 3D 视角到正面"
-                    onClick={() => reset3dRef.current()}
-                  >
-                    FRONT
-                  </button>
-                )}
-              </div>
-              <WorkbenchPreferences />
-            </div>
-          </section>
-        </StudioShell>
+        />
         <ControlTooltip />
         {view !== 'flat' && (
           <Suspense fallback={<span className="workstation-view-status" role="status">正在载入 3D…</span>}>

@@ -14,6 +14,7 @@ import './styles/nothing-dark.css';
 import './styles/track-editor.css';
 import './styles/sequence-editor.css';
 import './styles/workstation-layout.css';
+import './styles/outer-chrome.css';
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>

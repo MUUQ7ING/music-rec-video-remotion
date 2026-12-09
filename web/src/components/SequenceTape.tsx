@@ -1,6 +1,6 @@
 import { AlertTriangle, Check, Magnet } from 'lucide-react';
 import { captureEditingCoordinates, editingRatio } from './workstation3d/coordinates';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ExpandedSegment } from '../../../remotion/src/utils/segments';
 import { getBeats, loadPreviewWaveform, type PreviewWaveform } from '../api/client';
@@ -36,32 +36,6 @@ function areCamelotCompatible(c1: string | null | undefined, c2: string | null |
     return dist === 1 || dist === 11;
   }
   return false;
-}
-
-function computeSegmentEnergy(segment: TapeSegment, beatMap: BeatMap | null | undefined): number | null {
-  const energies = beatMap?.bar_energy;
-  if (!Array.isArray(energies) || energies.length === 0) return null;
-  const downbeats = beatMap?.downbeats;
-  let sum = 0;
-  let count = 0;
-  if (Array.isArray(downbeats) && downbeats.length === energies.length) {
-    const clipStart = parseSec(segment.clip.start);
-    const clipEnd = parseSec(segment.clip.end);
-    for (let i = 0; i < energies.length; i++) {
-      const t = downbeats[i];
-      if (t >= clipStart - 0.5 && t <= clipEnd + 0.5) {
-        sum += energies[i];
-        count += 1;
-      }
-    }
-  }
-  if (count === 0) {
-    for (let i = 0; i < energies.length; i++) {
-      sum += energies[i];
-      count += 1;
-    }
-  }
-  return count > 0 ? Math.max(0, Math.min(1, sum / count)) : null;
 }
 
 function getJunctionCompatibilityWarning(
@@ -336,7 +310,7 @@ type TapeTrimDrag = {
   pointerX: (x: number, y: number) => number;
 };
 
-export function SequenceTape({ segments, fps, frames, positionStore, selectedIndex, focusClipRequest, onSeek, onTrimStart, onZoomChange }: {
+export function SequenceTape({ segments, fps, frames, positionStore, selectedIndex, focusClipRequest, onSeek, onTrimStart, onZoomChange, transportStart, transportEnd }: {
   segments: TapeSegment[];
   fps: number;
   frames: number;
@@ -346,6 +320,8 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
   onSeek: (frame: number) => void;
   onTrimStart: () => void;
   onZoomChange?: (zoom: { factor: number; reset: () => void } | null) => void;
+  transportStart?: ReactNode;
+  transportEnd?: ReactNode;
 }) {
   const position = useSyncExternalStore(positionStore.subscribe, positionStore.getSnapshot);
   const { alignSegmentJunction, setSequenceClipPoint } = useStudioStore();
@@ -482,7 +458,8 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
         transStart = segA.next - Math.floor(segA.overlayAfterFrames / 2);
         transEnd = segA.next + Math.ceil(segA.overlayAfterFrames / 2);
       }
-      if (transEnd < firstFrame || transStart > endFrame) continue;
+      const isFocusedJunction = i === selectedIndex - 1 || i === selectedIndex;
+      if (!isFocusedJunction && (transEnd < firstFrame || transStart > endFrame)) continue;
       const bmA = beatMaps.get(segA.songIndex);
       const bmB = beatMaps.get(segB.songIndex);
       const srcA = parseSec(segA.clip.start) + (junctionFrame - segA.start) / fps;
@@ -598,43 +575,24 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
   const trimHandlesCrowded = editJunctions.length === 2 &&
     Math.abs(editJunctions[0].frame - editJunctions[1].frame) < frameRange * 0.1;
 
-  const energyArcItems = useMemo(() => {
-    const items: Array<{
-      key: string;
-      span: number;
-      selected: boolean;
-      energy: number | null;
-      bpm: number | null;
-      camelot: string | null;
-      title: string;
-    }> = [];
-    let hasAnyMeta = false;
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index];
-      const visStart = Math.max(firstFrame, segment.start);
-      const visEnd = Math.min(endFrame, segment.next);
-      if (visEnd <= visStart) continue;
-      const bm = beatMaps.get(segment.songIndex);
-      const energy = computeSegmentEnergy(segment, bm);
-      const bpm = segment.song.bpm ?? (bm && bm.bpm > 0 ? bm.bpm : null);
-      const camelot = bm?.key?.camelot ?? null;
-      if (energy !== null || bpm !== null || camelot !== null) hasAnyMeta = true;
-      const tipParts = [segment.song.title];
-      if (bpm !== null) tipParts.push(`${bpm.toFixed(1)} BPM`);
-      if (camelot && bm?.key) tipParts.push(`${camelot} (${bm.key.tonic} ${bm.key.mode})`);
-      if (energy !== null) tipParts.push(`能量 ${Math.round(energy * 100)}%`);
-      items.push({
-        key: `${segment.songIndex}-${segment.clipIndex}`,
-        span: visEnd - visStart,
-        selected: index === selectedIndex,
-        energy,
-        bpm,
-        camelot,
-        title: tipParts.join(' · '),
-      });
-    }
-    return hasAnyMeta ? items : [];
-  }, [beatMaps, endFrame, firstFrame, segments, selectedIndex]);
+  const bpmBridge = useMemo(() => {
+    if (selectedIndex < 0 || selectedIndex >= segments.length) return null;
+    const readBpm = (idx: number): number | null => {
+      const seg = segments[idx];
+      if (!seg) return null;
+      const bm = beatMaps.get(seg.songIndex);
+      const raw = seg.song.bpm ?? (bm && bm.bpm > 0 ? bm.bpm : null);
+      return raw !== null && Number.isFinite(raw) ? Math.round(raw) : null;
+    };
+    const curSeg = segments[selectedIndex];
+    const curBm = curSeg ? beatMaps.get(curSeg.songIndex) : null;
+    const prevBpm = readBpm(selectedIndex - 1);
+    const curBpm = readBpm(selectedIndex);
+    const nextBpm = readBpm(selectedIndex + 1);
+    const curKey = curBm?.key?.camelot ?? null;
+    if (prevBpm === null && curBpm === null && nextBpm === null && !curKey) return null;
+    return { prevBpm, curBpm, curKey, nextBpm };
+  }, [beatMaps, segments, selectedIndex]);
 
   const handleAlignOne = async (index: number) => {
     if (aligning) return;
@@ -819,258 +777,83 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           <output className="sequence-tape-hint" aria-hidden="true">{describe(hoverFrame)}</output>
         )}
       </div>
-      {energyArcItems.length > 0 && (
-        <div
-          className="sequence-energy-arc mono"
-          data-testid="sequence-energy-arc"
-          style={{
-            display: 'flex',
-            gap: energyArcItems.length > 30 ? 1 : 2,
-            height: 20,
-            marginTop: 3,
-            width: '100%',
-            maxWidth: '100%',
-            overflow: 'hidden',
-            boxSizing: 'border-box',
-          }}
-        >
-          {energyArcItems.map((item) => (
-            <div
-              key={item.key}
-              title={item.title}
-              data-selected={item.selected}
-              style={{
-                position: 'relative',
-                flexGrow: item.span,
-                flexBasis: 0,
-                minWidth: 0,
-                overflow: 'hidden',
-                borderRadius: 2,
-                boxSizing: 'border-box',
-                border: item.selected
-                  ? '1px solid var(--accent, #f59e0b)'
-                  : energyArcItems.length > 30
-                    ? 'none'
-                    : '1px solid var(--border-subtle, rgba(255,255,255,0.1))',
-                background: 'rgba(128, 128, 128, 0.08)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: energyArcItems.length > 30 ? 0 : '0 4px',
-              }}
-            >
-              {item.energy !== null && (
-                <span
-                  aria-hidden="true"
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: `${Math.max(12, Math.round(item.energy * 100))}%`,
-                    background: 'var(--accent, #f59e0b)',
-                    opacity: item.selected ? 0.34 : 0.2,
-                    pointerEvents: 'none',
-                  }}
-                />
-              )}
-              <span
-                style={{
-                  position: 'relative',
-                  fontSize: 9,
-                  lineHeight: '14px',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  opacity: 0.85,
-                }}
-              >
-                {item.bpm !== null ? `${Math.round(item.bpm)}` : ''}
-                {item.bpm !== null && item.camelot ? ' · ' : ''}
-                {item.camelot ?? ''}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      {segments.length > 1 && (() => {
-        if (visibleJunctions.length > 0 && visibleJunctions.length <= 5) {
-          return (
-            <div
-              className="sequence-junction-bar"
-              data-testid="sequence-junction-bar"
-              style={{
-                position: 'relative',
-                height: 22,
-                marginTop: 4,
-              }}
-            >
-              {visibleJunctions.map((j) => (
-                <span
-                  key={j.index}
-                  style={{
-                    position: 'absolute',
-                    left: `clamp(22px, ${percent(j.frame)}, calc(100% - 22px))`,
-                    top: 0,
-                    transform: 'translateX(-50%)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 3,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="mono"
-                    data-testid={`align-junction-btn-${j.index}`}
-                    data-aligned={j.aligned === true ? 'true' : 'false'}
-                    aria-label={`交接 ${j.index + 1} 对拍`}
-                    data-control-tooltip={`交接 ${j.index + 1} ${j.aligned === true ? '已对拍' : '点击对拍'}：${j.label}${j.offsetSummary ? ` · ${j.offsetSummary}` : ''}`}
-                    disabled={aligning}
-                    onClick={() => void handleAlignOne(j.index)}
-                    style={{
-                      padding: '1px 5px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 3,
-                      border: j.aligned === true
-                        ? '1px solid rgba(74, 222, 128, 0.7)'
-                        : '1px solid var(--border-strong)',
-                      borderRadius: 3,
-                      background: j.aligned === true
-                        ? 'rgba(74, 222, 128, 0.14)'
-                        : 'var(--panel-bg, transparent)',
-                      color: j.aligned === true ? '#22c55e' : 'inherit',
-                      fontSize: 10,
-                      lineHeight: '14px',
-                      whiteSpace: 'nowrap',
-                      cursor: aligning ? 'wait' : 'pointer',
-                      opacity: aligning ? 0.6 : 0.95,
-                    }}
-                  >
-                    {j.aligned === true
-                      ? <Check size={10} strokeWidth={2.4} aria-hidden="true" />
-                      : <Magnet size={10} strokeWidth={2.2} aria-hidden="true" />}
-                  </button>
-                  {j.warning && (
-                    <span
-                      data-testid={`junction-compat-warn-${j.index}`}
-                      data-control-tooltip={`交接提示（仅供参考）：${j.warning}`}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '1px 3px',
-                        borderRadius: 3,
-                        border: '1px solid rgba(234, 179, 8, 0.65)',
-                        background: 'rgba(234, 179, 8, 0.16)',
-                        color: '#eab308',
-                        fontSize: 10,
-                        lineHeight: '14px',
-                      }}
-                    >
-                      <AlertTriangle size={10} strokeWidth={2.2} aria-hidden="true" />
-                    </span>
-                  )}
-                </span>
-              ))}
-            </div>
-          );
-        }
+      {(transportStart || transportEnd || segments.length > 1) && (() => {
         const incoming = selectedIndex > 0 ? visibleJunctions.find((j) => j.index === selectedIndex - 1) : undefined;
         const outgoing = selectedIndex >= 0 ? visibleJunctions.find((j) => j.index === selectedIndex) : undefined;
-        const focused = [
-          incoming ? { role: 'IN', roleZh: '入点', item: incoming } : null,
-          outgoing ? { role: 'OUT', roleZh: '出点', item: outgoing } : null,
-        ].filter((x): x is { role: string; roleZh: string; item: (typeof visibleJunctions)[number] } => x !== null);
-        return (
-          <div
-            className="sequence-junction-bar sequence-junction-compact mono"
-            data-testid="sequence-junction-bar"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              marginTop: 4,
-              height: 22,
-              flexWrap: 'nowrap',
-              overflow: 'hidden',
-            }}
-          >
-            {focused.map(({ role, roleZh, item: j }) => (
-              <span
-                key={j.index}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  minWidth: 0,
-                  overflow: 'hidden',
-                }}
+        const renderJunctionBtn = (
+          role: 'IN' | 'OUT',
+          roleZh: string,
+          j: (typeof visibleJunctions)[number] | undefined,
+        ) => {
+          if (!j) return null;
+          const aligned = j.aligned === true;
+          return (
+            <span className="sequence-junction-slot" key={`${role}-${j.index}`}>
+              <button
+                type="button"
+                className={`te-btn andeus-key sequence-junction-key mono${aligned ? ' is-aligned' : ''}`}
+                data-testid={`align-junction-btn-${j.index}`}
+                data-aligned={aligned ? 'true' : 'false'}
+                aria-label={`${roleZh}对拍`}
+                data-control-tooltip={`${roleZh}交接 ${j.index + 1} ${aligned ? '已对拍' : '点击对拍'}：${j.label}${j.offsetSummary ? ` · ${j.offsetSummary}` : ''}`}
+                disabled={aligning}
+                onClick={() => void handleAlignOne(j.index)}
               >
-                <button
-                  type="button"
-                  className="mono"
-                  data-testid={`align-junction-btn-${j.index}`}
-                  data-aligned={j.aligned === true ? 'true' : 'false'}
-                  aria-label={`${roleZh}对拍`}
-                  data-control-tooltip={`${roleZh}交接 ${j.index + 1} ${j.aligned === true ? '已对拍' : '点击对拍'}：${j.label}${j.offsetSummary ? ` · ${j.offsetSummary}` : ''}`}
-                  disabled={aligning}
-                  onClick={() => void handleAlignOne(j.index)}
-                  style={{
-                    padding: '1px 6px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 3,
-                    border: j.aligned === true
-                      ? '1px solid rgba(74, 222, 128, 0.7)'
-                      : '1px solid var(--border-strong)',
-                    borderRadius: 3,
-                    background: j.aligned === true
-                      ? 'rgba(74, 222, 128, 0.14)'
-                      : 'var(--panel-bg, transparent)',
-                    color: j.aligned === true ? '#22c55e' : 'inherit',
-                    fontSize: 10,
-                    lineHeight: '14px',
-                    whiteSpace: 'nowrap',
-                    cursor: aligning ? 'wait' : 'pointer',
-                    opacity: aligning ? 0.6 : 0.95,
-                    flexShrink: 0,
-                  }}
+                {aligned
+                  ? <Check size={11} strokeWidth={2.4} aria-hidden="true" />
+                  : <Magnet size={11} strokeWidth={2.2} aria-hidden="true" />}
+                <span>{role}</span>
+              </button>
+              {j.warning && (
+                <span
+                  className="sequence-junction-warn"
+                  data-testid={`junction-compat-warn-${j.index}`}
+                  data-control-tooltip={`${roleZh}交接提示（仅供参考）：${j.warning}`}
                 >
-                  {j.aligned === true
-                    ? <Check size={10} strokeWidth={2.4} aria-hidden="true" />
-                    : <Magnet size={10} strokeWidth={2.2} aria-hidden="true" />}
-                  <span>{role}</span>
-                </button>
-                {j.warning && (
+                  <AlertTriangle size={11} strokeWidth={2.2} aria-hidden="true" />
+                </span>
+              )}
+            </span>
+          );
+        };
+        return (
+          <div className="transport-row sequence-unified-transport">
+            {transportStart}
+            {segments.length > 1 && (
+              <div
+                className="sequence-junction-bar sequence-junction-inline mono"
+                data-testid="sequence-junction-bar"
+                role="group"
+                aria-label="Junction beat sync"
+              >
+                {renderJunctionBtn('IN', '入点', incoming)}
+                {bpmBridge && (
                   <span
-                    data-testid={`junction-compat-warn-${j.index}`}
-                    data-control-tooltip={`交接提示（仅供参考）：${j.warning}`}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 3,
-                      padding: '1px 5px',
-                      borderRadius: 3,
-                      border: '1px solid rgba(234, 179, 8, 0.55)',
-                      background: 'rgba(234, 179, 8, 0.14)',
-                      color: '#ca8a04',
-                      fontSize: 10,
-                      lineHeight: '14px',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      maxWidth: 165,
-                    }}
+                    className="sequence-bpm-bridge"
+                    data-control-tooltip="前后曲目 BPM 与当前调性衔接参考"
                   >
-                    <AlertTriangle size={10} strokeWidth={2.2} aria-hidden="true" style={{ flexShrink: 0 }} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.warning}</span>
+                    {bpmBridge.prevBpm !== null && (
+                      <>
+                        <span className="bridge-neighbor">{bpmBridge.prevBpm}</span>
+                        <span className="bridge-arrow" aria-hidden="true">▸</span>
+                      </>
+                    )}
+                    <span className="bridge-current">
+                      {bpmBridge.curBpm !== null ? `${bpmBridge.curBpm}` : '—'}
+                      {bpmBridge.curKey ? ` · ${bpmBridge.curKey}` : ''}
+                    </span>
+                    {bpmBridge.nextBpm !== null && (
+                      <>
+                        <span className="bridge-arrow" aria-hidden="true">▸</span>
+                        <span className="bridge-neighbor">{bpmBridge.nextBpm}</span>
+                      </>
+                    )}
                   </span>
                 )}
-              </span>
-            ))}
+                {renderJunctionBtn('OUT', '出点', outgoing)}
+              </div>
+            )}
+            {transportEnd}
           </div>
         );
       })()}

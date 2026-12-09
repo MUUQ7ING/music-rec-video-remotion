@@ -437,7 +437,7 @@ def test_batch_imports_youtube_cookie_file(browser_page):
         "mimeType": "text/plain",
         "buffer": b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSESSION\tfake-test-value\n",
     })
-    _expect_contains(page.get_by_test_id("batch-menu-panel").get_by_role("status"), "Cookies imported")
+    _expect_contains(page.get_by_test_id("batch-menu-panel").get_by_role("status"), "YouTube Cookies 已导入")
     runtime.assert_clean()
 
 
@@ -596,43 +596,43 @@ def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlis
     page, url, runtime = browser_page
     _goto_studio(page, url)
     project_key = page.get_by_role("button", name="切换与管理项目", exact=True)
-    dialog = page.get_by_role("dialog", name="Projects", exact=True)
+    dialog = page.get_by_role("dialog", name="PROJECTS", exact=True)
     theme = page.get_by_test_id("theme-toggle")
-    for panel_color, button_color in (("rgb(250, 249, 246)", "rgb(243, 241, 236)"), ("rgb(26, 26, 26)", "rgb(26, 26, 26)")):
+    for panel_color in ("rgb(235, 233, 225)", "rgb(20, 22, 26)"):
         project_key.click()
         expect(dialog).to_have_css("background-color", panel_color)
-        expect(dialog.get_by_role("button", name="Close", exact=True)).to_have_css("background-color", button_color)
+        expect(dialog.get_by_role("button", name="关闭", exact=True)).to_be_visible()
         page.keyboard.press("Escape")
         expect(project_key).to_be_focused()
         theme.click()
 
     project_key.click()
-    page.get_by_role("button", name="New Project", exact=True).click()
-    page.get_by_label("Project name", exact=True).fill("Second edit")
-    page.get_by_role("checkbox", name="Copy current playlist and edits").check()
-    page.get_by_role("button", name="Create", exact=True).click()
+    page.get_by_role("button", name="新建项目", exact=True).click()
+    page.get_by_label("新项目名称", exact=True).fill("Second edit")
+    page.get_by_role("checkbox", name="复制当前歌单与剪辑参数").check()
+    page.get_by_role("button", name="创建项目", exact=True).click()
     expect(page.get_by_test_id("project-display")).to_have_text("Second edit")
     assert page.get_by_test_id("rack-song-0").is_visible()
     active_id = json.loads((seeded_playlist / "playlist.json").read_text())["project_id"]
     assert (seeded_playlist / "playlist_projects" / "default" / "playlist.json").is_file()
 
     page.get_by_role("button", name="切换与管理项目", exact=True).click()
-    page.get_by_role("button", name="New Project", exact=True).click()
-    page.get_by_label("Project name", exact=True).fill("Blank edit")
-    page.get_by_role("button", name="Create", exact=True).click()
+    page.get_by_role("button", name="新建项目", exact=True).click()
+    page.get_by_label("新项目名称", exact=True).fill("Blank edit")
+    page.get_by_role("button", name="创建项目", exact=True).click()
     expect(page.get_by_test_id("project-display")).to_have_text("Blank edit")
     assert page.get_by_test_id("empty-state").is_visible()
     assert (seeded_playlist / "playlist_projects" / active_id / "playlist.json").is_file()
     page.get_by_role("button", name="切换与管理项目", exact=True).click()
-    page.get_by_role("listitem").filter(has_text="Second edit").get_by_role("button", name="Open").click()
+    page.get_by_role("listitem").filter(has_text="Second edit").get_by_role("button", name="切换").click()
     expect(page.get_by_test_id("project-display")).to_have_text("Second edit")
     assert page.get_by_test_id("rack-song-0").is_visible()
     page.get_by_role("button", name="切换与管理项目", exact=True).click()
     page.get_by_role("button", name="删除项目 Blank edit", exact=True).click()
-    page.get_by_role("button", name="Delete Project", exact=True).click()
+    page.get_by_role("button", name="确认移入回收站", exact=True).click()
     expect(page.get_by_text("Blank edit", exact=True)).to_have_count(0)
     page.get_by_role("button", name="删除项目 Second edit", exact=True).click()
-    page.get_by_role("button", name="Delete Project", exact=True).click()
+    page.get_by_role("button", name="确认移入回收站", exact=True).click()
     expect(page.get_by_test_id("project-display")).not_to_have_text("Second edit")
     archived = seeded_playlist / "playlist_projects" / ".trash" / f"{active_id}.json"
     assert json.loads(archived.read_text())["output_sequence_name"] == "Second edit"
@@ -687,7 +687,7 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
 
 
     page.get_by_role("button", name="快捷键设置", exact=True).click()
-    settings = page.get_by_role("dialog", name="快捷键")
+    settings = page.get_by_role("dialog", name="SHORTCUTS")
     change = settings.get_by_role("button", name="修改快捷键：前进 0.5 秒", exact=True)
     change.click()
     page.keyboard.press("Space")
@@ -717,7 +717,7 @@ def test_workstation_shortcuts_seek_across_tabs_and_restore_defaults(browser_pag
     _reload_and_hydrate(page)
     page.get_by_role("button", name="快捷键设置", exact=True).click()
     expect(change).to_have_text("G")
-    settings.get_by_role("button", name="RESET", exact=True).click()
+    settings.get_by_role("button", name="恢复默认", exact=True).click()
     expect(change).to_have_text("→")
     settings.get_by_role("button", name="关闭快捷键设置").click()
 
@@ -1235,7 +1235,7 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         expect(page.locator(".shell :focus-visible")).to_have_css("outline-color", "rgb(232, 232, 232)")
     else:
         expect(shell).to_have_css("background-color", "rgb(238, 238, 236)")
-        expect(page.locator(".project-display")).to_have_css("background-color", "rgb(22, 37, 39)")
+        expect(page.locator(".project-selector.workbench-island")).to_have_css("background-color", "rgb(235, 233, 225)")
         page.get_by_test_id("tab-trim").click()
         copy_panel = page.get_by_test_id("reason-panel")
         copy_color = copy_panel.evaluate("el => getComputedStyle(el).backgroundColor")
@@ -4498,12 +4498,26 @@ def test_delete_song_media_cache_and_add_empty_reset(browser_page, seeded_playli
     )
     page.get_by_test_id("tab-source").click()
 
-    page.once("dialog", lambda d: d.dismiss())
-    page.get_by_test_id("meta-delete-btn").click()
-    page.wait_for_timeout(150)
-    assert page.locator('[data-testid^="rack-song-"]').count() == 2
+    # Optimistic delete with Undo Toast (no blocking window.confirm)
+    with page.expect_response(
+        lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200
+    ):
+        page.get_by_test_id("meta-delete-btn").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('[data-testid^=\"rack-song-\"]').length === 1",
+        timeout=5000,
+    )
+    with page.expect_response(
+        lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200
+    ):
+        page.get_by_test_id("toast-undo-btn").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('[data-testid^=\"rack-song-\"]').length === 2",
+        timeout=5000,
+    )
 
-    page.once("dialog", lambda d: d.accept())
+    page.get_by_test_id("rack-song-0").click()
+    page.get_by_test_id("tab-source").click()
     with page.expect_response(
         lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200
     ):

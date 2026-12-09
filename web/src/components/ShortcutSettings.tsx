@@ -24,47 +24,61 @@ export function ShortcutSettings() {
 
   return (
     <>
-      <IconKey icon="keyboard" label="快捷键设置" onClick={() => setOpen(true)} />
-      <dialog ref={dialog} className="shortcut-dialog" aria-labelledby={title} onClose={() => { stopRecording(); setOpen(false); }}>
-        <div className="panel-head">
-          <strong id={title}>快捷键</strong>
-          <IconKey size="xs" icon="close" label="关闭快捷键设置" onClick={() => setOpen(false)} />
+      <IconKey size="xs" icon="keyboard" label="快捷键设置" onClick={() => setOpen(true)} />
+      <dialog ref={dialog} className="shortcut-dialog outer-hardware-dialog" aria-labelledby={title} onClose={() => { stopRecording(); setOpen(false); }}>
+        <div className="outer-dialog-head">
+          <strong id={title} className="outer-dialog-title">SHORTCUTS</strong>
+          <button
+            type="button"
+            className="outer-esc-key"
+            aria-label="关闭快捷键设置"
+            data-control-tooltip="关闭快捷键设置 (Esc)"
+            onClick={() => setOpen(false)}
+          >
+            ESC
+          </button>
         </div>
         <div className="shortcut-body">
-          <p>点击按键以修改。录入时按 Backspace 清除，按 Esc 取消。</p>
+          <p className="shortcut-hint">点击按键即可重新录制；录制时按 <kbd className="outer-inline-kbd">Backspace</kbd> 清除，按 <kbd className="outer-inline-kbd">Esc</kbd> 取消。</p>
           {recording && conflict && <p className="shortcut-conflict" role="alert">{conflict}</p>}
           {shortcutGroups.map(group => (
-            <section key={group.label} aria-label={group.label}>
+            <section key={group.label} className="shortcut-group" aria-label={group.label}>
               <h3>{group.label}</h3>
-              {group.commands.map(([id, label]) => (
-                <div className="shortcut-row" key={id}>
-                  <span>{label}</span>
-                  <TactileButton
-                    size="sm"
-                    aria-label={`修改快捷键：${label}`}
-                    onClick={() => { setRecording(id); setConflict(''); }}
-                    onBlur={() => { if (recording === id) stopRecording(); }}
-                    onKeyDown={event => {
-                      if (recording !== id || event.key === 'Tab') return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (event.key === 'Escape') { stopRecording(); return; }
-                      const chord = event.key === 'Backspace' ? '' : shortcutChord(event);
-                      if (event.key !== 'Backspace' && !chord) return;
-                      const error = rebind(id, chord);
-                      if (error) setConflict(error);
-                      else stopRecording();
-                    }}
-                  >
-                    {recording === id ? '按下快捷键…' : shortcutLabel(binding(id))}
-                  </TactileButton>
-                </div>
-              ))}
+              {group.commands.map(([id, label]) => {
+                const isRecording = recording === id;
+                const chordText = shortcutLabel(binding(id));
+                return (
+                  <div className="shortcut-row" key={id}>
+                    <span className="shortcut-row-label">{label}</span>
+                    <button
+                      type="button"
+                      className={isRecording ? 'shortcut-keycap recording' : 'shortcut-keycap'}
+                      aria-label={`修改快捷键：${label}`}
+                      onClick={() => { setRecording(id); setConflict(''); }}
+                      onBlur={() => { if (isRecording) stopRecording(); }}
+                      onKeyDown={event => {
+                        if (!isRecording || event.key === 'Tab') return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (event.key === 'Escape') { stopRecording(); return; }
+                        const chord = event.key === 'Backspace' ? '' : shortcutChord(event);
+                        if (event.key !== 'Backspace' && !chord) return;
+                        const error = rebind(id, chord);
+                        if (error) setConflict(error);
+                        else stopRecording();
+                      }}
+                    >
+                      {isRecording ? '按下快捷键…' : (chordText || '未绑定')}
+                    </button>
+                  </div>
+                );
+              })}
             </section>
           ))}
         </div>
-        <div className="shortcut-footer">
-          <TactileButton size="sm" title="恢复所有快捷键为出厂默认" onClick={() => { reset(); stopRecording(); }}>RESET</TactileButton>
+        <div className="shortcut-footer outer-dialog-foot">
+          <TactileButton size="sm" variant="ghost" title="恢复所有快捷键为出厂默认" onClick={() => { reset(); stopRecording(); }}>恢复默认</TactileButton>
+          <TactileButton size="sm" variant="accent" onClick={() => setOpen(false)}>完成</TactileButton>
         </div>
       </dialog>
     </>

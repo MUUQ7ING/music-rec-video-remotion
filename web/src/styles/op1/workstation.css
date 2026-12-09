@@ -1712,29 +1712,57 @@
   font-variant-numeric: tabular-nums;
 }
 
-.task-console {
+.workbench-drawer {
   position: fixed;
   inset-block-start: 42px;
   inset-inline-end: 12px;
   z-index: 120;
-  width: min(440px, calc(100vw - 24px));
   padding: 9px;
   border: 1px solid var(--border-hair);
   border-radius: var(--material-key-radius);
   background: var(--bg-panel);
   color: var(--ink);
   box-shadow: var(--module-relief), 0 12px 24px var(--module-contact);
+  transform-origin: top right;
+  animation: drawer-unfold 170ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.task-console-head,
-.task-console-actions,
+.workbench-drawer.task-console {
+  width: min(440px, calc(100vw - 24px));
+}
+
+.workbench-drawer.tools-menu {
+  width: min(280px, calc(100vw - 24px));
+  max-height: calc(100dvh - 56px);
+  overflow-y: auto;
+}
+
+@keyframes drawer-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-drawer {
+    animation: none;
+  }
+}
+
+.workbench-drawer-head,
+.workbench-drawer-actions,
 .task-console .console-bar {
   display: flex;
   align-items: center;
   gap: 7px;
 }
 
-.task-console-head {
+.workbench-drawer-head {
   justify-content: space-between;
   padding: 0 0 6px;
   font-size: var(--type-control);
@@ -1765,24 +1793,28 @@
   overflow-wrap: anywhere;
 }
 
-.shell .dock-footer {
-  position: absolute;
-  z-index: 90;
-  inset-inline: 0;
-  inset-block-end: 12px;
-  width: min(400px, calc(100% - 24px));
-  margin-inline: auto;
+.viewport-toast-dock {
+  position: fixed;
+  z-index: 150;
+  inset-inline-start: 50%;
+  inset-block-end: 14px;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 28px));
+  pointer-events: none;
 }
 
-.shell .dock-footer[hidden] { display: none; }
+.viewport-toast-dock[hidden] { display: none; }
 
-.shell .dock-footer .toast {
-  background: var(--module-face);
-  color: var(--ink);
-  border-radius: var(--radius-panel);
+.viewport-toast-dock .toast {
+  background: var(--bg-panel, #eeeeec);
+  color: var(--ink, #222633);
+  border: 1px solid var(--border);
+  border-radius: var(--material-key-radius, 6px);
+  box-shadow: var(--module-relief), 0 12px 28px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
 }
 
-.shell .dock-footer .toast .andeus-key.te-btn-ghost { --text-1: var(--ink); }
+.viewport-toast-dock .toast .andeus-key.te-btn-ghost { --text-1: var(--ink); }
 
 @media (max-width: 1060px) {
   .shell .topbar .task-console-key { min-width: 38px; padding-inline: 4px; gap: 3px; }

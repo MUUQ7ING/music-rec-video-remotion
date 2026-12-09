@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 
 export const shortcutGroups = [
   { label: '工作台', commands: [
+    ['palette', '打开指令面板', 'Mod+k'],
     ['save', '保存', 'Mod+s'],
     ['undo', '撤销', 'Mod+z'],
     ['redo', '重做', 'Mod+Shift+z'],
@@ -9,9 +10,9 @@ export const shortcutGroups = [
     ['mode', '切换 Track / Sequence', 'm'],
     ['trackBack', '上一首', 'ArrowUp'],
     ['trackNext', '下一首', 'ArrowDown'],
-    ['sourceTab', '素材 Source', '1'],
-    ['lyricsTab', '歌词与文案 Lyrics', '2'],
-    ['fxTab', '画面 Look', '3'],
+    ['sourceTab', '素材 Source / 序列片段', '1'],
+    ['lyricsTab', '歌词与文案 Lyrics / 序列舞台', '2'],
+    ['fxTab', '画面 Look / 序列衔接', '3'],
     ['cueTab', '衔接 Cue', '4'],
     ['overlaysTab', '叠加 Overlays', '5'],
   ] },
@@ -78,15 +79,21 @@ export function shortcutAria(chord: string) {
 
 function loadBindings(): Bindings {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || '{}') as Bindings;
-    const bindings: Bindings = {};
+    const saved = { ...(JSON.parse(localStorage.getItem(storageKey) || '{}') as Bindings) };
+    // Migrate legacy factory defaults from before Source (#1) and Lyrics (#2) tabs were swapped.
+    if (saved.sourceTab === '2' && saved.lyricsTab === '1') {
+      delete saved.sourceTab;
+      delete saved.lyricsTab;
+    }
+    const overrides: Bindings = {};
     const used = new Set<string>();
     for (const [id] of commands) {
-      const chord = typeof saved?.[id] === 'string' ? saved[id]! : defaults[id];
-      bindings[id] = used.has(chord) ? '' : chord;
-      if (chord) used.add(chord);
+      const chord = typeof saved[id] === 'string' ? saved[id]! : defaults[id];
+      const resolved = used.has(chord) ? '' : chord;
+      if (resolved) used.add(resolved);
+      if (resolved !== defaults[id]) overrides[id] = resolved;
     }
-    return bindings;
+    return overrides;
   } catch {
     return {};
   }
@@ -115,7 +122,12 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
   const rebind = useCallback((action: Action, chord: string) => {
     const conflicting = chord && commands.find(([id]) => id !== action && binding(id) === chord);
     if (conflicting) return `该按键已用于「${conflicting[1]}」`;
-    setOverrides(current => ({ ...current, [action]: chord }));
+    setOverrides(current => {
+      const next = { ...current };
+      if (chord === defaults[action]) delete next[action];
+      else next[action] = chord;
+      return next;
+    });
   }, [binding]);
 
   const reset = useCallback(() => setOverrides({}), []);
@@ -147,9 +159,9 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
       if (document.fullscreenElement && !fullscreenActions.has(action)) return;
       const target = event.target instanceof Element ? event.target : null;
       const isPlaySpace = (action === 'play' || action === 'playTrack') && event.key === ' ';
-      const isModGlobal = (action === 'save' || action === 'undo' || action === 'redo') && (event.ctrlKey || event.metaKey);
+      const isModGlobal = (action === 'palette' || action === 'save' || action === 'undo' || action === 'redo') && (event.ctrlKey || event.metaKey);
       const textEditing = target?.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="color"]), textarea, [contenteditable]:not([contenteditable="false"])');
-      if (textEditing && !(action === 'save' && (event.ctrlKey || event.metaKey))) return;
+      if (textEditing && !((action === 'save' || action === 'palette') && (event.ctrlKey || event.metaKey))) return;
       const selectControl = target?.closest('select');
       if (selectControl && !isModGlobal) return;
       const sliderOrSeparator = target?.closest('input[type="range"], [role="slider"], [role="separator"]');

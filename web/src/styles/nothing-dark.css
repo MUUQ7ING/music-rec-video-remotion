@@ -223,23 +223,14 @@
   mask-image: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
 }
 
-[data-theme="dark"] .shell .dock-footer {
-  position: static;
-  width: auto;
-  margin: 0;
-  border: 0;
-  background: var(--bg-panel);
-  box-shadow: none;
+[data-theme="dark"] .viewport-toast-dock .toast {
+  background: var(--bg-panel, #111111);
+  color: var(--ink, #e8e8e8);
+  border-color: var(--border);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
 }
 
-[data-theme="dark"] .shell .dock-footer .toast {
-  background: transparent;
-  box-shadow: none;
-  border-radius: 0;
-  border-top-color: var(--border);
-}
-
-[data-theme="dark"] .shell .dock-footer .toast.error .toast-msg { color: #ff777c; }
+[data-theme="dark"] .viewport-toast-dock .toast.error .toast-msg { color: #ff777c; }
 
 [data-theme="dark"] .workstation-print-strip { grid-template-columns: minmax(0, 1fr); }
 [data-theme="dark"] .workstation-print-strip :is(.print-mark, .print-hatch, .print-dot-grille) { display: none; }
