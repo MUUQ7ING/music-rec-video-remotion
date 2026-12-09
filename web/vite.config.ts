@@ -4,8 +4,9 @@ import react from '@vitejs/plugin-react';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', 'MRV_');
   const backendOrigin = `http://127.0.0.1:${env.MRV_WEB_PORT ?? '8022'}`;
+  const base = env.MRV_BASE_PATH || '/static/';
   return {
-    base: '/static/',
+    base,
     plugins: [react()],
     resolve: { dedupe: ['react', 'react-dom', 'remotion'] },
     build: {
