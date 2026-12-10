@@ -85,6 +85,7 @@ export interface VisualParams {
   amplitude?: number | null;
   beat_strength?: number | null;
   beat_mode?: number | null;
+  beat_target?: number | null;
   beat_decay?: number | null;
   beat_accent?: number | null;
   beat_lead?: number | null;

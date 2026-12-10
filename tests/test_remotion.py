@@ -646,7 +646,7 @@ def test_motion_and_beat_pulse_math(tmp_path):
     entry.write_text(
         f"""
 import {{ spring, springTo, SPRING, snap, glide, whip, inOutSine, stagger, impulse }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "motion.ts"))};
-import {{ beatEnvelope, shake }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "beatPulse.ts"))};
+import {{ beatEnvelope, computeKickPulse, shake }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "beatPulse.ts"))};
 
 const assert = (cond: boolean, msg: string) => {{
   if (!cond) throw new Error(msg);
@@ -707,6 +707,19 @@ const sBefore = shake(2.5, beatMap.drops, {{ amp: 8, tau: 0.22 }});
 assert(s1.x === s2.x && s1.y === s2.y, 'shake must be deterministic');
 assert(Math.hypot(s1.x, s1.y) > 0.1, 'shake active on drop');
 assert(sBefore.x === 0 && sBefore.y === 0, 'shake zero before drop');
+
+const silentMap = {{ ...beatMap, strength: [0, 0, 0, 0, 0, 0] }};
+const silentPulse = beatEnvelope(1.0, silentMap, {{ decayMs: 180, accent: 100, leadMs: 0, fps: 60 }});
+assert(silentPulse.pulse === 0, `expected zero pulse on silent beats, got ${{silentPulse.pulse}}`);
+
+const springRebound = beatEnvelope(1.19, beatMap, {{ decayMs: 180, accent: 100, leadMs: 0, shape: 'spring', fps: 60 }});
+assert(springRebound.pulse < 0, `expected negative rebound in spring mode, got ${{springRebound.pulse}}`);
+
+const steadyBass = computeKickPulse(30, 60, () => 0.35, 150);
+assert(steadyBass === 0, `expected steady bass to yield 0 kick flux, got ${{steadyBass}}`);
+const kickHit = computeKickPulse(30, 60, (f) => (f === 30 ? 0.65 : 0.1), 150);
+const kickDecay = computeKickPulse(33, 60, (f) => (f === 30 ? 0.65 : 0.1), 150);
+assert(kickHit > 0.5 && kickDecay > 0 && kickDecay < kickHit, 'kick flux must peak on hit and decay smoothly');
 console.log('MOTION_AND_BEAT_PULSE_OK');
 """,
         encoding="utf-8",

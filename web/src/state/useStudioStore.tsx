@@ -2845,20 +2845,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setShowLogs(false);
     };
 
-    const onDocClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (showTools && target && !target.closest('.tools-wrap')) {
-        setShowTools(false);
-      }
-    };
-
     window.addEventListener('keydown', onKeydown);
-    window.addEventListener('click', onDocClick);
     return () => {
       window.removeEventListener('keydown', onKeydown);
-      window.removeEventListener('click', onDocClick);
     };
-  }, [closeBiliModal, showBiliModal, showTools]);
+  }, [closeBiliModal, showBiliModal]);
 
   const value = useMemo<StudioStoreContextValue>(() => ({
     hydrated,

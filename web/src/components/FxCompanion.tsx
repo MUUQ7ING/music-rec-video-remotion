@@ -90,6 +90,7 @@ const paramMeta: Record<VisualParamKey, { label: string; unit: string; tone?: 'i
   glow_intensity: { label: '霓虹辉光', unit: '%', tone: 'blue' },
   beat_strength: { label: '脉冲强度', unit: '%', tone: 'orange' },
   beat_mode: { label: '采样模式', unit: '', tone: 'orange' },
+  beat_target: { label: '动效作用', unit: '', tone: 'orange' },
   beat_decay: { label: '衰减', unit: 'ms', tone: 'orange' },
   beat_accent: { label: '强拍加重', unit: '%', tone: 'orange' },
   beat_lead: { label: '提前量', unit: 'ms', tone: 'orange' },
@@ -673,12 +674,13 @@ export function FxCompanion({
               })}
               {has('beat_pulse') && (() => {
                 const beatMode = Math.round(preset.visual_params.beat_mode ?? 0);
-                const useBeatGrid = beatMode === 1;
+                const beatTarget = Math.round(preset.visual_params.beat_target ?? 0);
+                const useBeatGrid = beatMode >= 1;
                 return renderCard({
                   id: 'beat_pulse',
                   title: '鼓点脉冲',
-                  code: useBeatGrid && activeBeatMap ? 'BEAT' : 'ENERGY',
-                  knobs: useBeatGrid ? beatPulseControls : undefined,
+                  code: useBeatGrid && activeBeatMap ? (beatMode === 3 ? 'HYBRID' : 'BEAT') : 'KICK',
+                  knobs: useBeatGrid ? beatPulseControls : (['beat_decay'] as const),
                   faders: ['beat_strength'],
                   missing: hasAudio ? undefined : '此曲目缺少可用音频',
                   extra: (
@@ -687,8 +689,10 @@ export function FxCompanion({
                         <span className="fx-companion-field-label">采样模式</span>
                         <div className="fx-companion-segmented" role="group" aria-label="鼓点脉冲采样模式">
                           {([
-                            { value: 0, label: '实时能量' },
-                            { value: 1, label: '节拍地图' },
+                            { value: 0, label: '实时低频' },
+                            { value: 1, label: '节拍·衰减' },
+                            { value: 2, label: '节拍·弹簧' },
+                            { value: 3, label: '节拍×低频' },
                           ] as const).map(opt => (
                             <TactileButton
                               key={opt.value}
@@ -707,9 +711,34 @@ export function FxCompanion({
                           ))}
                         </div>
                       </div>
+                      <div className="fx-companion-field">
+                        <span className="fx-companion-field-label">动效作用</span>
+                        <div className="fx-companion-segmented" role="group" aria-label="鼓点脉冲作用对象">
+                          {([
+                            { value: 0, label: '封面+光晕' },
+                            { value: 1, label: '全画面' },
+                            { value: 2, label: '仅光晕' },
+                          ] as const).map(opt => (
+                            <TactileButton
+                              key={opt.value}
+                              size="xs"
+                              className="fx-mod-chip hud-chip"
+                              aria-pressed={beatTarget === opt.value}
+                              disabled={groupBusy}
+                              data-testid={`fx-beat-target-${opt.value}`}
+                              onClick={() => edit({
+                                ...preset,
+                                visual_params: { ...preset.visual_params, beat_target: opt.value },
+                              })}
+                            >
+                              {opt.label}
+                            </TactileButton>
+                          ))}
+                        </div>
+                      </div>
                       {useBeatGrid && !activeBeatMap && (
                         <p className="fx-companion-missing" data-testid="fx-beat-energy-mode">
-                          当前曲目无节拍地图，将自动回退为实时能量采样
+                          当前曲目无节拍地图，将自动回退为实时低频采样
                         </p>
                       )}
                     </>

@@ -8,7 +8,14 @@ import {
 import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
 import { canDecodeAudioUrl } from '../utils/audioSources';
 import { useBeatMap } from '../utils/beatMapContext';
-import { beatEnvelope } from '../utils/beatPulse';
+import {
+  beatEnvelope,
+  beatShapeForMode,
+  computeKickPulse,
+  isBeatGridMode,
+  isHybridBeatMode,
+  resolveBeatTarget,
+} from '../utils/beatPulse';
 import { inOutSine } from '../utils/motion';
 import {
   useAudioAnalysisContext,
@@ -127,6 +134,39 @@ const AudioDrivenEffectLayers: React.FC<
     midEnergy = Math.min(1, Math.pow(midAvg * 2.4, 0.75));
   }
 
+  const needsKickPulse = Boolean(
+    audioData &&
+      (mode === 'beat_pulse' || animateBeat) &&
+      (!isBeatGridMode(params.beat_mode) || isHybridBeatMode(params.beat_mode)),
+  );
+  const kickEnergy =
+    needsKickPulse && audioData
+      ? computeKickPulse(
+          audioFrame,
+          fps,
+          (f) => {
+            const fr = getSpectrum
+              ? getSpectrum({
+                  frame: f,
+                  numberOfSamples: 256,
+                  optimizeFor: 'speed',
+                  smoothing: false,
+                })
+              : visualizeAudio({
+                  fps,
+                  frame: f,
+                  audioData,
+                  numberOfSamples: 256,
+                  optimizeFor: 'speed',
+                  smoothing: false,
+                  dataOffsetInSeconds,
+                });
+            return fr.length >= 3 ? (fr[0] + fr[1] + fr[2]) / 3 : 0;
+          },
+          params.beat_decay,
+        )
+      : bassEnergy;
+
   const waveform = audioData?.channelWaveforms[0];
   const waveformInput =
     (mode === 'waveform_aura' || showWave || showRibbons) && waveform && audioData
@@ -242,6 +282,7 @@ const AudioDrivenEffectLayers: React.FC<
     return (
       <BeatPulseLayer
         bassEnergy={bassEnergy}
+        kickEnergy={kickEnergy}
         beatStrength={params.beat_strength}
         coverPulse={coverPulse}
         startSec={startSec}
@@ -288,20 +329,25 @@ const AudioDrivenEffectLayers: React.FC<
   const coverTilt = float3d
     ? ` perspective(1200px) rotateX(${(smoothOsc(timeSec * 0.18 + 0.5) * 3.5).toFixed(2)}deg) rotateY(${(smoothOsc(timeSec * 0.22) * 5).toFixed(2)}deg)`
     : '';
-  const useBeatGrid = Math.round(params.beat_mode ?? 0) === 1;
+  const useBeatGrid = isBeatGridMode(params.beat_mode);
+  const useHybrid = isHybridBeatMode(params.beat_mode);
   const hasBeatMap = Boolean(useBeatGrid && beatMap && beatMap.beats.length > 0);
-  const coverBeat = !animateBeat
+  const beatTarget = resolveBeatTarget(params.beat_target);
+  const rawCoverPulse = !animateBeat
     ? 0
     : hasBeatMap
       ? beatEnvelope(startSec + timeSec, beatMap, {
           decayMs: params.beat_decay,
           accent: params.beat_accent,
           leadMs: params.beat_lead,
+          shape: beatShapeForMode(params.beat_mode),
           fps,
-        }).pulse *
-        0.06 *
-        (params.beat_strength / 100)
-      : (bassEnergy * 0.1 * params.beat_strength) / 100;
+        }).pulse * (useHybrid ? 0.18 + 0.82 * Math.min(1, kickEnergy * 1.35) : 1)
+      : kickEnergy;
+  const coverBeat =
+    !animateBeat || beatTarget === 2
+      ? 0
+      : rawCoverPulse * 0.065 * (params.beat_strength / 100);
 
   if (mode === 'waveform_aura') {
     return (

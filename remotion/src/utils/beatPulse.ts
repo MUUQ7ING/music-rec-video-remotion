@@ -6,7 +6,79 @@ export interface BeatEnvelopeOptions {
   accent?: number;
   leadMs?: number;
   fps?: number;
+  /** `decay`: exponential tail; `spring`: damped oscillation with overshoot/rebound. */
+  shape?: 'decay' | 'spring';
 }
+
+/** beat_mode: 0 = realtime low-band flux, 1 = beat map (decay), 2 = beat map (spring), 3 = hybrid (beat map × kick flux). */
+export function isBeatGridMode(mode: number | null | undefined): boolean {
+  return Math.round(mode ?? 0) >= 1;
+}
+
+export function isHybridBeatMode(mode: number | null | undefined): boolean {
+  return Math.round(mode ?? 0) === 3;
+}
+
+export function beatShapeForMode(mode: number | null | undefined): 'decay' | 'spring' {
+  return Math.round(mode ?? 0) === 2 ? 'spring' : 'decay';
+}
+
+/** beat_target: 0 = cover + aura (steady backdrop), 1 = full stage (backdrop + cover + aura), 2 = aura / glow only. */
+export type BeatTarget = 0 | 1 | 2;
+
+export function resolveBeatTarget(target: number | null | undefined): BeatTarget {
+  const n = Math.round(target ?? 0);
+  if (n === 1) return 1;
+  if (n === 2) return 2;
+  return 0;
+}
+
+/**
+ * Pure, deterministic causal low-band onset flux + exponential decay envelope.
+ * Suppresses sustained bass/vocals by subtracting a rolling pre-onset baseline,
+ * eliminating frame-to-frame jitter in realtime sampling mode.
+ */
+export function computeKickPulse(
+  audioFrame: number,
+  fps: number,
+  sampleLowBand: (frame: number) => number,
+  decayMs = 150,
+): number {
+  const safeFps = Math.max(1, fps);
+  const tau = Math.max(0.04, decayMs / 1000);
+  const lookbackFrames = Math.max(3, Math.min(18, Math.round(safeFps * 0.24)));
+  const baselineFrames = Math.max(2, Math.min(8, Math.round(safeFps * 0.1)));
+  const startFrame = Math.max(0, audioFrame - lookbackFrames - baselineFrames);
+
+  const levels: number[] = [];
+  for (let f = startFrame; f <= audioFrame; f++) {
+    levels.push(sampleLowBand(f));
+  }
+
+  const offset = audioFrame - startFrame;
+  let peak = 0;
+  for (let i = Math.max(0, offset - lookbackFrames); i <= offset; i++) {
+    const baseStart = Math.max(0, i - baselineFrames);
+    let baseSum = 0;
+    let baseCount = 0;
+    for (let j = baseStart; j < i; j++) {
+      baseSum += levels[j];
+      baseCount++;
+    }
+    const baseline = baseCount > 0 ? baseSum / baseCount : levels[i] * 0.85;
+    const flux = Math.max(0, levels[i] - baseline * 1.12 - 0.012);
+    if (flux <= 0) continue;
+    const hit = Math.min(1.35, Math.pow(flux * 6.0, 1.15));
+    const dt = (offset - i) / safeFps;
+    const decayed = hit * Math.exp(-dt / tau);
+    if (decayed > peak) {
+      peak = decayed;
+    }
+  }
+  return peak;
+}
+
+const SPRING_FREQ_HZ = 2.6;
 
 export interface BeatEnvelopeResult {
   pulse: number;
@@ -61,6 +133,7 @@ export function beatEnvelope(
   const accent = Math.max(0, options.accent ?? 100);
   const leadMs = options.leadMs ?? 0;
   const fps = Math.max(1, options.fps ?? 60);
+  const shape = options.shape ?? 'decay';
 
   const tau = decayMs / 1000;
   const t = sourceSec + leadMs / 1000;
@@ -88,14 +161,19 @@ export function beatEnvelope(
     const beatIsDownbeat = containsNear(downbeats, beatTime);
     const beatIsDrop = containsNear(drops, beatTime);
 
+    const strengthWeight = strength <= 0.04 ? 0 : 0.1 + 0.9 * strength;
     const amplitude =
-      (0.4 + 0.6 * strength) *
+      strengthWeight *
       (beatIsDownbeat ? 1 + accent / 100 : 1) *
       (beatIsDrop ? 1.6 : 1);
 
     const dt = t - beatTime;
     if (dt >= 0) {
-      pulse += amplitude * impulse(dt, tau);
+      pulse +=
+        amplitude *
+        (shape === 'spring'
+          ? impulse(dt, tau) * Math.cos(2 * Math.PI * SPRING_FREQ_HZ * dt)
+          : impulse(dt, tau));
       if (dt <= activeWindow) {
         if (beatIsDownbeat) isDownbeat = true;
         if (beatIsDrop) isDrop = true;

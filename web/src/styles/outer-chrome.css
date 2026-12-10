@@ -111,15 +111,16 @@
   transform: none;
   z-index: 120;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   gap: 0;
   max-width: calc(100vw - 20px);
   height: 36px;
   padding: 0;
   box-sizing: border-box;
   border: 1px solid var(--dock-border);
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--dock-bg);
   color: var(--dock-ink);
   box-shadow: var(--dock-shadow);
@@ -130,10 +131,17 @@
 
 .workbench-top-controls[data-morph-ready='true'] {
   transition:
-    width 480ms cubic-bezier(0.32, 1.24, 0.38, 1),
+    width 460ms cubic-bezier(0.32, 1.18, 0.38, 1),
+    height 460ms cubic-bezier(0.32, 1.18, 0.38, 1),
+    border-radius 400ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 220ms ease,
     box-shadow 260ms ease;
+}
+
+.workbench-top-controls[data-drawer-open='true'] {
+  border-radius: 20px;
+  box-shadow: var(--outer-dialog-shadow);
 }
 
 .workbench-top-controls[data-view-mode='3d'] {
@@ -142,7 +150,8 @@
 
 .workbench-top-controls[data-view-mode='3d']:hover,
 .workbench-top-controls[data-view-mode='3d']:focus-within,
-.workbench-top-controls[data-toast-active='true'] {
+.workbench-top-controls[data-toast-active='true'],
+.workbench-top-controls[data-drawer-open='true'] {
   opacity: 1;
 }
 
@@ -152,6 +161,26 @@
 
 .workbench-top-controls[data-toast-active='true'][data-toast-tone='error'] {
   border-color: color-mix(in srgb, var(--led-red, #ff5b4f) 68%, var(--dock-border));
+}
+
+.island-bar-row {
+  position: relative;
+  width: 100%;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.island-drawer-slot {
+  width: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  max-height: calc(100dvh - 64px);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.island-drawer-slot::-webkit-scrollbar {
+  display: none;
 }
 
 .island-controls-layer,
@@ -579,18 +608,20 @@
    2. Downward-Unfolding Matte Hardware Drawers (Below Top Dynamic Island)
    -------------------------------------------------------------------------- */
 .workbench-drawer {
-  inset-block-start: 54px;
-  inset-block-end: auto;
-  inset-inline-end: 24px;
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-height: none;
   padding: 0;
-  border: 1px solid var(--outer-island-border-strong);
-  border-radius: 10px;
-  background: var(--outer-dialog-bg);
-  color: var(--ink);
-  box-shadow: var(--outer-dialog-shadow);
+  border: 0;
+  border-top: 1px solid var(--dock-divider);
+  border-radius: 0;
+  background: transparent;
+  color: var(--dock-ink);
+  box-shadow: none;
   overflow: hidden;
-  transform-origin: top right;
-  animation: drawer-drop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: top center;
+  animation: island-drawer-reveal 260ms cubic-bezier(0.23, 1, 0.32, 1);
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -599,40 +630,42 @@
   display: none;
 }
 
-@keyframes drawer-drop {
+@keyframes island-drawer-reveal {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.98);
+    filter: blur(4px);
+    transform: translateY(-6px) scale(0.975);
   }
   to {
     opacity: 1;
+    filter: blur(0px);
     transform: translateY(0) scale(1);
   }
 }
 
 .workbench-drawer-head {
-  padding: 9px 12px;
-  background: var(--outer-dialog-head);
-  border-bottom: 1px solid var(--outer-island-border);
+  padding: 8px 14px 6px;
+  background: transparent;
+  border-bottom: 1px solid var(--dock-divider);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
-  color: var(--ink);
+  color: var(--dock-ink-dim);
 }
 
 .workbench-drawer.tools-menu {
-  width: min(300px, calc(100vw - 24px));
-  max-height: calc(100dvh - 84px);
+  width: 100%;
+  max-height: none;
 }
 
 .workbench-drawer.tools-menu > :not(.workbench-drawer-head) {
-  margin-inline: 10px;
+  margin-inline: 12px;
 }
 
 .workbench-drawer.tools-menu > :last-child {
-  margin-block-end: 10px;
+  margin-block-end: 12px;
 }
 
 /* Batch Account Readiness Strip */
@@ -642,10 +675,10 @@
   gap: 6px;
   margin-top: 10px;
   margin-bottom: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--outer-island-border);
-  border-radius: 6px;
-  background: var(--outer-dialog-surface);
+  padding: 5px 8px;
+  border: 1px solid var(--dock-border);
+  border-radius: 8px;
+  background: var(--dock-key-bg);
 }
 
 .batch-status-pill {
@@ -658,54 +691,80 @@
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: var(--ink-dim);
+  color: var(--dock-ink-dim);
+}
+
+.workbench-drawer.tools-menu .tools-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 460px) {
+  .workbench-drawer.tools-menu .tools-columns {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+.workbench-drawer.tools-menu .tools-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .workbench-drawer.tools-menu .tools-section-label {
-  padding: 6px 2px 4px;
+  padding: 4px 2px 2px;
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--ink-mute);
+  color: var(--dock-ink-dim);
 }
 
 .workbench-drawer.tools-menu .tools-item {
-  width: calc(100% - 20px);
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  margin-bottom: 4px;
-  border: 1px solid var(--outer-island-border);
-  border-radius: 6px;
-  background: var(--outer-dialog-surface);
-  color: var(--ink);
+  margin-bottom: 0;
+  border: 1px solid var(--dock-border);
+  border-radius: 8px;
+  background: var(--dock-key-bg);
+  color: var(--dock-ink);
   font-size: 12px;
   font-weight: 500;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 120ms ease, background-color 120ms ease;
 }
 
 .workbench-drawer.tools-menu .tools-item:hover:not(:disabled) {
   border-color: var(--outer-island-border-strong);
-  background: var(--outer-dialog-head);
+  background: var(--dock-key-hover);
+}
+
+.workbench-drawer.tools-menu .tools-item:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .workbench-drawer.tools-menu .tools-tag {
   padding: 1px 5px;
-  border-radius: 3px;
-  background: var(--outer-dialog-head);
-  color: var(--ink-dim);
+  border-radius: 4px;
+  background: var(--dock-key-hover);
+  color: var(--dock-ink-dim);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
+  flex-shrink: 0;
 }
 
 .workbench-drawer.tools-menu .tools-sep {
   height: 1px;
   margin-block: 6px;
-  background: var(--outer-island-border);
+  background: var(--dock-divider);
 }
 
 .tools-status-msg {
@@ -716,14 +775,14 @@
 
 /* Console Drawer OLED Monitor */
 .workbench-drawer.task-console {
-  width: min(450px, calc(100vw - 24px));
+  width: 100%;
 }
 
 .workbench-drawer.task-console .task-console-screen {
-  margin: 10px;
+  margin: 10px 12px 12px;
   padding: 10px;
   border: 1px solid #2b2e33;
-  border-radius: 6px;
+  border-radius: 10px;
   background: #101214;
   color: #e2e5ea;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
@@ -1585,8 +1644,11 @@
   }
 
   .workbench-top-controls {
-    height: 34px;
-    border-radius: 999px;
+    border-radius: 17px;
+  }
+
+  .workbench-top-controls[data-drawer-open='true'] {
+    border-radius: 18px;
   }
 
   .workbench-top-controls .workbench-island {
@@ -1611,11 +1673,6 @@
     width: 26px;
     padding: 0;
     justify-content: center;
-  }
-
-  .workbench-drawer {
-    inset-block-start: 48px;
-    inset-inline-end: 8px;
   }
 }
 

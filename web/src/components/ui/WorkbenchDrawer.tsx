@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IconKey } from './IconKey';
 
 export interface WorkbenchDrawerProps {
@@ -56,7 +57,9 @@ export function WorkbenchDrawer({
     };
   }, [onClose]);
 
-  return (
+  const portalTarget = document.getElementById('workbench-island-drawer-slot') ?? document.body;
+
+  return createPortal(
     <section
       ref={drawerRef}
       id={id}
@@ -74,6 +77,7 @@ export function WorkbenchDrawer({
         </div>
       </div>
       {children}
-    </section>
+    </section>,
+    portalTarget,
   );
 }

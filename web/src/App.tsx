@@ -124,6 +124,8 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
     commitHistoryTransaction,
 
     stepTrack,
+    showTools,
+    showLogs,
     showNeteaseModal,
     showBiliModal,
     showNeteaseAudioModal,
@@ -347,9 +349,12 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
 
   const controlsLayerRef = useRef<HTMLDivElement>(null);
   const toastLayerRef = useRef<HTMLDivElement>(null);
+  const drawerSlotRef = useRef<HTMLDivElement>(null);
   const [renderedToast, setRenderedToast] = useState(toast);
   const [islandWidth, setIslandWidth] = useState<number | null>(null);
+  const [islandHeight, setIslandHeight] = useState<number>(36);
   const [islandReady, setIslandReady] = useState(false);
+  const drawerOpen = showTools || showLogs;
 
   // Retain toast content briefly during exit so it blurs & scales out smoothly as the island morphs back.
   useEffect(() => {
@@ -361,33 +366,60 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Measure active layer width (ResizeObserver + useLayoutEffect) for authentic Dynamic Island width morphing.
+  // Measure active layer width & expanded drawer height (ResizeObserver + useLayoutEffect)
+  // for Apple-style Dynamic Island width + height spring morphing.
   useLayoutEffect(() => {
-    const activeEl = toast ? toastLayerRef.current : controlsLayerRef.current;
-    if (!activeEl) return;
-    const pad = toast ? 24 : 16;
+    const controlsEl = controlsLayerRef.current;
+    const toastEl = toastLayerRef.current;
+    const drawerEl = drawerSlotRef.current;
+    const activeBarEl = toast && !drawerOpen ? toastEl : controlsEl;
+    if (!activeBarEl) return;
+
     const measure = () => {
       const maxW = Math.max(200, window.innerWidth - 20);
-      const next = Math.min(maxW, Math.ceil(activeEl.scrollWidth + pad));
-      setIslandWidth(prev => (prev === next ? prev : next));
+      const controlsW = controlsEl ? Math.ceil(controlsEl.scrollWidth + 16) : 0;
+      const barW = toast && !drawerOpen && toastEl
+        ? Math.ceil(toastEl.scrollWidth + 24)
+        : controlsW;
+      const drawerMinW = showLogs ? 500 : showTools ? 480 : 0;
+      const nextW = Math.min(maxW, Math.max(barW, drawerOpen ? drawerMinW : 0));
+      setIslandWidth(prev => (prev === nextW ? prev : nextW));
+
+      if (!drawerOpen || !drawerEl) {
+        setIslandHeight(prev => (prev === 36 ? prev : 36));
+      } else {
+        const maxH = Math.max(200, window.innerHeight - 28);
+        const contentH = drawerEl.scrollHeight;
+        const nextH = contentH > 0 ? Math.min(maxH, Math.ceil(36 + contentH)) : 36;
+        setIslandHeight(prev => (prev === nextH ? prev : nextH));
+      }
     };
+
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(activeEl);
+    if (controlsEl) ro.observe(controlsEl);
+    if (toastEl) ro.observe(toastEl);
+    if (drawerEl) ro.observe(drawerEl);
+    const mo = drawerEl ? new MutationObserver(measure) : null;
+    if (mo && drawerEl) {
+      mo.observe(drawerEl, { childList: true, subtree: true });
+    }
     window.addEventListener('resize', measure);
     if (!islandReady) {
       const raf = requestAnimationFrame(() => setIslandReady(true));
       return () => {
         cancelAnimationFrame(raf);
         ro.disconnect();
+        mo?.disconnect();
         window.removeEventListener('resize', measure);
       };
     }
     return () => {
       ro.disconnect();
+      mo?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [toast, renderedToast, view, desktop, viewError, hudPinned, companionPinned, islandReady]);
+  }, [toast, renderedToast, drawerOpen, showTools, showLogs, view, desktop, viewError, hudPinned, companionPinned, islandReady]);
 
   const activeToast = toast ?? renderedToast;
 
@@ -399,16 +431,21 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
         data-view-mode={view === 'flat' ? '2d' : '3d'}
         data-toast-active={toast ? 'true' : 'false'}
         data-toast-tone={activeToast ? (activeToast.kind === 'error' ? 'error' : 'info') : undefined}
+        data-drawer-open={drawerOpen ? 'true' : 'false'}
         data-morph-ready={islandReady ? 'true' : undefined}
-        style={islandWidth ? { width: `${islandWidth}px` } : undefined}
+        style={{
+          ...(islandWidth ? { width: `${islandWidth}px` } : undefined),
+          height: `${islandHeight}px`,
+        }}
         aria-label="Workbench controls"
       >
-        <div
-          ref={controlsLayerRef}
-          className="island-controls-layer"
-          data-active={toast ? 'false' : 'true'}
-          aria-hidden={Boolean(toast) || undefined}
-        >
+        <div className="island-bar-row">
+          <div
+            ref={controlsLayerRef}
+            className="island-controls-layer"
+            data-active={toast ? 'false' : 'true'}
+            aria-hidden={Boolean(toast) || undefined}
+          >
           <WorkbenchProject />
           <div className="workbench-actions">
             <WorkbenchTasks />
@@ -492,6 +529,8 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
             />
           </div>
         )}
+        </div>
+        <div id="workbench-island-drawer-slot" ref={drawerSlotRef} className="island-drawer-slot" />
       </section>
     </div>
   );

@@ -2,7 +2,7 @@ import React from 'react';
 import { random } from 'remotion';
 import type { LyricsFile, LyricLine } from '../types';
 import { useBeatMap } from '../utils/beatMapContext';
-import { SPRING, snap, spring, stagger } from '../utils/motion';
+import { SPRING, snap, spring } from '../utils/motion';
 
 interface FlowLyricsStageProps {
   lyrics?: LyricsFile | null;
@@ -221,8 +221,7 @@ const KineticLine: React.FC<KineticLineProps> = ({
         const onDownbeat = hasWordTiming && isNearDownbeat(word.startSec, downbeats);
         const downbeatBoost = onDownbeat ? 1.12 : 1;
         const popScale = word.shape.baseScale * 1.28 * downbeatBoost;
-        const staggerDelay = hasWordTiming ? 0 : stagger(wIdx, words.length, 40, 'start');
-        const effectiveStart = hasWordTiming ? word.startSec : line.time + staggerDelay;
+        const effectiveStart = word.startSec;
         let maskReveal = 1;
 
         if (t < effectiveStart) {

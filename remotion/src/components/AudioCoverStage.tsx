@@ -10,7 +10,15 @@ import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualP
 import { canDecodeAudioUrl } from '../utils/audioSources';
 import { useAudioAnalysisContext } from '../utils/audioAnalysisContext';
 import { useBeatMap } from '../utils/beatMapContext';
-import { beatEnvelope, shake } from '../utils/beatPulse';
+import {
+  beatEnvelope,
+  beatShapeForMode,
+  computeKickPulse,
+  isBeatGridMode,
+  isHybridBeatMode,
+  resolveBeatTarget,
+  shake,
+} from '../utils/beatPulse';
 import { inOutSine } from '../utils/motion';
 import { BackgroundParticles } from './BackgroundParticles';
 import { VinylSleeveCover } from './VinylSleeveCover';
@@ -35,6 +43,7 @@ interface StageRenderProps extends AudioCoverStageProps {
   bassEnergy: number;
   midEnergy: number;
   highEnergy: number;
+  kickEnergy?: number;
 }
 
 const AudioCoverStageBase: React.FC<StageRenderProps> = ({
@@ -52,53 +61,66 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   bassEnergy,
   midEnergy,
   highEnergy,
+  kickEnergy,
   children,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const beatMap = useBeatMap();
   const t = frame / fps;
-  const useBeatGrid = Math.round(params.beat_mode ?? 0) === 1;
+  const useBeatGrid = isBeatGridMode(params.beat_mode);
+  const useHybrid = isHybridBeatMode(params.beat_mode);
   const hasBeatMap = Boolean(useBeatGrid && beatMap && beatMap.beats.length > 0);
+  const beatTarget = resolveBeatTarget(params.beat_target);
+  const effectiveKick = kickEnergy ?? bassEnergy;
+  const strengthFactor = params.beat_strength / 100;
 
-  let beat: number;
-  let bgScale: number;
-  let bgBrightness: number;
-  let coverScale: number;
-  let auraScale: number;
-  let auraOpacity: number;
+  let beat = 0;
   let shakeX = 0;
   let shakeY = 0;
 
   if (animateBeat && hasBeatMap) {
     const sourceSec = startSec + t;
-    const { pulse } = beatEnvelope(sourceSec, beatMap, {
+    const { pulse: rawPulse } = beatEnvelope(sourceSec, beatMap, {
       decayMs: params.beat_decay,
       accent: params.beat_accent,
       leadMs: params.beat_lead,
+      shape: beatShapeForMode(params.beat_mode),
       fps,
     });
-    const strengthFactor = params.beat_strength / 100;
+    const pulse = useHybrid
+      ? rawPulse * (0.18 + 0.82 * Math.min(1, effectiveKick * 1.35))
+      : rawPulse;
     beat = pulse * strengthFactor;
-    bgScale = 1.1 + pulse * 0.06 * strengthFactor;
-    bgBrightness = Math.max(0.05, params.bg_brightness / 100 + pulse * 0.08);
-    coverScale = (params.cover_scale / 100) * (1 + pulse * 0.06 * strengthFactor);
-    auraScale = 1 + Math.max(-0.08, pulse) * 0.14 * strengthFactor + midEnergy * 0.06 * strengthFactor;
-    auraOpacity = Math.max(0.12, Math.min(1, 0.28 + pulse * 0.32 * strengthFactor));
-    const dropShake = shake(sourceSec + params.beat_lead / 1000, beatMap?.drops, {
-      amp: 6 * strengthFactor,
-      tau: 0.22,
-    });
-    shakeX = dropShake.x;
-    shakeY = dropShake.y;
-  } else {
-    beat = animateBeat ? (bassEnergy * params.beat_strength) / 100 : 0;
-    bgScale = 1.1 + beat * 0.055;
-    bgBrightness = params.bg_brightness / 100 + beat * 0.12;
-    coverScale = (params.cover_scale / 100) * (1 + beat * 0.1);
-    auraScale = animateBeat ? 1 + beat * 0.18 + (midEnergy * 0.06 * params.beat_strength) / 100 : 1;
-    auraOpacity = animateBeat ? Math.min(1, 0.28 + beat * 0.42) : 0.22;
+    if (beatTarget === 1) {
+      const dropShake = shake(sourceSec + params.beat_lead / 1000, beatMap?.drops, {
+        amp: 6 * strengthFactor,
+        tau: 0.22,
+      });
+      shakeX = dropShake.x;
+      shakeY = dropShake.y;
+    }
+  } else if (animateBeat) {
+    beat = effectiveKick * strengthFactor;
   }
+
+  const bgScale = beatTarget === 1 ? 1.1 + beat * 0.045 : 1.1;
+  const bgBrightness =
+    beatTarget === 1
+      ? Math.max(0.05, params.bg_brightness / 100 + beat * 0.09)
+      : beatTarget === 0
+        ? Math.max(0.05, params.bg_brightness / 100 + beat * 0.035)
+        : params.bg_brightness / 100;
+  const coverScale =
+    beatTarget === 2
+      ? params.cover_scale / 100
+      : (params.cover_scale / 100) * (1 + beat * 0.065);
+  const auraScale = animateBeat
+    ? 1 + Math.max(-0.08, beat) * 0.16 + midEnergy * 0.05 * strengthFactor
+    : 1;
+  const auraOpacity = animateBeat
+    ? Math.max(0.12, Math.min(1, 0.28 + beat * 0.36))
+    : 0.22;
   const glowBeat = Math.max(0, beat);
   const useMvBackdrop = Boolean(children) && hasVideo && Math.round(params.bg_source) === 2;
   const hasShake = Math.abs(shakeX) > 0.05 || Math.abs(shakeY) > 0.05;
@@ -367,10 +389,36 @@ const AudioCoverStageWithAudio: React.FC<AudioCoverStageProps> = (props) => {
       )
     : { bassEnergy: 0, midEnergy: 0, highEnergy: 0 };
 
+  const needsKickPulse = Boolean(
+    audioData &&
+      props.animateBeat &&
+      (!isBeatGridMode(props.params?.beat_mode) || isHybridBeatMode(props.params?.beat_mode)),
+  );
+  const kickEnergy = needsKickPulse && audioData
+    ? computeKickPulse(
+        audioFrame,
+        fps,
+        (f) => {
+          const fr = visualizeAudio({
+            fps,
+            frame: f,
+            audioData,
+            numberOfSamples: 256,
+            optimizeFor: 'speed',
+            smoothing: false,
+            dataOffsetInSeconds,
+          });
+          return (fr[0] + fr[1] + fr[2]) / 3;
+        },
+        props.params?.beat_decay ?? 150,
+      )
+    : energies.bassEnergy;
+
   return (
     <AudioCoverStageBase
       {...props}
       {...energies}
+      kickEnergy={kickEnergy}
     />
   );
 };
@@ -391,7 +439,28 @@ export const AudioCoverStage: React.FC<AudioCoverStageProps> = (props) => {
             }),
           )
         : { bassEnergy: 0, midEnergy: 0, highEnergy: 0 };
-      return <AudioCoverStageBase {...props} {...energies} />;
+      const needsKickPulse = Boolean(
+        ctx.audioData &&
+          props.animateBeat &&
+          (!isBeatGridMode(props.params?.beat_mode) || isHybridBeatMode(props.params?.beat_mode)),
+      );
+      const kickEnergy = needsKickPulse
+        ? computeKickPulse(
+            ctx.audioFrame,
+            ctx.fps,
+            (f) => {
+              const fr = ctx.getSpectrum({
+                frame: f,
+                numberOfSamples: 256,
+                optimizeFor: 'speed',
+                smoothing: false,
+              });
+              return fr.length >= 3 ? (fr[0] + fr[1] + fr[2]) / 3 : 0;
+            },
+            props.params?.beat_decay ?? 150,
+          )
+        : energies.bassEnergy;
+      return <AudioCoverStageBase {...props} {...energies} kickEnergy={kickEnergy} />;
     }
     return <AudioCoverStageWithAudio {...props} />;
   }

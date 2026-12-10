@@ -3,7 +3,14 @@ import { AbsoluteFill, Img, random, useCurrentFrame, useVideoConfig } from 'remo
 import type { MediaUtilsAudioData } from '@remotion/media-utils';
 import type { ResolvedVisualParams } from '../utils/visualParams';
 import { useBeatMap } from '../utils/beatMapContext';
-import { beatEnvelope, shake } from '../utils/beatPulse';
+import {
+  beatEnvelope,
+  beatShapeForMode,
+  isBeatGridMode,
+  isHybridBeatMode,
+  resolveBeatTarget,
+  shake,
+} from '../utils/beatPulse';
 import { inOutSine } from '../utils/motion';
 import { AuraWaveform, HudSpectrum } from '../components/StageWaveforms';
 
@@ -43,35 +50,40 @@ const FullCoverBlurredBackdrop: React.FC<{
 
 export const BeatPulseLayer: React.FC<{
   bassEnergy: number;
+  kickEnergy?: number;
   beatStrength: number;
   coverPulse: boolean;
   startSec?: number;
   params?: ResolvedVisualParams;
   children: React.ReactNode;
-}> = ({ bassEnergy, beatStrength, coverPulse, startSec = 0, params, children }) => {
+}> = ({ bassEnergy, kickEnergy, beatStrength, coverPulse, startSec = 0, params, children }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const beatMap = useBeatMap();
-  const useBeatGrid = Math.round(params?.beat_mode ?? 0) === 1;
+  const useBeatGrid = isBeatGridMode(params?.beat_mode);
+  const useHybrid = isHybridBeatMode(params?.beat_mode);
   const hasBeatMap = Boolean(useBeatGrid && beatMap && beatMap.beats.length > 0);
+  const beatTarget = resolveBeatTarget(params?.beat_target);
+  const effectiveKick = kickEnergy ?? bassEnergy;
 
-  let scale: number;
-  let brightness: number;
+  let pulse = 0;
   let shakeX = 0;
   let shakeY = 0;
 
   if (hasBeatMap) {
     const leadMs = params?.beat_lead ?? 0;
     const sourceSec = startSec + frame / fps;
-    const { pulse } = beatEnvelope(sourceSec, beatMap, {
+    const { pulse: rawPulse } = beatEnvelope(sourceSec, beatMap, {
       decayMs: params?.beat_decay ?? 180,
       accent: params?.beat_accent ?? 100,
       leadMs,
+      shape: beatShapeForMode(params?.beat_mode),
       fps,
     });
-    scale = (coverPulse ? 1 : 1.02) + pulse * 0.06 * (beatStrength / 100);
-    brightness = Math.max(0.5, 1 + pulse * 0.08);
-    if (!coverPulse) {
+    pulse = useHybrid
+      ? rawPulse * (0.18 + 0.82 * Math.min(1, effectiveKick * 1.35))
+      : rawPulse;
+    if (!coverPulse && beatTarget === 1) {
       const dropShake = shake(sourceSec + leadMs / 1000, beatMap?.drops, {
         amp: 8 * (beatStrength / 100),
         tau: 0.22,
@@ -80,10 +92,23 @@ export const BeatPulseLayer: React.FC<{
       shakeY = dropShake.y;
     }
   } else {
-    const beat = (bassEnergy * beatStrength) / 100;
-    scale = (coverPulse ? 1 : 1.02) + beat * 0.12;
-    brightness = 1 + beat * 0.1;
+    pulse = effectiveKick;
   }
+
+  const strength = beatStrength / 100;
+  const scale = coverPulse
+    ? beatTarget === 2
+      ? 1
+      : 1 + pulse * 0.065 * strength
+    : beatTarget === 1
+      ? 1.02 + pulse * 0.06 * strength
+      : beatTarget === 0
+        ? 1.01 + pulse * 0.025 * strength
+        : 1;
+  const brightness =
+    beatTarget === 2
+      ? 1
+      : Math.max(0.5, 1 + pulse * (beatTarget === 1 ? 0.08 : 0.04));
 
   const hasShake = Math.abs(shakeX) > 0.05 || Math.abs(shakeY) > 0.05;
   const transform = hasShake
@@ -249,7 +274,7 @@ export const WaveformAuraStage: React.FC<{
   children,
 }) => {
   const { width } = useVideoConfig();
-  const coverScale = (params.cover_scale / 100) * (1 + bassEnergy * 0.045 + coverBeat);
+  const coverScale = (params.cover_scale / 100) * (1 + coverBeat);
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#09090b', overflow: 'hidden' }}>
@@ -334,7 +359,7 @@ export const CyberHudStage: React.FC<{
 }) => {
   const { width } = useVideoConfig();
   const particleGradId = useId().replace(/:/g, '');
-  const diamondScale = (params.cover_scale / 100) * (1 + bassEnergy * 0.05 + coverBeat);
+  const diamondScale = (params.cover_scale / 100) * (1 + coverBeat);
   const particleCount = 68;
 
   return (
