@@ -195,10 +195,17 @@ export function MonitorTrimView({
     setShowEffect(true);
   }, [playback, videoRef]);
   const lastFxDraft = useRef<FxPreset | null>(null);
+  const lastHudDraft = useRef<HudDraft | null>(null);
+  const lastSongHudDraft = useRef<HudDraft | null>(null);
   useLayoutEffect(() => {
-    if (fxDraft && fxDraft !== lastFxDraft.current && !showEffect) openEffectPreview();
+    const fxChanged = Boolean(fxDraft && fxDraft !== lastFxDraft.current);
+    const hudChanged = Boolean(hudDraft && hudDraft !== lastHudDraft.current);
+    const songHudChanged = Boolean(songHudDraft && songHudDraft !== lastSongHudDraft.current);
+    if ((fxChanged || hudChanged || songHudChanged) && !showEffect) openEffectPreview();
     lastFxDraft.current = fxDraft;
-  }, [fxDraft, openEffectPreview, showEffect]);
+    lastHudDraft.current = hudDraft;
+    lastSongHudDraft.current = songHudDraft;
+  }, [fxDraft, hudDraft, songHudDraft, openEffectPreview, showEffect]);
   const onEffectPlaybackChange = useCallback((playing: boolean) => {
     if (playing) fxInitialPlayingRef.current = false;
     setEffectPlaying(playing);

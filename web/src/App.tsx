@@ -94,7 +94,21 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
   };
   const [fxDrafts, setFxDrafts] = useState(() => new Map<symbol, FxEdit>());
   const [fxScopeOverride, setFxScopeOverride] = useState<{ key: string; value: FxScope } | null>(null);
-  const [hudScope, setHudScope] = useState<HudScope>('global');
+  const [hudScope, setHudScopeState] = useState<HudScope>(() => {
+    try {
+      return window.localStorage.getItem('mrv_hud_scope') === 'song' ? 'song' : 'global';
+    } catch {
+      return 'global';
+    }
+  });
+  const setHudScope = useCallback((next: HudScope) => {
+    setHudScopeState(next);
+    try {
+      window.localStorage.setItem('mrv_hud_scope', next);
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
   const [hudDrafts, setHudDrafts] = useState(() => new Map<symbol | null, HudDraft>());
   const {
     hydrated,
@@ -252,15 +266,28 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
   const hudDraft = hudDrafts.get(hudDraftKey) ?? null;
   const setHudDraft = useCallback((
     draft: HudDraft | null,
-    options?: { applied?: boolean; coalesceKey?: string },
+    options?: { applied?: boolean; coalesceKey?: string; targetScope?: HudScope; targetSongToken?: symbol | null },
   ) => {
     const current = hudDraftsRef.current;
     const next = new Map(current);
+    let changed = false;
     if (draft) {
       next.set(draft.songToken, draft);
-    } else if (current.has(hudDraftKey)) {
-      next.delete(hudDraftKey);
+      changed = true;
     } else {
+      if (current.has(hudDraftKey)) {
+        next.delete(hudDraftKey);
+        changed = true;
+      }
+      if (options?.targetScope !== undefined) {
+        const targetKey = options.targetScope === 'song' && options.targetSongToken ? options.targetSongToken : null;
+        if (next.has(targetKey)) {
+          next.delete(targetKey);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) {
       if (options?.applied) pruneDraftHistory('hud:');
       return;
     }

@@ -79,7 +79,10 @@ export function HudCompanion({
   scope: HudScope;
   onScopeChange: (scope: HudScope) => void;
   draft: HudDraft | null;
-  onDraft: (draft: HudDraft | null, options?: { applied?: boolean; coalesceKey?: string }) => void;
+  onDraft: (
+    draft: HudDraft | null,
+    options?: { applied?: boolean; coalesceKey?: string; targetScope?: HudScope; targetSongToken?: symbol | null },
+  ) => void;
   pinned?: boolean;
   onTogglePin?: () => void;
   onClose?: () => void;
@@ -140,9 +143,11 @@ export function HudCompanion({
     setPending(true);
     setFeedback(null);
     try {
-      const ok = await applyHudStyle(targetScope, current, targetScope === 'song' ? activeSongToken : null);
+      const targetToken = targetScope === 'song' ? activeSongToken : null;
+      const ok = await applyHudStyle(targetScope, current, targetToken);
       if (ok) {
-        onDraft(null, { applied: true });
+        onDraft(null, { applied: true, targetScope, targetSongToken: targetToken });
+        onScopeChange(targetScope);
         setFeedback(targetScope === 'global' ? '已应用到整个合辑' : '已应用到当前曲目');
       } else {
         setFeedback('保存未成功，请重试');

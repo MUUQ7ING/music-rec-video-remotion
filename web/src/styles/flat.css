@@ -1,23 +1,23 @@
 @layer components {
 :root,
 [data-theme="light"] {
-  --keycap-bg: #f7f6f1;
-  --keycap-hover: #fcfbf8;
+  --keycap-bg: #f6f5f0;
+  --keycap-hover: #fbfaf7;
   --keycap-border: transparent;
-  --keycap-wall: #b5b0a4;
-  --keycap-wall-dark: #0f0f0e;
-  --keycap-wall-accent: #8d2e0d;
-  --flat-key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 4px 0 var(--keycap-wall), 0 6px 8px -2px rgba(27, 26, 24, 0.15);
-  --flat-key-shadow-press: inset 0 3px 6px rgba(27, 26, 24, 0.34), inset 0 0 0 1px rgba(27, 26, 24, 0.22);
-  --flat-key-shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 3px 0 var(--keycap-wall), 0 4px 6px -2px rgba(27, 26, 24, 0.13);
-  --flat-key-shadow-dark: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 0 var(--keycap-wall-dark), 0 6px 8px -2px rgba(15, 15, 14, 0.24);
-  --flat-key-shadow-dark-press: inset 0 3px 6px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.13);
-  --flat-key-shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 0 var(--keycap-wall-accent), 0 6px 8px -2px rgba(141, 46, 13, 0.24);
-  --flat-key-shadow-accent-press: inset 0 3px 6px rgba(84, 25, 7, 0.62), inset 0 0 0 1px rgba(84, 25, 7, 0.32);
-  --flat-row-hover: rgba(27, 26, 24, 0.05);
-  --flat-pill-bg: rgba(27, 26, 24, 0.065);
-  --flat-active-soft: #f1dfd3;
-  --shell-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(27, 26, 24, 0.1), 0 6px 0 var(--keycap-wall), 0 14px 24px -6px rgba(27, 26, 24, 0.16);
+  --keycap-wall: #c6c2b8;
+  --keycap-wall-dark: #14171f;
+  --keycap-wall-accent: #9c3412;
+  --flat-key-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 0 0 0.5px rgba(27, 26, 24, 0.08), 0 2px 0 var(--keycap-wall), 0 4px 6px -2px rgba(27, 26, 24, 0.12);
+  --flat-key-shadow-press: inset 0 2px 5px rgba(27, 26, 24, 0.24), inset 0 0 0 1px rgba(27, 26, 24, 0.14);
+  --flat-key-shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 0 0 0.5px rgba(27, 26, 24, 0.08), 0 2px 0 var(--keycap-wall), 0 3px 5px -2px rgba(27, 26, 24, 0.11);
+  --flat-key-shadow-dark: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 0 var(--keycap-wall-dark), 0 4px 6px -2px rgba(15, 16, 20, 0.22);
+  --flat-key-shadow-dark-press: inset 0 2px 5px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --flat-key-shadow-accent: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 0 var(--keycap-wall-accent), 0 4px 6px -2px rgba(156, 52, 18, 0.22);
+  --flat-key-shadow-accent-press: inset 0 2px 5px rgba(92, 30, 10, 0.52), inset 0 0 0 1px rgba(92, 30, 10, 0.26);
+  --flat-row-hover: rgba(27, 26, 24, 0.045);
+  --flat-pill-bg: rgba(27, 26, 24, 0.06);
+  --flat-active-soft: #f0dfd5;
+  --shell-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 0.5px rgba(27, 26, 24, 0.09), 0 5px 0 var(--keycap-wall), 0 14px 24px -6px rgba(0, 0, 0, 0.18);
 }
 
 .shell {
@@ -523,11 +523,11 @@
   min-width: 0;
   min-height: 40px;
   padding: 4px 6px;
-  border: 1px solid #0b1112;
+  border: 1px solid #08090a;
   border-radius: 3px;
-  background: #182527;
-  color: #c0e2d8;
-  box-shadow: inset 0 1px 4px #0008;
+  background: #080807;
+  color: #d8d9d7;
+  box-shadow: inset 0 1px 4px #000c;
   font: var(--type-legend) var(--font-mono);
   text-align: left;
 }
@@ -542,7 +542,7 @@
 }
 
 .fx-encoder-trigger:focus-visible {
-  outline: 1px solid #95b9af;
+  outline: 1px solid #a67b43;
   outline-offset: -2px;
 }
 
@@ -558,11 +558,11 @@
   padding: 3px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid #476462;
+  border: 1px solid #404040;
   border-radius: 3px;
-  background: #182527;
-  color: #c0e2d8;
-  box-shadow: 0 4px 14px #0005;
+  background: #080807;
+  color: #d8d9d7;
+  box-shadow: 0 4px 14px #0008;
   font: var(--type-legend) var(--font-mono);
 }
 
@@ -582,16 +582,16 @@
 }
 
 .fx-encoder-menu button[aria-checked='true'] {
-  box-shadow: inset 2px 0 #95b9af;
+  box-shadow: inset 2px 0 #a67b43;
 }
 
 .fx-encoder-menu button:is(:hover, :focus-visible) {
-  background: #304344;
+  background: #1f201e;
   outline: none;
 }
 
 .fx-encoder-index {
-  color: #95b9af;
+  color: #a67b43;
   font-variant-numeric: tabular-nums;
 }
 
@@ -602,7 +602,7 @@
 }
 
 .fx-encoder-readout[data-pending='true'] {
-  border-color: #95b9af;
+  border-color: #a67b43;
 }
 
 .fx-modifier-navigator {
@@ -895,7 +895,7 @@
   --shadow-control: var(--flat-key-shadow-press);
   --shadow-control-press: var(--flat-key-shadow-press);
   box-shadow: var(--flat-key-shadow-press);
-  transform: translateY(3px);
+  transform: translateY(2px);
 }
 
 .shell .te-btn:not(.te-btn-ghost):disabled,
@@ -903,7 +903,7 @@
   --shadow-control: none;
   --shadow-control-press: none;
   box-shadow: none;
-  transform: translateY(3px);
+  transform: translateY(2px);
   opacity: 0.45;
 }
 

@@ -18,6 +18,13 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
     const surface = surfaceRef.current;
     if (!shell || !canvas || !surface) return;
 
+    // Reset outer document/container scroll on 3D mount so viewport coordinates start aligned
+    window.scrollTo(0, 0);
+    for (let parent = shell.parentElement; parent; parent = parent.parentElement) {
+      if (parent.scrollTop) parent.scrollTop = 0;
+      if (parent.scrollLeft) parent.scrollLeft = 0;
+    }
+
     let scene;
     try {
       scene = createWorkstationScene(canvas, shell, () => invalidate());
@@ -30,37 +37,73 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
     let ready = false;
     let failed = false;
     let drag: { pointer: number; x: number; y: number; pan: boolean; target: HTMLElement } | undefined;
+    let tween: {
+      start: number;
+      duration: number;
+      from: typeof pose;
+      to: typeof pose;
+    } | null = null;
     const listeners = new AbortController();
     const { signal } = listeners;
     const invalidate = () => {
       if (frame || failed || signal.aborted) return;
-      frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(now => {
         frame = 0;
+        if (tween) {
+          const t = Math.min(1, (now - tween.start) / tween.duration);
+          const ease = 1 - Math.pow(1 - t, 3);
+          if (t >= 1) {
+            pose = { ...tween.to };
+            tween = null;
+          } else {
+            pose = {
+              yaw: tween.from.yaw + (tween.to.yaw - tween.from.yaw) * ease,
+              pitch: tween.from.pitch + (tween.to.pitch - tween.from.pitch) * ease,
+              zoom: tween.from.zoom + (tween.to.zoom - tween.from.zoom) * ease,
+              x: tween.from.x + (tween.to.x - tween.from.x) * ease,
+              y: tween.from.y + (tween.to.y - tween.from.y) * ease,
+            };
+          }
+        }
         try {
-          scene.render(pose, innerWidth, innerHeight, Boolean(drag));
+          scene.render(pose, innerWidth, innerHeight, Boolean(drag || tween));
           if (!ready) {
             ready = true;
             shell.dataset.workstation3d = '';
             onReady();
           }
+          if (tween) invalidate();
         } catch {
+          tween = null;
           failed = true;
           onFailure();
         }
       });
     };
     const reset = () => {
-      pose = { yaw: 0, pitch: 0, zoom: 1, x: 0, y: 0 };
+      const target = { yaw: 0, pitch: 0, zoom: 1, x: 0, y: 0 };
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const dist =
+        Math.abs(pose.yaw) + Math.abs(pose.pitch) +
+        Math.abs(pose.zoom - 1) * 40 + Math.abs(pose.x) * 0.1 + Math.abs(pose.y) * 0.1;
+      if (reducedMotion || dist < 0.5) {
+        tween = null;
+        pose = target;
+      } else {
+        tween = { start: performance.now(), duration: 200, from: { ...pose }, to: target };
+      }
       invalidate();
     };
     activeResetRef.current = reset;
     const orbit = (x: number, y: number) => {
+      tween = null;
       pose.yaw = (((pose.yaw + x + 180) % 360) + 360) % 360 - 180;
       pose.pitch = Math.max(-85, Math.min(85, pose.pitch + y));
       invalidate();
     };
     const start = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary || !(event.currentTarget instanceof HTMLElement)) return;
+      tween = null;
       event.preventDefault();
       event.stopPropagation();
       event.currentTarget.focus({ preventScroll: true });
@@ -122,7 +165,7 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
     };
     canvas.addEventListener('webglcontextlost', contextLost, { signal });
     window.addEventListener('resize', invalidate, { signal });
-    shell.addEventListener('scroll', onScroll, { capture: true, signal });
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true, signal });
     shell.addEventListener('pointerdown', invalidate, { capture: true, signal });
     window.addEventListener('pointerup', invalidate, { signal });
     window.addEventListener('pointercancel', invalidate, { signal });

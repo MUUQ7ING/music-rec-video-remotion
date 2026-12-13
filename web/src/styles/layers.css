@@ -9,10 +9,10 @@
 @layer base {
   :root,
   [data-theme="light"] {
-    --surface-shell: #eeeeec;
-    --surface-panel: #eeeeec;
-    --surface-well: #e3e3e1;
-    --surface-line: rgb(0 0 0 / 12%);
+    --surface-shell: #ebe9e2;
+    --surface-panel: #eceae4;
+    --surface-well: #dfddd5;
+    --surface-line: rgb(27 26 24 / 12%);
   }
 
   [data-theme="dark"] {

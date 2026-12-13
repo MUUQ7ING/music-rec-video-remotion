@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import sideMarkingsUrl from '../../assets/side-markings.webp';
-import { BACK_PANEL_Z, roundedRectShape, UPPER_MID_Z } from './chassis';
+import { BACK_PANEL_Z, UPPER_MID_Z } from './chassis';
 import type { WorkstationMaterials } from './materials';
 
 const sideMarkingsHeight = 92;
@@ -242,69 +242,131 @@ function createTopAccentPlate(materials: WorkstationMaterials): PartHandle {
   };
 }
 
-function createBackplateLabel(): PartHandle {
+function createBackplateEngraving() {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 384;
   const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, 512, 256);
-    ctx.strokeStyle = 'rgba(235, 233, 226, 0.34)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(12, 12, 488, 232);
-
-    ctx.fillStyle = '#f4561c';
-    ctx.fillRect(28, 30, 12, 34);
-
-    ctx.fillStyle = 'rgba(240, 238, 232, 0.85)';
-    ctx.font = '700 32px system-ui, -apple-system, sans-serif';
-    ctx.fillText('MRV-02', 52, 58);
-
-    ctx.fillStyle = 'rgba(235, 233, 226, 0.56)';
-    ctx.font = '600 13px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText('MUSIC VIDEO WORKSTATION  ·  FIELD EDITION', 28, 92);
-
-    ctx.strokeStyle = 'rgba(235, 233, 226, 0.22)';
-    ctx.beginPath();
-    ctx.moveTo(28, 112);
-    ctx.lineTo(484, 112);
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(235, 233, 226, 0.62)';
-    ctx.font = '500 12px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText('INPUT    5V DC  USB-C  /  3.5MM LINE IN-OUT', 28, 140);
-    ctx.fillText('ENGINE   REMOTION 60FPS  ·  EBU R128 -14 LUFS', 28, 164);
-    ctx.fillText('SERIAL   MRV02-2026-EP133-0042', 28, 188);
-
-    ctx.fillStyle = 'rgba(235, 233, 226, 0.48)';
-    ctx.font = '700 14px system-ui, sans-serif';
-    ctx.fillText('CE   FC   RoHS', 28, 224);
-
-    for (let i = 0; i < 18; i++) {
-      const w = (i % 3 === 0) ? 4 : 2;
-      ctx.fillRect(360 + i * 6.5, 204, w, 24);
-    }
-  }
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
 
-  const geo = new THREE.PlaneGeometry(240, 120);
+  const draw = (dark: boolean) => {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 1024, 384);
+    const inkStrong = dark ? 'rgba(235, 239, 245, 0.72)' : 'rgba(28, 26, 23, 0.68)';
+    const inkMid = dark ? 'rgba(225, 230, 238, 0.44)' : 'rgba(34, 31, 27, 0.46)';
+    const inkHair = dark ? 'rgba(225, 230, 238, 0.2)' : 'rgba(28, 26, 23, 0.2)';
+
+    // Minimalist TE-style direct laser etching (no boxy sticker border)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Subtle precision alignment crosshairs flanking the center title
+    ctx.strokeStyle = inkHair;
+    ctx.lineWidth = 1.5;
+    for (const cx of [140, 884]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, 118);
+      ctx.lineTo(cx + 12, 118);
+      ctx.moveTo(cx, 106);
+      ctx.lineTo(cx, 130);
+      ctx.stroke();
+    }
+
+    // Small signature accent dot next to model code
+    ctx.fillStyle = '#e05324';
+    ctx.beginPath();
+    ctx.arc(386, 118, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clean wide-tracked model code
+    ctx.fillStyle = inkStrong;
+    ctx.font = '600 44px system-ui, -apple-system, sans-serif';
+    ctx.fillText('M R V — 0 2', 524, 118);
+
+    // Hairline precision ruler with subtle tick marks
+    ctx.strokeStyle = inkHair;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(140, 174);
+    ctx.lineTo(884, 174);
+    ctx.stroke();
+    for (let i = 0; i <= 24; i++) {
+      const x = 140 + (744 / 24) * i;
+      const len = i % 6 === 0 ? 9 : 4;
+      ctx.beginPath();
+      ctx.moveTo(x, 174);
+      ctx.lineTo(x, 174 + len);
+      ctx.stroke();
+    }
+
+    // Ultra-clean micro technical typography
+    ctx.fillStyle = inkMid;
+    ctx.font = '500 18px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText('FIELD EDITION   ·   CNC 6061-T6 ALUMINUM   ·   5V DC USB-C', 512, 224);
+
+    ctx.font = '500 15px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText('REMOTION 60FPS ENGINE   ·   EBU R128 -14 LUFS   ·   SN 02-2026-0042', 512, 260);
+
+    // Minimal regulatory icons
+    ctx.font = '600 17px system-ui, -apple-system, sans-serif';
+    ctx.fillText('CE     FC     RoHS', 512, 314);
+
+    texture.needsUpdate = true;
+  };
+  draw(false);
+
+  const geo = new THREE.PlaneGeometry(360, 135);
   const mat = new THREE.MeshBasicMaterial({
     map: texture,
     transparent: true,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.y = Math.PI;
 
   return {
     object: mesh,
+    applyTheme: draw,
     dispose() {
       geo.dispose();
       mat.dispose();
       texture.dispose();
+    },
+  };
+}
+
+function createBackFieldRings(materials: WorkstationMaterials): PartHandle {
+  // Subtle OP-1 Field inspired twin machined circular micro-recess rings
+  const group = new THREE.Group();
+  const outerRingGeo = new THREE.TorusGeometry(62, 0.85, 10, 64);
+  const innerRingGeo = new THREE.TorusGeometry(46, 0.55, 8, 56);
+  const centerDotGeo = new THREE.CylinderGeometry(2.2, 2.2, 0.6, 16);
+  centerDotGeo.rotateX(Math.PI / 2);
+
+  for (const side of [-1, 1]) {
+    const ringGroup = new THREE.Group();
+    const outer = new THREE.Mesh(outerRingGeo, materials.metalDark);
+    const inner = new THREE.Mesh(innerRingGeo, materials.metal);
+    const dot = new THREE.Mesh(centerDotGeo, materials.metalDark);
+    outer.position.z = -0.35;
+    inner.position.z = -0.3;
+    dot.position.z = -0.3;
+    ringGroup.add(outer, inner, dot);
+    ringGroup.userData.side = side;
+    group.add(ringGroup);
+  }
+
+  return {
+    object: group,
+    dispose() {
+      outerRingGeo.dispose();
+      innerRingGeo.dispose();
+      centerDotGeo.dispose();
     },
   };
 }
@@ -329,7 +391,7 @@ function createSideMarkings(onTextureLoad: () => void) {
   return {
     object: mesh,
     applyTheme(dark: boolean) {
-      material.color.set(dark ? 0x343d47 : 0x454341);
+      material.color.set(dark ? 0x343d47 : 0x3a3733);
       material.opacity = dark ? 0.78 : 0.67;
     },
     dispose() {
@@ -340,91 +402,38 @@ function createSideMarkings(onTextureLoad: () => void) {
   };
 }
 
-function createBackServiceBay(materials: WorkstationMaterials): PartHandle {
+function createKnurledSideWheel(materials: WorkstationMaterials): PartHandle {
   const group = new THREE.Group();
-  const lidWidth = 262;
-  const lidHeight = 140;
-  const lidRadius = 0.8;
+  const collarGeo = new THREE.CylinderGeometry(11.2, 11.8, 2.2, 32);
+  collarGeo.rotateZ(-Math.PI / 2);
+  const collar = new THREE.Mesh(collarGeo, materials.metalDark);
+  collar.position.x = 0.6;
 
-  const frame = roundedRectShape(270, 148, 0.7);
-  frame.holes.push(roundedRectShape(lidWidth, lidHeight, lidRadius));
-  const frameGeo = new THREE.ExtrudeGeometry(frame, { depth: 1.4, bevelEnabled: false });
-  const frameMesh = new THREE.Mesh(frameGeo, materials.gasket);
-  frameMesh.position.z = -0.9;
+  const drumGeo = new THREE.CylinderGeometry(10.0, 10.2, 11.5, 48, 1, true);
+  drumGeo.rotateZ(-Math.PI / 2);
+  const drum = new THREE.Mesh(drumGeo, materials.knurledMetal);
+  drum.position.x = 7.2;
+  drum.castShadow = true;
 
-  const lidGeo = new RoundedBoxGeometry(lidWidth, lidHeight, 1.6, 2, lidRadius);
-  const lid = new THREE.Mesh(lidGeo, materials.rearPaint);
-  lid.position.z = -0.5;
+  const capGeo = new THREE.CylinderGeometry(9.2, 10.0, 1.4, 36);
+  capGeo.rotateZ(-Math.PI / 2);
+  const cap = new THREE.Mesh(capGeo, materials.metal);
+  cap.position.x = 13.4;
 
-  const latchGeo = new RoundedBoxGeometry(28, 7, 1.8, 2, 1.2);
-  const latch = new THREE.Mesh(latchGeo, materials.metalDark);
-  latch.position.set(0, 62, -0.9);
+  const accentRingGeo = new THREE.TorusGeometry(9.6, 0.35, 8, 36);
+  accentRingGeo.rotateY(Math.PI / 2);
+  const accentRing = new THREE.Mesh(accentRingGeo, materials.orange);
+  accentRing.position.x = 1.9;
 
-  group.add(frameMesh, lid, latch);
+  group.add(collar, drum, cap, accentRing);
 
   return {
     object: group,
     dispose() {
-      frameGeo.dispose();
-      lidGeo.dispose();
-      latchGeo.dispose();
-    },
-  };
-}
-
-function createBackSpeakerGrille(materials: WorkstationMaterials): PartHandle {
-  const holes: [number, number][] = [[0, 0]];
-  const rings = [
-    { radius: 13, count: 6 },
-    { radius: 26, count: 12 },
-    { radius: 39, count: 18 },
-    { radius: 52, count: 24 },
-  ];
-  for (const ring of rings) {
-    for (let i = 0; i < ring.count; i++) {
-      const a = (i / ring.count) * Math.PI * 2;
-      holes.push([Math.cos(a) * ring.radius, Math.sin(a) * ring.radius]);
-    }
-  }
-  const holeGeo = new THREE.CylinderGeometry(2.6, 2.6, 1.2, 12);
-  holeGeo.rotateX(Math.PI / 2);
-  const mesh = new THREE.InstancedMesh(holeGeo, materials.cavity, holes.length);
-  const matrix = new THREE.Matrix4();
-  holes.forEach(([x, y], index) => {
-    matrix.makeTranslation(x, y, -0.2);
-    mesh.setMatrixAt(index, matrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-
-  return {
-    object: mesh,
-    dispose() {
-      holeGeo.dispose();
-    },
-  };
-}
-
-function createBackVentRow(materials: WorkstationMaterials): PartHandle {
-  const count = 16;
-  const slotGeo = new THREE.ExtrudeGeometry(stadiumShape(5.2, 34), {
-    depth: 1.2,
-    bevelEnabled: false,
-    curveSegments: 8,
-  });
-  const mesh = new THREE.InstancedMesh(slotGeo, materials.cavity, count);
-  const matrix = new THREE.Matrix4();
-  const spacing = 12;
-  const startX = -((count - 1) * spacing) / 2;
-  for (let i = 0; i < count; i++) {
-    matrix.makeTranslation(startX + i * spacing, 0, -0.8);
-    mesh.setMatrixAt(i, matrix);
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-
-  return {
-    object: mesh,
-    dispose() {
-      slotGeo.dispose();
+      collarGeo.dispose();
+      drumGeo.dispose();
+      capGeo.dispose();
+      accentRingGeo.dispose();
     },
   };
 }
@@ -470,11 +479,10 @@ export function createSideHardware(materials: WorkstationMaterials, onTextureLoa
   const ventGrille = createVentGrille(materials);
   const strapAnchor = createStrapAnchor(materials);
   const topPlate = createTopAccentPlate(materials);
-  const backBay = createBackServiceBay(materials);
-  const backLabel = createBackplateLabel();
-  const backSpeaker = createBackSpeakerGrille(materials);
-  const backVents = createBackVentRow(materials);
+  const backEngraving = createBackplateEngraving();
+  const backRings = createBackFieldRings(materials);
   const bottomVents = createBottomEdgeVents(materials);
+  const sideWheel = createKnurledSideWheel(materials);
 
   const parts: PartHandle[] = [
     powerSwitch,
@@ -486,11 +494,10 @@ export function createSideHardware(materials: WorkstationMaterials, onTextureLoa
     ventGrille,
     strapAnchor,
     topPlate,
-    backBay,
-    backLabel,
-    backSpeaker,
-    backVents,
+    backEngraving,
+    backRings,
     bottomVents,
+    sideWheel,
   ];
   for (const part of parts) group.add(part.object);
 
@@ -507,7 +514,10 @@ export function createSideHardware(materials: WorkstationMaterials, onTextureLoa
 
   return {
     group,
-    applyTheme: sideMarkings.applyTheme,
+    applyTheme(dark: boolean) {
+      sideMarkings.applyTheme(dark);
+      backEngraving.applyTheme(dark);
+    },
     layout(width: number, height: number) {
       const rightX = width / 2;
       const leftX = -width / 2;
@@ -524,6 +534,7 @@ export function createSideHardware(materials: WorkstationMaterials, onTextureLoa
       jackIn.object.position.set(rightX, clusterTop - 80, z);
       usbC.object.position.set(rightX, usbY, z);
       sideMarkings.object.position.set(rightX + 0.4, usbY - 24 - sideMarkingsHeight / 2, z);
+      sideWheel.object.position.set(rightX, -Math.min(height * 0.28, height / 2 - 72), z);
 
       ventGrille.object.position.set(leftX, height * 0.1, z);
       strapAnchor.object.position.set(leftX, -height * 0.14, z);
@@ -531,10 +542,12 @@ export function createSideHardware(materials: WorkstationMaterials, onTextureLoa
       topPlate.object.position.set(width * 0.26, topY, z);
       bottomVents.object.position.set(0, bottomY, z);
 
-      backBay.object.position.set(-width * 0.25, height * 0.04, backZ);
-      backSpeaker.object.position.set(0, height * 0.04, backZ);
-      backLabel.object.position.set(width * 0.25, height * 0.04, backZ - 0.35);
-      backVents.object.position.set(0, -height * 0.28, backZ);
+      backEngraving.object.position.set(0, -height * 0.14, backZ - 0.9);
+      backRings.object.position.set(0, height * 0.08, backZ - 0.25);
+      const ringSpan = Math.min(260, width * 0.24);
+      for (const child of backRings.object.children) {
+        child.position.x = (child.userData.side as number) * ringSpan;
+      }
 
       const screwY = Math.max(60, height / 2 - 44);
       const screwX = Math.max(80, width / 2 - 72);

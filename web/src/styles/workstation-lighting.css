@@ -8,30 +8,30 @@
 
   --light-white: #fff;
   --light-black: #000;
-  --light-case-hi: rgb(255 255 255 / 70%);
-  --light-case-lo: rgb(0 0 0 / 16%);
-  --light-case-wash-hi: rgb(255 255 255 / 35%);
-  --light-case-wash-lo: rgb(0 0 0 / 4%);
-  --light-floor-soft: rgb(0 0 0 / 55%);
-  --light-floor-contact: rgb(0 0 0 / 16%);
-  --light-seam-hi: rgb(255 255 255 / 60%);
-  --light-seam-lo: rgb(0 0 0 / 12%);
-  --light-rack-well: rgb(0 0 0 / 13%);
-  --light-key-hi: rgb(255 255 255 / 85%);
-  --light-key-lo: rgb(0 0 0 / 10%);
-  --light-key-contact: rgb(0 0 0 / 18%);
-  --light-key-soft: rgb(0 0 0 / 25%);
-  --light-key-press: rgb(0 0 0 / 20%);
-  --light-ink-hi: rgb(255 255 255 / 20%);
-  --light-ink-lo: rgb(0 0 0 / 50%);
-  --light-ink-contact: rgb(0 0 0 / 30%);
-  --light-ink-soft: rgb(0 0 0 / 35%);
-  --light-well-lo: rgb(0 0 0 / 22%);
-  --light-well-hi: rgb(255 255 255 / 70%);
-  --light-pointer-shadow: rgb(0 0 0 / 30%);
-  --light-charcoal: #1a1a1a;
-  --light-field-face: #efefed;
-  --light-field-border: color-mix(in srgb, var(--text-label) 28%, var(--light-field-face));
+  --light-case-hi: rgb(255 255 255 / 86%);
+  --light-case-lo: rgb(27 26 24 / 16%);
+  --light-case-wash-hi: rgb(255 255 255 / 34%);
+  --light-case-wash-lo: rgb(27 26 24 / 5%);
+  --light-floor-soft: rgb(0 0 0 / 50%);
+  --light-floor-contact: rgb(0 0 0 / 18%);
+  --light-seam-hi: rgb(255 255 255 / 72%);
+  --light-seam-lo: rgb(27 26 24 / 12%);
+  --light-rack-well: rgb(27 26 24 / 11%);
+  --light-key-hi: rgb(255 255 255 / 94%);
+  --light-key-lo: rgb(27 26 24 / 10%);
+  --light-key-contact: #c6c2b8;
+  --light-key-soft: rgb(27 26 24 / 16%);
+  --light-key-press: rgb(27 26 24 / 20%);
+  --light-ink-hi: rgb(255 255 255 / 18%);
+  --light-ink-lo: rgb(0 0 0 / 48%);
+  --light-ink-contact: #14171f;
+  --light-ink-soft: rgb(15 16 20 / 26%);
+  --light-well-lo: rgb(27 26 24 / 16%);
+  --light-well-hi: rgb(255 255 255 / 72%);
+  --light-pointer-shadow: rgb(0 0 0 / 26%);
+  --light-charcoal: #222633;
+  --light-field-face: #f5f4ef;
+  --light-field-border: color-mix(in srgb, var(--text-label) 22%, var(--light-field-face));
 
   --light-case-rim:
     inset calc(var(--lx) * 1px) calc(var(--ly) * 1px) 0 var(--light-case-hi),
@@ -44,13 +44,13 @@
     inset calc(var(--lx) * 1px) calc(var(--ly) * 1px) 0 var(--light-key-hi),
     inset calc(var(--lx) * -1px) calc(var(--ly) * -1px) 0 var(--light-key-lo);
   --light-key-drop:
-    calc(var(--lx) * 2px) calc(var(--ly) * 2px) 0 var(--light-key-contact),
-    calc(var(--lx) * 3px) calc(var(--ly) * 5px) 6px -2px var(--light-key-soft);
+    0 calc(var(--ly) * 2px) 0 var(--light-key-contact),
+    calc(var(--lx) * 2px) calc(var(--ly) * 3px) 5px -2px var(--light-key-soft);
   --light-ink-shadow:
     inset calc(var(--lx) * 1px) calc(var(--ly) * 1px) 0 var(--light-ink-hi),
     inset calc(var(--lx) * -1px) calc(var(--ly) * -1px) 0 var(--light-ink-lo),
-    calc(var(--lx) * 2px) calc(var(--ly) * 2px) 0 var(--light-ink-contact),
-    calc(var(--lx) * 3px) calc(var(--ly) * 5px) 6px -2px var(--light-ink-soft);
+    0 calc(var(--ly) * 2px) 0 var(--light-ink-contact),
+    calc(var(--lx) * 2px) calc(var(--ly) * 3px) 5px -2px var(--light-ink-soft);
   --light-key-travel: translate(calc(var(--lx) * 1px), calc(var(--ly) * 1px));
   --light-pressed: inset calc(var(--lx) * 1px) calc(var(--ly) * 1px) 2px var(--light-key-press);
   --light-recess:
@@ -202,8 +202,12 @@
   box-shadow: var(--light-key-rim), var(--light-key-drop);
 }
 
-[data-theme="light"] .shell :is(.scrubber-handle, .sequence-tape-hint) {
+[data-theme="light"] .shell .sequence-tape-hint {
   box-shadow: var(--light-key-rim), var(--light-key-drop);
+}
+
+[data-theme="light"] .shell :is(.scrubber-handle, .sequence-trim-handle) {
+  box-shadow: none;
 }
 
 [data-theme="light"] .shell .asset-diagnostics > summary:active {

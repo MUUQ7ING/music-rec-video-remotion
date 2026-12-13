@@ -419,7 +419,8 @@ def worker_netease_audio_single(
         previous_lyrics = song.lyrics_path
         result = None
         if mode == "audio" and not force and not song.qq_music_id and playlist_service.file_exists(song.audio_path):
-            tasks.log(f"使用已有音频，检查歌词: {song.title}")
+            tasks.log(f"使用已有音频，检查歌词与封面: {song.title}")
+            preprocess_mod.ensure_local_cover(song, settings.base_dir, size=800, force=False, log_fn=tasks.log)
         else:
             tasks.log(f"开始下载{provider_label}音源 ({mode_label}): {song.artist} - {song.title}")
             result = netease_audio_mod.download_netease_for_song(
@@ -459,11 +460,13 @@ def worker_netease_audio_single(
                 latest_song.beat_path = song.beat_path
             if song.bpm is not None and latest_song.bpm is None:
                 latest_song.bpm = song.bpm
+            if song.cover_url and not latest_song.cover_url:
+                latest_song.cover_url = song.cover_url
+            if song.cover_path:
+                latest_song.cover_path = song.cover_path
+            if song.palette is not None and latest_song.palette is None:
+                latest_song.palette = song.palette
             if mode == "video":
-                if song.cover_url and not latest_song.cover_url:
-                    latest_song.cover_url = song.cover_url
-                if song.cover_path:
-                    latest_song.cover_path = song.cover_path
                 if song.file_path:
                     source_media.replace_media(latest_song, "netease_cover", song.file_path)
             return True
@@ -547,11 +550,13 @@ def worker_netease_audio_batch(
                         latest_song.beat_path = song.beat_path
                     if song.bpm is not None and latest_song.bpm is None:
                         latest_song.bpm = song.bpm
+                    if song.cover_url and not latest_song.cover_url:
+                        latest_song.cover_url = song.cover_url
+                    if song.cover_path:
+                        latest_song.cover_path = song.cover_path
+                    if song.palette is not None and latest_song.palette is None:
+                        latest_song.palette = song.palette
                     if mode == "video":
-                        if song.cover_url and not latest_song.cover_url:
-                            latest_song.cover_url = song.cover_url
-                        if song.cover_path:
-                            latest_song.cover_path = song.cover_path
                         if song.file_path:
                             source_media.replace_media(latest_song, "netease_cover", song.file_path)
 
@@ -636,6 +641,7 @@ def worker_analyze_visuals() -> None:
             original_bright = dict(song.detected_bright)
             previous_lyrics = song.lyrics_path
             lyrics_mod.fetch_and_save_lyrics(song, settings.base_dir, force=False, log=tasks.log)
+            preprocess_mod.ensure_local_cover(song, settings.base_dir, size=800, force=False, log_fn=tasks.log)
             summary = visuals_mod.analyze_song_visuals(song, settings.base_dir, log=tasks.log)
             with playlist_service.playlist_lock:
                 latest_playlist = schema.load_playlist(settings.playlist_file)
@@ -646,6 +652,10 @@ def worker_analyze_visuals() -> None:
                     continue
                 if song.netease_id and not latest_song.netease_id:
                     latest_song.netease_id = song.netease_id
+                if song.cover_url and not latest_song.cover_url:
+                    latest_song.cover_url = song.cover_url
+                if song.cover_path and not latest_song.cover_path:
+                    latest_song.cover_path = song.cover_path
                 if song.lyrics_path and latest_song.lyrics_path == previous_lyrics:
                     latest_song.lyrics_path = song.lyrics_path
                 if summary or song.detected_bright != original_bright:

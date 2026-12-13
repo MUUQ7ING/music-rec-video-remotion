@@ -3,14 +3,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { facePosition } from './coordinates';
 import type { WorkstationMaterials } from './materials';
 
-const faderTargets = [
-  ['in', '[data-testid="scrubber-handle-in"]'],
-  ['out', '[data-testid="scrubber-handle-out"]'],
-] as const;
-
 const KNOB_POOL_SIZE = 8;
 const BUTTON_POOL_SIZE = 112;
-const LIGHT_KEY_SIDE_COLOR = 0xc6c3ba;
+const LIGHT_KEY_SIDE_COLOR = 0xd4d0c7;
 
 const BUTTON_SELECTOR = [
   '.topbar button',
@@ -43,6 +38,14 @@ const BUTTON_EXCLUDE = [
   '.stage-drop-hero',
   '.te-btn-ghost',
   '.fullscreen-controls button',
+  '.sequence-trim-handle',
+  '.sequence-trim-bridge *',
+  '.sequence-tape *',
+  '.sequence-scrub *',
+  '.scrubber-track *',
+  '.scrubber-handle',
+  '.scrubber-handle-in',
+  '.scrubber-handle-out',
 ].join(', ');
 
 function createKnobLatheGeometry() {
@@ -63,7 +66,35 @@ function createKnobLatheGeometry() {
 }
 
 function createUnitKeycapGeometry() {
-  const r = 0.14;
+  const r = 0.15;
+  const h = 0.47;
+  const shape = new THREE.Shape();
+  shape.moveTo(-h + r, -h);
+  shape.lineTo(h - r, -h);
+  shape.quadraticCurveTo(h, -h, h, -h + r);
+  shape.lineTo(h, h - r);
+  shape.quadraticCurveTo(h, h, h - r, h);
+  shape.lineTo(-h + r, h);
+  shape.quadraticCurveTo(-h, h, -h, h - r);
+  shape.lineTo(-h, -h + r);
+  shape.quadraticCurveTo(-h, -h, -h + r, -h);
+
+  // Normalized to [0, 1] depth with smooth top/bottom chamfered bevels
+  const bevelThickness = 0.12;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 1 - bevelThickness * 2,
+    bevelEnabled: true,
+    bevelThickness,
+    bevelSize: 0.03,
+    bevelSegments: 3,
+    curveSegments: 8,
+  });
+  geo.translate(0, 0, bevelThickness);
+  return geo;
+}
+
+function createUnitWellGeometry() {
+  const r = 0.16;
   const h = 0.5;
   const shape = new THREE.Shape();
   shape.moveTo(-h + r, -h);
@@ -108,9 +139,9 @@ function pointerToneColor(tone: string | null, dark: boolean) {
 }
 
 function resolveButtonSideColor(element: HTMLElement, dark: boolean) {
-  if (element.matches('.te-btn-accent')) return dark ? 0x8b9096 : 0xcc4414;
+  if (element.matches('.te-btn-accent')) return dark ? 0x8f96a0 : 0xc8481d;
   if (element.matches('.te-btn-dark, .mod-key.on, .clip-pill.active, [aria-selected="true"], .seg-btn.active, .tab-btn.active')) {
-    return dark ? 0x16181c : 0x24262b;
+    return dark ? 0x16181c : 0x26282c;
   }
   return dark ? 0x353940 : LIGHT_KEY_SIDE_COLOR;
 }
@@ -122,25 +153,42 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
   const buttonOffsets = new WeakMap<HTMLElement, { x: string; y: string }>();
 
   const unitCapGeometry = createUnitKeycapGeometry();
+  const unitWellGeometry = createUnitWellGeometry();
   const knobGeometry = createKnobLatheGeometry();
   const pointerGeometry = new THREE.BoxGeometry(2.6, 1, 1.3);
-  const faderGeometry = new RoundedBoxGeometry(1, 1, 1, 2, 0.16);
-  const faderRidgeGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const faderGeometry = new RoundedBoxGeometry(1, 1, 1, 3, 0.18);
   const bezelBarGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const screenGlassGeometry = new THREE.PlaneGeometry(1, 1);
 
-  const buttonSideMaterial = new THREE.MeshStandardMaterial({
+  const buttonSideMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.64,
-    metalness: 0.06,
+    roughness: 0.72,
+    metalness: 0.03,
+    clearcoat: 0,
   });
+  const buttonWellMaterial = new THREE.MeshStandardMaterial({
+    color: 0xc7c3b9,
+    roughness: 0.9,
+    metalness: 0.0,
+    envMapIntensity: 0.05,
+  });
+
+  const buttonWells = new THREE.InstancedMesh(
+    unitWellGeometry,
+    [materials.face, buttonWellMaterial],
+    BUTTON_POOL_SIZE,
+  );
+  buttonWells.count = 0;
+
   const buttonCaps = new THREE.InstancedMesh(
     unitCapGeometry,
     [materials.face, buttonSideMaterial],
     BUTTON_POOL_SIZE,
   );
   buttonCaps.castShadow = true;
+  buttonCaps.receiveShadow = true;
   buttonCaps.count = 0;
-  group.add(buttonCaps);
+  group.add(buttonWells, buttonCaps);
 
   const knobPool = Array.from({ length: KNOB_POOL_SIZE }, () => {
     const knobGroup = new THREE.Group();
@@ -159,25 +207,16 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
     return { group: knobGroup, cap, pointer };
   });
 
-  const faders = faderTargets.map(([name, selector]) => {
-    const faderGroup = new THREE.Group();
-    const body = new THREE.Mesh(
-      faderGeometry,
-      new THREE.MeshStandardMaterial({ roughness: 0.56, metalness: 0.06 }),
-    );
-    body.castShadow = true;
-    const ridge = new THREE.Mesh(faderRidgeGeometry, materials.orange);
-    faderGroup.add(body, ridge);
-    faderGroup.visible = false;
-    group.add(faderGroup);
-    return { name, selector, group: faderGroup, body, ridge };
-  });
-
   const modifierFader = new THREE.Group();
   const modifierCap = new THREE.Group();
-  const grooveMaterial = new THREE.MeshStandardMaterial({ color: 0x16191b, roughness: 0.72 });
+  const grooveMaterial = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.78, metalness: 0.14 });
   const modifierRail = new THREE.Mesh(faderGeometry, grooveMaterial);
-  const modifierDarkMaterial = new THREE.MeshStandardMaterial({ color: 0x363b40, roughness: 0.55 });
+  const modifierDarkMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x353940,
+    roughness: 0.38,
+    metalness: 0.42,
+    clearcoat: 0.12,
+  });
   const modifierLightSide = buttonSideMaterial.clone();
   modifierLightSide.color.set(LIGHT_KEY_SIDE_COLOR);
   const modifierBody = new THREE.Mesh(faderGeometry, modifierDarkMaterial);
@@ -189,8 +228,8 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
   modifierLightBody.position.z = -0.75;
   modifierLightBody.castShadow = true;
   const modifierMarker = new THREE.Mesh(faderGeometry, materials.orange);
-  modifierMarker.scale.set(2, 13, 0.7);
-  modifierMarker.position.z = 6.8;
+  modifierMarker.scale.set(2.1, 13.5, 0.8);
+  modifierMarker.position.z = 6.85;
   const modifierGrips = new THREE.Group();
   for (const offset of [-8, -4, 4, 8]) {
     const ridge = new THREE.Mesh(faderGeometry, grooveMaterial);
@@ -204,21 +243,26 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
   group.add(modifierFader);
   let modeledFader: HTMLElement | null = null;
 
-  const bezelMaterial = new THREE.MeshStandardMaterial({
-    color: 0x1b1d20,
-    roughness: 0.62,
-    metalness: 0.18,
+  const bezelMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x1d2026,
+    roughness: 0.36,
+    metalness: 0.44,
+    clearcoat: 0.16,
+    clearcoatRoughness: 0.28,
   });
   const bezels = Array.from({ length: 4 }, () => {
     const frame = new THREE.Group();
     const bars = Array.from({ length: 4 }, () => new THREE.Mesh(bezelBarGeometry, bezelMaterial));
-    frame.add(...bars);
+    const glass = new THREE.Mesh(screenGlassGeometry, materials.screenGlass);
+    glass.visible = false;
+    frame.add(...bars, glass);
     frame.visible = false;
     group.add(frame);
-    return { frame, bars, element: null as HTMLElement | null };
+    return { frame, bars, glass, element: null as HTMLElement | null };
   });
 
   const btnMatrix = new THREE.Matrix4();
+  const wellMatrix = new THREE.Matrix4();
   const btnColor = new THREE.Color();
   const btnPos = new THREE.Vector3();
   const btnScale = new THREE.Vector3();
@@ -317,24 +361,6 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         knobPool[i].group.visible = false;
       }
 
-      for (const fader of faders) {
-        const element = shell.querySelector<HTMLElement>(fader.selector);
-        const w = element?.offsetWidth ?? 0;
-        const h = element?.offsetHeight ?? 0;
-        const loc = element ? facePosition(element, shell) : { x: 0, y: 0 };
-        const show = Boolean(element && w && h && isInsideClip(element, shell, loc, w, h));
-        fader.group.visible = show;
-        if (!element || !show) continue;
-        nextSolids.add(element);
-        const thickness = 8.5;
-        fader.group.position.set(loc.x + w / 2 - shellWidth / 2, shellHeight / 2 - loc.y - h / 2, 0);
-        fader.body.scale.set(Math.max(w, 11), Math.max(h, 22), thickness);
-        fader.body.position.z = thickness / 2 - 0.8;
-        fader.body.material.color.set(dark ? 0x2d3036 : 0xe4e2da);
-        fader.ridge.scale.set(2.2, Math.max(h, 22) * 0.56, 1.4);
-        fader.ridge.position.z = thickness - 0.65;
-      }
-
       const faderElement = shell.querySelector<HTMLElement>('.fx-modifier-fader');
       const track = faderElement?.querySelector<HTMLElement>('.fx-fader-track');
       const cap = track?.querySelector<HTMLElement>('.fx-fader-cap');
@@ -355,7 +381,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
           modifierGrips.visible = dark;
           modifierFader.position.set(loc.x - shellWidth / 2, shellHeight / 2 - loc.y - trackH / 2, 0);
           modifierRail.position.set(trackW / 2, 0, 0);
-          modifierRail.scale.set(trackW + 4, trackH, 1.2);
+          modifierRail.scale.set(trackW + 4, trackH, 1.3);
           modifierCap.position.x = cap.offsetLeft + cap.offsetWidth / 2;
           if (!dark) {
             const depth = modifierLightBody.position.z + modifierLightBody.scale.z;
@@ -371,6 +397,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
       }
       const nextFader = modifierFader.visible ? faderElement : null;
 
+      buttonWellMaterial.color.set(dark ? 0x101112 : 0xc7c3b9);
       const candidates = shell.querySelectorAll<HTMLElement>(BUTTON_SELECTOR);
       let btnCount = 0;
       for (const element of candidates) {
@@ -384,11 +411,18 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         if (!isInsideClip(element, shell, loc, w, h) || coveredByMenu(loc, w, h)) continue;
 
         const pressed = element.matches(':active, .mod-key.on, [aria-pressed="true"]');
-        const thickness = pressed ? 2.4 : 5.4;
+        const thickness = pressed ? 2.4 : 7.0;
         const bx = loc.x + w / 2 - shellWidth / 2;
         const by = shellHeight / 2 - loc.y - h / 2;
 
-        btnPos.set(bx, by, -0.4);
+        // Subtle recessed grid well outline at key base
+        btnPos.set(bx, by, -0.35);
+        btnScale.set(w + 2.0, h + 2.0, 0.7);
+        wellMatrix.compose(btnPos, identityQuat, btnScale);
+        buttonWells.setMatrixAt(btnCount, wellMatrix);
+
+        // Beveled 3D keycap body
+        btnPos.set(bx, by, -0.35);
         btnScale.set(w, h, thickness);
         btnMatrix.compose(btnPos, identityQuat, btnScale);
         buttonCaps.setMatrixAt(btnCount, btnMatrix);
@@ -396,7 +430,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         buttonCaps.setColorAt(btnCount, btnColor);
         btnCount++;
 
-        const ratio = (thickness - 0.4) / Math.max(100, cz - thickness);
+        const ratio = (thickness - 0.35) / Math.max(100, cz - thickness);
         const nextX = `${(ratio * (bx - cameraLocal.x)).toFixed(2)}px`;
         const nextY = `${(-ratio * (by - cameraLocal.y)).toFixed(2)}px`;
         const prev = buttonOffsets.get(element);
@@ -406,13 +440,16 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         }
         nextButtons.add(element);
       }
+      buttonWells.count = btnCount;
+      buttonWells.instanceMatrix.needsUpdate = true;
       buttonCaps.count = btnCount;
       buttonCaps.instanceMatrix.needsUpdate = true;
       if (buttonCaps.instanceColor) buttonCaps.instanceColor.needsUpdate = true;
 
       const displays = shell.querySelectorAll<HTMLElement>('.screen-bezel, .fx-encoder-readout');
-      bezelMaterial.color.set(dark ? 0x1b1e23 : 0x232529);
-      bezelMaterial.roughness = dark ? 0.38 : 0.62;
+      bezelMaterial.color.set(dark ? 0x14171c : 0x08090a);
+      bezelMaterial.roughness = dark ? 0.3 : 0.25;
+      bezelMaterial.metalness = dark ? 0.28 : 0.15;
       for (const [index, bezel] of bezels.entries()) {
         const display = displays[index];
         const w = display?.offsetWidth ?? 0;
@@ -426,8 +463,8 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         bezel.frame.visible = Boolean(show);
         if (!show) continue;
         const monitor = display.classList.contains('screen-bezel');
-        const rim = monitor ? 4.5 : 1.4;
-        const depth = monitor ? 3.8 : 0.8;
+        const rim = monitor ? 4.5 : 1.5;
+        const depth = monitor ? 4.0 : 1.0;
         bezel.frame.position.set(loc.x + w / 2 - shellWidth / 2, shellHeight / 2 - loc.y - h / 2, monitor ? depth / 2 - 0.6 : 0);
         const [top, bottom, left, right] = bezel.bars;
         top.scale.set(w, rim, depth);
@@ -438,6 +475,11 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         left.position.set(-(w - rim) / 2, 0, 0);
         right.scale.set(rim, h - rim * 2, depth);
         right.position.set((w - rim) / 2, 0, 0);
+
+        // View-dependent satin anti-glare OLED glass reflection on both primary monitor & mini FX readouts
+        bezel.glass.visible = true;
+        bezel.glass.scale.set(Math.max(1, w - rim * 2), Math.max(1, h - rim * 2), 1);
+        bezel.glass.position.set(0, 0, monitor ? depth / 2 - 0.15 : depth / 2 + 0.15);
       }
 
       // --- Phase 2: Batched DOM writes (no layout reads) ---
@@ -468,6 +510,7 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
       modeledFader?.removeAttribute('data-3d-fader');
       for (const bezel of bezels) bezel.element?.removeAttribute('data-3d-display');
       buttonSideMaterial.dispose();
+      buttonWellMaterial.dispose();
       modifierDarkMaterial.dispose();
       modifierLightSide.dispose();
       grooveMaterial.dispose();
@@ -475,13 +518,10 @@ export function createFrontControls(shell: HTMLElement, materials: WorkstationMa
         slot.cap.material.dispose();
         slot.pointer.material.dispose();
       }
-      for (const fader of faders) {
-        fader.body.material.dispose();
-      }
       bezelMaterial.dispose();
       for (const geo of [
-        unitCapGeometry, knobGeometry, pointerGeometry,
-        faderGeometry, faderRidgeGeometry, bezelBarGeometry,
+        unitCapGeometry, unitWellGeometry, knobGeometry, pointerGeometry,
+        faderGeometry, bezelBarGeometry, screenGlassGeometry,
       ]) {
         geo.dispose();
       }

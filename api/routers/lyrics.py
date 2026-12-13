@@ -54,6 +54,12 @@ def fetch_single_lyrics(index: int):
                 raise HTTPException(status_code=409, detail="曲目的歌词已更新")
             if song.netease_id and not latest_song.netease_id:
                 latest_song.netease_id = song.netease_id
+            if song.cover_url and not latest_song.cover_url:
+                latest_song.cover_url = song.cover_url
+            if song.cover_path and not latest_song.cover_path:
+                latest_song.cover_path = song.cover_path
+            if song.palette is not None and latest_song.palette is None:
+                latest_song.palette = song.palette
             if song.lyrics_path:
                 latest_song.lyrics_path = song.lyrics_path
             schema.save_playlist(latest, settings.playlist_file)

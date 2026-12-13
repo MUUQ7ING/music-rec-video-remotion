@@ -7,38 +7,38 @@
 :root,
 [data-theme="light"] {
   --studio-island-reserve: 56px;
-  /* Light Theme: Warm Matte Ceramic Dynamic Island (matches MRV-02 chassis) */
-  --dock-bg: linear-gradient(180deg, #f3f1eb 0%, #e5e2d9 100%);
-  --dock-border: rgba(255, 255, 255, 0.72);
-  --dock-outer-ring: rgba(20, 19, 16, 0.28);
-  --dock-divider: rgba(27, 26, 24, 0.13);
+  /* Light Theme: Warm-Matte Ceramic Floating Island (matches Braun matte MRV-02 chassis) */
+  --dock-bg: linear-gradient(180deg, #f3f1eb 0%, #e7e4dc 100%);
+  --dock-border: rgba(255, 255, 255, 0.78);
+  --dock-outer-ring: rgba(27, 26, 24, 0.24);
+  --dock-divider: rgba(27, 26, 24, 0.12);
   --dock-ink: #1f232e;
-  --dock-ink-dim: #555c6b;
-  --dock-ink-mute: #767d8a;
-  --dock-key-bg: rgba(27, 26, 24, 0.05);
+  --dock-ink-dim: #52555f;
+  --dock-ink-mute: #75777f;
+  --dock-key-bg: rgba(27, 26, 24, 0.045);
   --dock-key-hover: rgba(27, 26, 24, 0.09);
-  --dock-key-border: rgba(27, 26, 24, 0.14);
-  --dock-key-active-bg: #222633;
-  --dock-key-active-ink: #faf9f6;
+  --dock-key-border: rgba(27, 26, 24, 0.13);
+  --dock-key-active-bg: #1f232e;
+  --dock-key-active-ink: #f8f7f3;
   --dock-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 0 rgba(27, 26, 24, 0.08),
+    inset 0 -1px 0 rgba(27, 26, 24, 0.07),
     0 0 0 1px var(--dock-outer-ring),
-    0 12px 30px -6px rgba(0, 0, 0, 0.48),
-    0 3px 8px -2px rgba(0, 0, 0, 0.32);
+    0 12px 30px -6px rgba(0, 0, 0, 0.46),
+    0 3px 8px -2px rgba(0, 0, 0, 0.30);
 
-  --outer-island-border: #bab6aa;
-  --outer-island-border-strong: #9f9b8f;
-  --outer-island-highlight: rgba(255, 255, 255, 0.82);
-  --outer-key-bg: linear-gradient(180deg, #f6f5ef, #eceae2);
-  --outer-key-hover: linear-gradient(180deg, #fbfaf6, #f2f0e8);
-  --outer-dialog-bg: #ebe9e1;
-  --outer-dialog-head: #e2dfd6;
-  --outer-dialog-surface: #f5f4ee;
+  --outer-island-border: #c4c0b6;
+  --outer-island-border-strong: #a7a399;
+  --outer-island-highlight: rgba(255, 255, 255, 0.84);
+  --outer-key-bg: linear-gradient(180deg, #f7f6f1, #ece9e1);
+  --outer-key-hover: linear-gradient(180deg, #fbfaf7, #f2f0e9);
+  --outer-dialog-bg: #ebe9e2;
+  --outer-dialog-head: #e3e0d8;
+  --outer-dialog-surface: #f6f5f0;
   --outer-dialog-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    0 2px 0 rgba(0, 0, 0, 0.28),
-    0 28px 64px -12px rgba(0, 0, 0, 0.62);
+    0 2px 0 rgba(0, 0, 0, 0.26),
+    0 28px 64px -12px rgba(0, 0, 0, 0.60);
 }
 
 [data-theme="dark"] {
@@ -85,12 +85,22 @@
 }
 
 .fx-workbench > .shell {
-  --default-workstation-height: min(clamp(620px, 74dvh, 1040px), calc(100dvh - 78px));
+  --default-workstation-height: min(clamp(620px, 74dvh, 1040px), calc(100dvh - 92px));
   margin-top: max(
     8px,
-    calc((100dvh - var(--studio-island-reserve) - 16px - min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)))) / 2)
+    calc((100dvh - var(--studio-island-reserve) - 26px - min(var(--frame-height), var(--workstation-height, var(--default-workstation-height)))) / 2)
   );
   margin-bottom: 10px;
+}
+
+/* Lock outer viewport & workbench container in 3D mode so wheel scrolling never desyncs DOM vs fixed WebGL */
+:root:has(.shell[data-workstation3d]),
+body:has(.shell[data-workstation3d]),
+#root:has(.shell[data-workstation3d]),
+.fx-workbench:has(> .shell[data-workstation3d]) {
+  overflow: hidden;
+  height: 100dvh;
+  overscroll-behavior: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -145,7 +155,7 @@
 }
 
 .workbench-top-controls[data-view-mode='3d'] {
-  opacity: 0.38;
+  opacity: 0.42;
 }
 
 .workbench-top-controls[data-view-mode='3d']:hover,

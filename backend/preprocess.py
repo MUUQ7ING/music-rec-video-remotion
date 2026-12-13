@@ -20,6 +20,7 @@ import requests
 
 from backend import download as download_mod
 from backend import http_client
+from backend import qq_music as qq_music_mod
 from backend.netease import parse_time_str, search_netease_cover_url
 from backend.schema import PaletteConfig, SongItem
 
@@ -113,8 +114,8 @@ def fetch_netease_cover(
         return None
 
     try:
-        # Request high-res square image from NetEase CDN
-        dl_url = f"{cover_url}?param={size}y{size}" if "?" not in cover_url else cover_url
+        # Request high-res square image from NetEase CDN (other hosts like QQ y.gtimg.cn don't use ?param=)
+        dl_url = f"{cover_url}?param={size}y{size}" if ("music.126.net" in cover_url and "?" not in cover_url) else cover_url
         resp = http_client.get(dl_url, headers=NETEASE_HEADERS, timeout=15)
         resp.raise_for_status()
         if getattr(resp, "url", None) and not _is_safe_cover_url(resp.url):
@@ -308,6 +309,70 @@ def extract_cover_palette(cover_path: Path) -> PaletteConfig | None:
         return None
 
 
+def ensure_local_cover(
+    song: SongItem,
+    project_root: Path,
+    *,
+    size: int = 800,
+    force: bool = False,
+    log_fn: Callable[[str], None] | None = None,
+) -> Path | None:
+    """Ensure `song.cover_path` points to a local 1:1 PNG cover in `covers/`, downloading if missing."""
+    log = log_fn or (lambda _msg: None)
+    if not force and song.cover_path:
+        cand = Path(song.cover_path)
+        if not cand.is_absolute():
+            cand = project_root / cand
+        if cand.is_file():
+            if song.palette is None:
+                palette = extract_cover_palette(cand)
+                if palette is not None:
+                    song.palette = palette
+            return cand
+
+    qq_id = (song.qq_music_id or "").strip()
+    if qq_id and not song.cover_url:
+        try:
+            match = qq_music_mod.get_song(qq_id)
+            if match and match.get("cover_url"):
+                song.cover_url = match["cover_url"]
+        except Exception as exc:
+            log(f"[QQ 音乐封面] {exc}")
+
+    base_slug = download_mod.song_media_stem(song)
+    cover_out = project_root / "covers" / f"{base_slug}.png"
+    res_cover = (
+        fetch_netease_cover(song, cover_out, size=size, force=force)
+        if (song.cover_url or not qq_id)
+        else None
+    )
+    if res_cover is None and not qq_id:
+        query = f"{song.title} {song.artist}".strip()
+        if query:
+            try:
+                for match in qq_music_mod.search_songs(query):
+                    fallback_url = (match.get("cover_url") or "").strip()
+                    if fallback_url:
+                        song.cover_url = fallback_url
+                        res_cover = fetch_netease_cover(song, cover_out, size=size, force=force)
+                        if res_cover and res_cover.is_file():
+                            log(f"[INFO] 网易云封面不可用，已用 QQ 音乐封面兜底: {song.title}")
+                            break
+            except Exception as exc:
+                log(f"[QQ 音乐封面兜底] {exc}")
+    if res_cover and res_cover.is_file():
+        try:
+            song.cover_path = res_cover.relative_to(project_root).as_posix()
+        except ValueError:
+            song.cover_path = str(res_cover)
+        if force or song.palette is None:
+            palette = extract_cover_palette(res_cover)
+            if palette is not None:
+                song.palette = palette
+        return res_cover
+    return None
+
+
 def preprocess_song(
     song: SongItem,
     project_root: Path,
@@ -319,29 +384,19 @@ def preprocess_song(
     Returns (cover_updated, audio_normalized).
     """
     log = log_fn or (lambda _msg: None)
-    base_slug = download_mod.song_media_stem(song)
-    cover_out = project_root / "covers" / f"{base_slug}.png"
     norm_out = project_root / "processed" / normalized_video_name(song)
 
+    prev_cover = song.cover_path
     cover_ok = False
     if force or not song.cover_path or not (project_root / song.cover_path).is_file():
-        res_cover = fetch_netease_cover(song, cover_out, force=force)
+        res_cover = ensure_local_cover(song, project_root, size=600, force=force, log_fn=log)
         if res_cover:
-            song.cover_path = cover_out.relative_to(project_root).as_posix()
-            cover_ok = True
+            cover_ok = force or (song.cover_path != prev_cover)
             log(f"✓ 网易云官方封面已下载 (1:1): {song.cover_path}")
         else:
             log(f"✗ 未在网易云匹配到封面（可后续手动指定）: {song.title}")
-
-    if song.cover_path and (force or song.palette is None):
-        resolved_cover = (
-            Path(song.cover_path)
-            if Path(song.cover_path).is_absolute()
-            else (project_root / song.cover_path)
-        )
-        palette = extract_cover_palette(resolved_cover)
-        if palette is not None:
-            song.palette = palette
+    elif song.palette is None:
+        ensure_local_cover(song, project_root, size=600, force=False, log_fn=log)
 
     raw_rel = song.file_path.strip()
     if not raw_rel:

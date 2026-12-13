@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { CHASSIS_DEPTH, createChassis, FLOOR_Z } from './chassis';
 import { createFrontControls } from './controls';
-import { facePosition, layoutPosition, workstationProjections } from './coordinates';
+import { facePosition, viewportOrigin, workstationProjections } from './coordinates';
 import { createSideHardware } from './hardware';
-import { createWorkstationMaterials, setupStudioLighting } from './materials';
+import { createContactShadowTexture, createWorkstationMaterials, setupStudioLighting } from './materials';
 
 export type WorkstationPose = { yaw: number; pitch: number; zoom: number; x: number; y: number };
-export const initialPose: WorkstationPose = { yaw: -28, pitch: 15, zoom: 1, x: 0, y: 0 };
+export const initialPose: WorkstationPose = { yaw: -24, pitch: 14, zoom: 1, x: 0, y: 0 };
 
 interface ProjectionScratch {
   viewport: THREE.Matrix4;
@@ -24,7 +24,7 @@ function updateProjection(
   height: number,
   scratch: ProjectionScratch,
 ) {
-  const origin = layoutPosition(shell);
+  const origin = viewportOrigin(shell);
   scratch.viewport.set(
     width / 2, 0, 0, width / 2,
     0, -height / 2, 0, height / 2,
@@ -76,7 +76,7 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(34, 1, 1, 6000);
+  const camera = new THREE.PerspectiveCamera(26, 1, 1, 9000);
   const body = new THREE.Group();
   scene.add(body);
 
@@ -88,12 +88,23 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
   const controls = createFrontControls(shell, materials);
 
   const floorGeometry = new THREE.PlaneGeometry(1, 1);
-  const floorMaterial = new THREE.ShadowMaterial({ opacity: 0.24 });
+  const floorMaterial = new THREE.ShadowMaterial({ color: 0x000000, opacity: 0.28 });
   const floor = new THREE.Mesh(floorGeometry, floorMaterial);
   floor.position.z = FLOOR_Z;
   floor.receiveShadow = true;
 
-  body.add(floor, chassis.group, hardware.group, controls.group);
+  const contactTexture = createContactShadowTexture();
+  const contactMaterial = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    map: contactTexture,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+  });
+  const contactShadow = new THREE.Mesh(floorGeometry, contactMaterial);
+  contactShadow.position.z = FLOOR_Z + 0.4;
+
+  body.add(floor, contactShadow, chassis.group, hardware.group, controls.group);
 
   let lastWidth = 0;
   let lastHeight = 0;
@@ -121,7 +132,7 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       const w = shell.offsetWidth;
       const h = shell.offsetHeight;
       if (!w || !h || !width || !height) return;
-      const pixelRatio = Math.min(window.devicePixelRatio, 1.5);
+      const pixelRatio = Math.min(window.devicePixelRatio, 2);
       if (width !== lastViewportWidth || height !== lastViewportHeight || pixelRatio !== lastPixelRatio) {
         renderer.setPixelRatio(pixelRatio);
         renderer.setSize(width, height, false);
@@ -138,7 +149,8 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       if (w !== lastWidth || h !== lastHeight || themeChanged) {
         chassis.rebuild(w, h, dark);
         hardware.layout(w, h);
-        floor.scale.set(w + 320, h + 320, 1);
+        floor.scale.set(w + 360, h + 360, 1);
+        contactShadow.scale.set(w * 1.46, h * 1.46, 1);
         lastWidth = w;
         lastHeight = h;
       }
@@ -146,7 +158,10 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
         lighting.setTheme(dark);
         materials.applyTheme(dark);
         hardware.applyTheme(dark);
-        floorMaterial.opacity = dark ? 0.36 : 0.24;
+        floorMaterial.color.set(0x000000);
+        floorMaterial.opacity = dark ? 0.36 : 0.28;
+        contactMaterial.color.set(0x000000);
+        contactMaterial.opacity = dark ? 0.62 : 0.52;
         lastDark = dark;
       }
 
@@ -211,6 +226,7 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       if (canvas.style.clipPath !== canvasClip) canvas.style.clipPath = canvasClip;
       const showFloor = !moving && facingFront && pose.pitch > -12;
       floor.visible = showFloor;
+      contactShadow.visible = facingFront && pose.pitch > -24;
       lighting.key.shadow.intensity = showFloor ? 1 : 0;
       if (showFloor) {
         const shadowKey = `${width}:${height}:${w}:${h}:${pose.yaw}:${pose.pitch}:${pose.zoom}:${pose.x}:${pose.y}:${dark ? 1 : 0}`;
@@ -233,6 +249,8 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       lighting.dispose();
       floorGeometry.dispose();
       floorMaterial.dispose();
+      contactMaterial.dispose();
+      contactTexture.dispose();
       renderer.dispose();
     },
   };

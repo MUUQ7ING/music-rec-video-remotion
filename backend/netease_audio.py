@@ -30,6 +30,7 @@ from backend import netease_auth as netease_auth_mod
 from backend import qq_music as qq_music_mod
 from backend.download import RAW_DIR, to_relative_path
 from backend.netease import search_netease_song_id
+from backend import preprocess as preprocess_mod
 from backend.preprocess import fetch_netease_cover, find_ffmpeg
 from backend.schema import DEFAULT_PLAYLIST_PATH, SongItem, load_playlist, save_playlist
 
@@ -662,36 +663,23 @@ def download_netease_for_song(
     )
     song.audio_path = to_relative_path(str(audio_path), str(base_dir))
 
+    cover_path = preprocess_mod.ensure_local_cover(
+        song,
+        base_dir,
+        size=800,
+        force=False,
+        log_fn=log,
+    )
+
     result = {
         "song_id": song_id,
         "quality": actual_quality,
         "audio_path": song.audio_path,
+        "cover_path": song.cover_path,
         "video_path": "",
     }
 
     if mode == "video":
-        existing_cover: Path | None = None
-        if song.cover_path:
-            cand = Path(song.cover_path)
-            if not cand.is_absolute():
-                cand = base_dir / cand
-            if cand.is_file():
-                existing_cover = cand
-
-        cover_path = existing_cover
-        if cover_path is None:
-            cover_file = base_dir / "covers" / f"{stem}.png"
-            if qq_id and not song.cover_url:
-                try:
-                    match = qq_music_mod.get_song(qq_id)
-                    if match:
-                        song.cover_url = match["cover_url"]
-                except RuntimeError as exc:
-                    log(f"[QQ 音乐封面] {exc}")
-            cover_path = fetch_netease_cover(song, cover_file, size=800, force=False) if song.cover_url or not qq_id else None
-            if cover_path and cover_path.is_file():
-                song.cover_path = to_relative_path(str(cover_path), str(base_dir))
-
         raw_mp4 = base_dir / "raw" / f"{stem}_cover.mp4"
         compose_cover_video(
             audio_path=audio_path,

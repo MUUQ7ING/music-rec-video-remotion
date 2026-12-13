@@ -18,6 +18,15 @@ export function layoutPosition(element: HTMLElement, boundary?: HTMLElement): Po
   return { x, y };
 }
 
+export function viewportOrigin(element: HTMLElement): Point {
+  const point = layoutPosition(element);
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    point.x -= parent.scrollLeft;
+    point.y -= parent.scrollTop;
+  }
+  return point;
+}
+
 export function facePosition(element: HTMLElement, shell: HTMLElement): Point {
   const point = layoutPosition(element, shell);
   for (let parent = element.parentElement; parent && parent !== shell; parent = parent.parentElement) {

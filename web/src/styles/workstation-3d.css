@@ -125,6 +125,15 @@
 #root:has(.shell[data-workstation3d]) .workbench-surface::before,
 #root:has(.shell[data-workstation3d]) .workbench-surface::after { display: none; }
 
+:root:has(.shell[data-workstation3d]),
+body:has(.shell[data-workstation3d]),
+#root:has(.shell[data-workstation3d]),
+.fx-workbench:has(> .shell[data-workstation3d]) {
+  overflow: hidden;
+  height: 100dvh;
+  overscroll-behavior: none;
+}
+
 .shell[data-workstation3d] :is(.scrubber-track, .sequence-scrub) { touch-action: none; }
 
 .shell[data-workstation3d] [data-3d-solid] {
