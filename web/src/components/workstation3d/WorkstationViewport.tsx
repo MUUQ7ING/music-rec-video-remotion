@@ -7,16 +7,22 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
   onFailure: () => void;
   resetRef?: RefObject<() => void>;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasHostRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const internalResetRef = useRef<() => void>(() => {});
   const activeResetRef = resetRef ?? internalResetRef;
 
   useLayoutEffect(() => {
     const shell = shellRef.current;
-    const canvas = canvasRef.current;
+    const canvasHost = canvasHostRef.current;
     const surface = surfaceRef.current;
-    if (!shell || !canvas || !surface) return;
+    if (!shell || !canvasHost || !surface) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'workstation-model';
+    canvas.dataset.testid = 'workstation-model';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvasHost.replaceChildren(canvas);
 
     // Reset outer document/container scroll on 3D mount so viewport coordinates start aligned
     window.scrollTo(0, 0);
@@ -25,10 +31,16 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
       if (parent.scrollLeft) parent.scrollLeft = 0;
     }
 
+    const listeners = new AbortController();
+    const { signal } = listeners;
     let scene;
     try {
-      scene = createWorkstationScene(canvas, shell, () => invalidate());
+      scene = createWorkstationScene(canvas, shell, () => {
+        if (!signal.aborted) invalidate();
+      });
     } catch {
+      listeners.abort();
+      canvas.remove();
       onFailure();
       return;
     }
@@ -43,8 +55,6 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
       from: typeof pose;
       to: typeof pose;
     } | null = null;
-    const listeners = new AbortController();
-    const { signal } = listeners;
     const invalidate = () => {
       if (frame || failed || signal.aborted) return;
       frame = requestAnimationFrame(now => {
@@ -108,7 +118,11 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
       event.stopPropagation();
       event.currentTarget.focus({ preventScroll: true });
       drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, pan: event.shiftKey, target: event.currentTarget };
-      drag.target.setPointerCapture(event.pointerId);
+      try {
+        drag.target.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events may not hold an active pointer capture id
+      }
       surface.dataset.dragging = '';
       shell.dataset.workstationOrbiting = '';
     };
@@ -126,7 +140,15 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
     };
     const finish = (event: PointerEvent) => {
       if (drag?.pointer !== event.pointerId) return;
+      const target = drag.target;
       drag = undefined;
+      if (target.hasPointerCapture?.(event.pointerId)) {
+        try {
+          target.releasePointerCapture(event.pointerId);
+        } catch {
+          // Ignore if capture was already released
+        }
+      }
       delete surface.dataset.dragging;
       delete shell.dataset.workstationOrbiting;
       invalidate();
@@ -146,6 +168,7 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
     };
     const contextLost = (event: Event) => {
       event.preventDefault();
+      if (signal.aborted) return;
       failed = true;
       onFailure();
     };
@@ -154,6 +177,8 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
       if (!handle) continue;
       handle.addEventListener('pointerdown', start, { capture: true, signal });
       handle.addEventListener('pointermove', move, { capture: true, signal });
+      handle.addEventListener('pointerup', finish, { capture: true, signal });
+      handle.addEventListener('pointercancel', finish, { capture: true, signal });
       handle.addEventListener('lostpointercapture', finish, { signal });
       handle.addEventListener('wheel', zoom, { passive: false, signal });
       handle.addEventListener('keydown', keyboard, { capture: true, signal });
@@ -163,12 +188,19 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
       if (event.target instanceof Element && event.target.closest(ignoredPlaybackSubtree)) return;
       invalidate();
     };
+    const onWindowPointerEnd = (event: PointerEvent) => {
+      if (drag?.pointer === event.pointerId) {
+        finish(event);
+        return;
+      }
+      invalidate();
+    };
     canvas.addEventListener('webglcontextlost', contextLost, { signal });
     window.addEventListener('resize', invalidate, { signal });
     window.addEventListener('scroll', onScroll, { capture: true, passive: true, signal });
     shell.addEventListener('pointerdown', invalidate, { capture: true, signal });
-    window.addEventListener('pointerup', invalidate, { signal });
-    window.addEventListener('pointercancel', invalidate, { signal });
+    window.addEventListener('pointerup', onWindowPointerEnd, { signal });
+    window.addEventListener('pointercancel', onWindowPointerEnd, { signal });
     shell.addEventListener('keydown', invalidate, { signal });
     shell.addEventListener('keyup', invalidate, { signal });
     const resize = new ResizeObserver(invalidate);
@@ -195,6 +227,8 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
 
     return () => {
       cancelAnimationFrame(frame);
+      frame = 0;
+      activeResetRef.current = () => {};
       listeners.abort();
       resize.disconnect();
       changes.disconnect();
@@ -202,14 +236,17 @@ export default function WorkstationViewport({ shellRef, onReady, onFailure, rese
       delete shell.dataset.workstationOrbiting;
       delete shell.dataset.workstationBackside;
       scene.dispose();
+      canvas.width = 0;
+      canvas.height = 0;
+      canvas.remove();
     };
-  }, [shellRef, onReady, onFailure]);
+  }, [shellRef, onReady, onFailure, activeResetRef]);
 
   return (
     <>
       <div ref={surfaceRef} className="workstation-orbit-surface" data-testid="workstation-orbit"
         role="group" tabIndex={0} aria-label="旋转 3D 工作台，按 Home 回到正面" />
-      <canvas ref={canvasRef} className="workstation-model" data-testid="workstation-model" aria-hidden="true" />
+      <div ref={canvasHostRef} style={{ display: 'contents' }} aria-hidden="true" />
     </>
   );
 }

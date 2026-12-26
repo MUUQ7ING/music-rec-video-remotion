@@ -20,6 +20,15 @@ export interface WorkstationMaterials {
   dispose: () => void;
 }
 
+function disposeCanvasTexture(texture: THREE.Texture) {
+  const image = texture.image;
+  texture.dispose();
+  if (typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement) {
+    image.width = 0;
+    image.height = 0;
+  }
+}
+
 function createAnodizedGrainTexture() {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -98,23 +107,28 @@ export function createContactShadowTexture() {
     ];
     for (const layer of layers) {
       ctx.save();
-      ctx.filter = `blur(${layer.blur}px)`;
-      ctx.fillStyle = `rgba(255, 255, 255, ${layer.alpha})`;
       const x = layer.inset;
       const y = layer.inset;
       const w = size - layer.inset * 2;
       const h = size - layer.inset * 2;
       const r = layer.radius;
+      // Offscreen shadow projection works identically across WebKit (WKWebView/Safari) and Chromium
+      const offset = size * 2;
+      ctx.shadowOffsetX = offset;
+      ctx.shadowOffsetY = 0;
+      ctx.shadowBlur = layer.blur * 1.35;
+      ctx.shadowColor = `rgba(255, 255, 255, ${layer.alpha})`;
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + w - r, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-      ctx.lineTo(x + w, y + h - r);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      ctx.lineTo(x + r, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-      ctx.lineTo(x, y + r);
-      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.moveTo(x - offset + r, y);
+      ctx.lineTo(x - offset + w - r, y);
+      ctx.quadraticCurveTo(x - offset + w, y, x - offset + w, y + r);
+      ctx.lineTo(x - offset + w, y + h - r);
+      ctx.quadraticCurveTo(x - offset + w, y + h, x - offset + w - r, y + h);
+      ctx.lineTo(x - offset + r, y + h);
+      ctx.quadraticCurveTo(x - offset, y + h, x - offset, y + h - r);
+      ctx.lineTo(x - offset, y + r);
+      ctx.quadraticCurveTo(x - offset, y, x - offset + r, y);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -204,7 +218,7 @@ export function setupStudioLighting(renderer: THREE.WebGLRenderer, scene: THREE.
     near: 1,
     far: 3600,
   });
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1024, 1024);
   key.shadow.bias = -0.00004;
   key.shadow.normalBias = 1.4;
   key.shadow.radius = 4.2;
@@ -235,8 +249,18 @@ export function setupStudioLighting(renderer: THREE.WebGLRenderer, scene: THREE.
     },
     dispose() {
       key.shadow.dispose();
+      if (key.shadow.map) {
+        key.shadow.map.dispose();
+        key.shadow.map = null;
+      }
       envTarget.dispose();
       scene.environment = null;
+      scene.remove(hemi, key, rim, fill, backKey);
+      hemi.dispose();
+      key.dispose();
+      rim.dispose();
+      fill.dispose();
+      backKey.dispose();
     },
   };
 }
@@ -490,8 +514,8 @@ export function createWorkstationMaterials(): WorkstationMaterials {
       screenGlass.uniforms.uTint.value.set(dark ? 0xe6edf8 : 0xf6f7f9);
     },
     dispose() {
-      grain.dispose();
-      knurl.dispose();
+      disposeCanvasTexture(grain);
+      disposeCanvasTexture(knurl);
       for (const material of all) material.dispose();
     },
   };

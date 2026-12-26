@@ -49,30 +49,23 @@
   transition: background-color 420ms ease, opacity 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Dynamic Album-Cover OR Custom Dual-Tone Ambient Desk Glow */
+/* Dynamic Album-Cover OR Custom Dual-Tone Ambient Desk Glow (pre-baked 80x80 texture, zero live blur/blend FBO) */
 .workbench-ambient-glow {
   position: absolute;
-  inset: -14%;
+  inset: 0;
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;
-  filter:
-    blur(var(--backdrop-blur, 110px))
-    saturate(var(--backdrop-saturate, 145%))
-    brightness(var(--backdrop-brightness, 95%));
   opacity: 0;
-  mix-blend-mode: screen;
-  transform: scale(1.12);
-  transition: opacity 500ms cubic-bezier(0.16, 1, 0.3, 1), background-image 500ms ease, filter 180ms ease;
-  will-change: opacity, filter;
+  transition: opacity 500ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .workbench-ambient-glow[data-active='true'] {
-  opacity: var(--backdrop-opacity, 0.28);
+  opacity: min(0.82, calc(var(--backdrop-opacity, 0.28) * 1.06));
 }
 
 .workbench-surface[data-view-mode='3d'] .workbench-ambient-glow[data-active='true'] {
-  opacity: calc(var(--backdrop-opacity, 0.28) * 0.65);
+  opacity: min(0.65, calc(var(--backdrop-opacity, 0.28) * 0.70));
 }
 
 /* Adjustable Precision Cutting-Mat Dot Grid Layer */

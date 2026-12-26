@@ -11,7 +11,13 @@ export function ControlTooltip() {
     const close = () => {
       if (!current) return;
       current = undefined;
-      tooltip.hidePopover();
+      if (tooltip.matches(':popover-open')) {
+        try {
+          tooltip.hidePopover();
+        } catch {
+          // ignore WebKit InvalidStateError
+        }
+      }
     };
 
     const open = (target: EventTarget | null) => {
@@ -27,7 +33,13 @@ export function ControlTooltip() {
 
       current = control;
       tooltip.textContent = label;
-      tooltip.showPopover();
+      if (!tooltip.matches(':popover-open')) {
+        try {
+          tooltip.showPopover();
+        } catch {
+          // ignore WebKit InvalidStateError
+        }
+      }
       const rect = control.getBoundingClientRect();
       const { offsetWidth: width, offsetHeight: height } = tooltip;
       const gap = 8;

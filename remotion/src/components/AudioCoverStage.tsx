@@ -1,14 +1,22 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   AbsoluteFill,
   Img,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import { useWindowedAudioData, visualizeAudio } from '@remotion/media-utils';
+import {
+  useWindowedAudioData,
+  type MediaUtilsAudioData,
+} from '@remotion/media-utils';
 import { defaultVisualParams, type ResolvedVisualParams } from '../utils/visualParams';
 import { canDecodeAudioUrl } from '../utils/audioSources';
-import { useAudioAnalysisContext } from '../utils/audioAnalysisContext';
+import {
+  COMPACT_PREVIEW_SCALE,
+  createSpectrumGetter,
+  useAudioAnalysisContext,
+  useIsCompactPreview,
+} from '../utils/audioAnalysisContext';
 import { useBeatMap } from '../utils/beatMapContext';
 import {
   beatEnvelope,
@@ -66,6 +74,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
+  const isCompactPreview = useIsCompactPreview();
   const beatMap = useBeatMap();
   const t = frame / fps;
   const useBeatGrid = isBeatGridMode(params.beat_mode);
@@ -138,6 +147,17 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
   const rotX = float3d ? smoothOsc(t * 0.18 + 0.5) * 3.5 * floatFactor : 0;
   const rotY = float3d ? smoothOsc(t * 0.22) * 5 * floatFactor : 0;
   const bgBlurPx = 36 * params.bg_blur / 100;
+  const compactBlurPx = Math.min(20, bgBlurPx * COMPACT_PREVIEW_SCALE);
+  const backdropFilter = isCompactPreview
+    ? compactBlurPx > 0.5
+      ? `blur(${compactBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`
+      : `brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`
+    : `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`;
+  const backdropWillChange = isCompactPreview
+    ? animateBeat
+      ? 'transform'
+      : undefined
+    : 'transform, filter';
   const vinylDeg = t * 24 * params.vinyl_speed / 100;
 
   const coverSize = 605;
@@ -161,9 +181,9 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
           data-testid="audio-stage-mv-backdrop"
           style={{
             transform: bgTransform,
-            filter: `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`,
+            filter: backdropFilter,
             transformOrigin: 'center center',
-            willChange: 'transform, filter',
+            willChange: backdropWillChange,
           }}
         >
           {children}
@@ -173,9 +193,9 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
           data-testid="audio-stage-cover-backdrop"
           style={{
             transform: bgTransform,
-            filter: `blur(${bgBlurPx.toFixed(1)}px) brightness(${bgBrightness.toFixed(3)}) saturate(1.15)`,
+            filter: backdropFilter,
             transformOrigin: 'center center',
-            willChange: 'transform, filter',
+            willChange: backdropWillChange,
           }}
         >
           <Img
@@ -219,7 +239,7 @@ const AudioCoverStageBase: React.FC<StageRenderProps> = ({
           background:
             'radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, rgba(160, 200, 255, 0.14) 45%, rgba(0, 0, 0, 0) 72%)',
           opacity: auraOpacity,
-          filter: 'blur(22px)',
+          filter: isCompactPreview ? undefined : 'blur(22px)',
           pointerEvents: 'none',
         }}
       />
@@ -366,25 +386,58 @@ function computeStageEnergies(frequencies: number[]): {
 const AudioCoverStageWithAudio: React.FC<AudioCoverStageProps> = (props) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const audioSrc = props.audioSrc || '';
   const audioFrame = Math.max(0, frame + Math.round(props.startSec * fps));
 
   const { audioData, dataOffsetInSeconds } = useWindowedAudioData({
-    src: props.audioSrc || '',
+    src: audioSrc,
     frame: audioFrame,
     fps,
     windowInSeconds: 30,
   });
 
+  const cacheRef = useRef<{
+    audioSrc: string;
+    fps: number;
+    audioData: MediaUtilsAudioData | null;
+    dataOffsetInSeconds: number;
+    entries: Map<string, number[]>;
+  }>({
+    audioSrc,
+    fps,
+    audioData,
+    dataOffsetInSeconds,
+    entries: new Map(),
+  });
+
+  if (
+    cacheRef.current.audioSrc !== audioSrc ||
+    cacheRef.current.fps !== fps ||
+    cacheRef.current.audioData !== audioData ||
+    cacheRef.current.dataOffsetInSeconds !== dataOffsetInSeconds
+  ) {
+    cacheRef.current.audioSrc = audioSrc;
+    cacheRef.current.fps = fps;
+    cacheRef.current.audioData = audioData;
+    cacheRef.current.dataOffsetInSeconds = dataOffsetInSeconds;
+    cacheRef.current.entries.clear();
+  }
+
+  const getSpectrum = createSpectrumGetter(
+    audioData,
+    dataOffsetInSeconds,
+    fps,
+    audioFrame,
+    cacheRef.current.entries,
+  );
+
   const energies = audioData
     ? computeStageEnergies(
-        visualizeAudio({
-          fps,
+        getSpectrum({
           frame: audioFrame,
-          audioData,
           numberOfSamples: 128,
           optimizeFor: 'speed',
           smoothing: true,
-          dataOffsetInSeconds,
         }),
       )
     : { bassEnergy: 0, midEnergy: 0, highEnergy: 0 };
@@ -399,16 +452,13 @@ const AudioCoverStageWithAudio: React.FC<AudioCoverStageProps> = (props) => {
         audioFrame,
         fps,
         (f) => {
-          const fr = visualizeAudio({
-            fps,
+          const fr = getSpectrum({
             frame: f,
-            audioData,
             numberOfSamples: 256,
             optimizeFor: 'speed',
             smoothing: false,
-            dataOffsetInSeconds,
           });
-          return (fr[0] + fr[1] + fr[2]) / 3;
+          return fr.length >= 3 ? (fr[0] + fr[1] + fr[2]) / 3 : 0;
         },
         props.params?.beat_decay ?? 150,
       )

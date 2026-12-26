@@ -1,22 +1,34 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { IntroConfig } from '../types';
+import {
+  COMPACT_PREVIEW_SCALE,
+  useIsCompactPreview,
+} from '../utils/audioAnalysisContext';
 import { computeIntroTiming, resolveAssetUrl } from '../utils/time';
 
 export const BackgroundBlur: React.FC<{
   strength: number; dim?: number; children?: React.ReactNode;
 }> = ({ strength, dim = 0, children }) => {
+  const isCompactPreview = useIsCompactPreview();
+  const blurThreshold = isCompactPreview ? 0.5 : 0;
+  const activeBlur = strength > blurThreshold;
+  const resolvedBlurPx = isCompactPreview
+    ? Number(Math.min(18, strength * COMPACT_PREVIEW_SCALE).toFixed(1))
+    : strength;
+  const filter = activeBlur ? `blur(${resolvedBlurPx}px)` : undefined;
+  const showDim = isCompactPreview ? dim > 0.004 : dim > 0;
+
   if (children) return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ filter: strength > 0 ? `blur(${strength}px)` : undefined,
-        transform: strength > 0 ? 'scale(1.035)' : undefined }}>
+      <AbsoluteFill style={{ filter,
+        transform: activeBlur ? 'scale(1.035)' : undefined }}>
         {children}
       </AbsoluteFill>
-      {dim > 0 && <AbsoluteFill style={{ backgroundColor: `rgba(0, 0, 0, ${dim})` }} />}
+      {showDim && <AbsoluteFill style={{ backgroundColor: `rgba(0, 0, 0, ${dim})` }} />}
     </AbsoluteFill>
   );
-  if (strength <= 0 && dim <= 0) return null;
-  const filter = strength > 0 ? `blur(${strength}px)` : undefined;
+  if (!activeBlur && !showDim) return null;
   return (
     <AbsoluteFill style={{
       backgroundColor: `rgba(0, 0, 0, ${dim})`,
@@ -109,17 +121,21 @@ export const IntroCard: React.FC<{
 }> = ({ intro, introFrames, mediaBaseUrl }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const isCompactPreview = useIsCompactPreview();
   if (frame >= introFrames) return null;
   const fadeFrames = Math.max(1, Math.min(Math.round(0.6 * fps), Math.floor(introFrames / 3)));
   const opacity = interpolate(frame, [introFrames - fadeFrames, introFrames], [1, 0], {
     extrapolateLeft: 'clamp', extrapolateRight: 'clamp',
   });
   const image = resolveAssetUrl(intro.bg_image, mediaBaseUrl);
+  const imageFilter = isCompactPreview
+    ? 'blur(9px) brightness(0.45)'
+    : 'blur(14px) brightness(0.45)';
   return (
     <AbsoluteFill style={{ opacity, pointerEvents: 'none' }}>
       {intro.bg_mode === 'blur_first_song' ? <BackgroundBlur strength={32} dim={0.48} />
         : intro.bg_mode === 'image' && image ? (
-          <AbsoluteFill style={{ filter: 'blur(14px) brightness(0.45)' }}>
+          <AbsoluteFill style={{ filter: imageFilter }}>
             <Img src={image} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           </AbsoluteFill>
         ) : <AbsoluteFill style={{ backgroundColor: '#000' }} />}

@@ -92,7 +92,6 @@
   align-items: stretch;
   pointer-events: none;
   transition: transform 230ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
-  will-change: transform, opacity;
 }
 
 .companion-edge-dock.side-left {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import {
   useWindowedAudioData,
@@ -18,7 +18,9 @@ import {
 } from '../utils/beatPulse';
 import { inOutSine } from '../utils/motion';
 import {
+  createSpectrumGetter,
   useAudioAnalysisContext,
+  useIsCompactPreview,
   type SpectrumRequest,
 } from '../utils/audioAnalysisContext';
 import {
@@ -71,7 +73,43 @@ const AudioDrivenEffectInner: React.FC<AudioDrivenEffectProps> = (props) => {
     fps,
     windowInSeconds: 30,
   });
-  return <AudioDrivenEffectLayers {...props} {...audio} />;
+
+  const cacheRef = useRef<{
+    audioSrc: string;
+    fps: number;
+    audioData: MediaUtilsAudioData | null;
+    dataOffsetInSeconds: number;
+    entries: Map<string, number[]>;
+  }>({
+    audioSrc: props.audioSrc,
+    fps,
+    audioData: audio.audioData,
+    dataOffsetInSeconds: audio.dataOffsetInSeconds,
+    entries: new Map(),
+  });
+
+  if (
+    cacheRef.current.audioSrc !== props.audioSrc ||
+    cacheRef.current.fps !== fps ||
+    cacheRef.current.audioData !== audio.audioData ||
+    cacheRef.current.dataOffsetInSeconds !== audio.dataOffsetInSeconds
+  ) {
+    cacheRef.current.audioSrc = props.audioSrc;
+    cacheRef.current.fps = fps;
+    cacheRef.current.audioData = audio.audioData;
+    cacheRef.current.dataOffsetInSeconds = audio.dataOffsetInSeconds;
+    cacheRef.current.entries.clear();
+  }
+
+  const getSpectrum = createSpectrumGetter(
+    audio.audioData,
+    audio.dataOffsetInSeconds,
+    fps,
+    audioFrame,
+    cacheRef.current.entries,
+  );
+
+  return <AudioDrivenEffectLayers {...props} {...audio} getSpectrum={getSpectrum} />;
 };
 
 const AudioDrivenEffectLayers: React.FC<
@@ -100,6 +138,7 @@ const AudioDrivenEffectLayers: React.FC<
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
+  const isCompactPreview = useIsCompactPreview();
   const beatMap = useBeatMap();
   const audioFrame = Math.max(0, frame + Math.round(startSec * fps));
 
@@ -177,7 +216,7 @@ const AudioDrivenEffectLayers: React.FC<
         }
       : null;
 
-  const spectrumSize = 2048;
+  const spectrumSize = isCompactPreview ? 512 : 2048;
   const needsHudSpectrum =
     mode === 'cyber_hud' ||
     showSpectrum ||

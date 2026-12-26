@@ -8,6 +8,7 @@ import {
   delayRender,
   interpolate,
   useCurrentFrame,
+  useRemotionEnvironment,
   useVideoConfig,
 } from 'remotion';
 import type { BeatMap, HudStyleParams, IntroConfig, LyricsFile, SongClip, SongItem } from '../types';
@@ -111,6 +112,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
     [song, playlistHud, hudOverrides],
   );
   const frame = useCurrentFrame();
+  const { isPlayer } = useRemotionEnvironment();
   const { fps, height, durationInFrames } = useVideoConfig();
   const reasonLineHeight = hud.reasonFontSize * 1.4;
   const reasonBoxHeight = hud.reasonHeightPct > 0
@@ -131,7 +133,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       setLyrics(null);
       return;
     }
-    const handle = delayRender(`Loading lyrics for ${song.title}`);
+    const handle = isPlayer ? null : delayRender(`Loading lyrics for ${song.title}`);
     let cancelled = false;
     fetch(lyricsUrl)
       .then((res) => (res.ok ? res.json() : null))
@@ -146,12 +148,12 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         }
       })
       .finally(() => {
-        continueRender(handle);
+        if (handle !== null) continueRender(handle);
       });
     return () => {
       cancelled = true;
     };
-  }, [lyricsUrl, song.title]);
+  }, [isPlayer, lyricsUrl, song.title]);
 
   const [beatMap, setBeatMap] = useState<BeatMap | null>(null);
   const beatUrl = useMemo(
@@ -164,7 +166,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       setBeatMap(null);
       return;
     }
-    const handle = delayRender(`Loading beat map for ${song.title}`);
+    const handle = isPlayer ? null : delayRender(`Loading beat map for ${song.title}`);
     let cancelled = false;
     fetch(beatUrl)
       .then((res) => (res.ok ? res.json() : null))
@@ -179,12 +181,12 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         }
       })
       .finally(() => {
-        continueRender(handle);
+        if (handle !== null) continueRender(handle);
       });
     return () => {
       cancelled = true;
     };
-  }, [beatUrl, song.title]);
+  }, [beatUrl, isPlayer, song.title]);
 
   const [stemUrls, setStemUrls] = useState<{ low: string; high: string } | null>(null);
   const stemId = useMemo(() => {
@@ -206,7 +208,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       setStemUrls(null);
       return;
     }
-    const handle = delayRender(`Loading bass-swap stems for ${song.title}`);
+    const handle = isPlayer ? null : delayRender(`Loading bass-swap stems for ${song.title}`);
     let cancelled = false;
     fetch(stemMetaUrl)
       .then((res) => (res.ok ? res.json() : null))
@@ -228,12 +230,12 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         }
       })
       .finally(() => {
-        continueRender(handle);
+        if (handle !== null) continueRender(handle);
       });
     return () => {
       cancelled = true;
     };
-  }, [stemMetaUrl, mediaBaseUrl, song.title]);
+  }, [isPlayer, stemMetaUrl, mediaBaseUrl, song.title]);
 
   const activeStart = clipOverride ? clipOverride.start : song.start;
   const activeReason =

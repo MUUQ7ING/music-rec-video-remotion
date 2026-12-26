@@ -73,7 +73,7 @@ function updateProjection(
 }
 
 export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLElement, onTextureLoad: () => void) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'default' });
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(26, 1, 1, 9000);
@@ -132,17 +132,20 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       const w = shell.offsetWidth;
       const h = shell.offsetHeight;
       if (!w || !h || !width || !height) return;
-      const pixelRatio = Math.min(window.devicePixelRatio, 2);
+      const dpr = window.devicePixelRatio || 1;
+      const pixelRatio = Math.min(dpr, moving ? 1.25 : 1.5);
       if (width !== lastViewportWidth || height !== lastViewportHeight || pixelRatio !== lastPixelRatio) {
         renderer.setPixelRatio(pixelRatio);
         renderer.setSize(width, height, false);
         lastPixelRatio = pixelRatio;
-        camera.aspect = width / height;
-        camera.position.z = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-        camera.updateProjectionMatrix();
-        camera.updateMatrixWorld();
-        lastViewportWidth = width;
-        lastViewportHeight = height;
+        if (width !== lastViewportWidth || height !== lastViewportHeight) {
+          camera.aspect = width / height;
+          camera.position.z = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+          camera.updateProjectionMatrix();
+          camera.updateMatrixWorld();
+          lastViewportWidth = width;
+          lastViewportHeight = height;
+        }
       }
       const dark = document.documentElement.dataset.theme === 'dark';
       const themeChanged = dark !== lastDark;
@@ -242,6 +245,31 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       shell.style.removeProperty('--workstation-projection');
       canvas.style.removeProperty('clip-path');
       delete shell.dataset.workstationBackside;
+
+      scene.traverse(obj => {
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose();
+        }
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry?.dispose();
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!mat) continue;
+            for (const value of Object.values(mat)) {
+              if (value instanceof THREE.Texture) {
+                const img = value.image;
+                value.dispose();
+                if (typeof HTMLCanvasElement !== 'undefined' && img instanceof HTMLCanvasElement) {
+                  img.width = 0;
+                  img.height = 0;
+                }
+              }
+            }
+            mat.dispose();
+          }
+        }
+      });
+
       controls.dispose();
       chassis.dispose();
       hardware.dispose();
@@ -250,8 +278,22 @@ export function createWorkstationScene(canvas: HTMLCanvasElement, shell: HTMLEle
       floorGeometry.dispose();
       floorMaterial.dispose();
       contactMaterial.dispose();
+      const contactImage = contactTexture.image;
       contactTexture.dispose();
+      if (typeof HTMLCanvasElement !== 'undefined' && contactImage instanceof HTMLCanvasElement) {
+        contactImage.width = 0;
+        contactImage.height = 0;
+      }
+
+      body.clear();
+      scene.clear();
+      renderer.renderLists.dispose();
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore in mocked or headless environments without WEBGL_lose_context
+      }
     },
   };
 }

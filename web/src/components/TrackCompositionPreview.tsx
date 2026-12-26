@@ -19,6 +19,7 @@ import { IconKey } from './ui/IconKey';
 import { TactileButton } from './ui/TactileButton';
 import { fmtSec, formatEstimatedExportSize, parseSec } from '../utils/time';
 import { expandPlaylistSegments, getIntroFrames, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
+import { CompactPreviewProvider } from '../../../remotion/src/utils/audioAnalysisContext';
 import { useAvailableOverlayAssets } from '../utils/overlayAssets';
 import type { PlaylistConfig } from '../../../remotion/src/types';
 import type { SequenceInspectorTab, SongItem } from '../types/studio';
@@ -68,10 +69,24 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
   const [positionStore] = useState(() => createExternalStore(0));
   const [playingSegmentIdx, setPlayingSegmentIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(
+    () => typeof document !== 'undefined' && document.fullscreenElement !== null,
+  );
   const [sequenceLoop, setSequenceLoop] = useState(false);
   const [focusClipRequest, setFocusClipRequest] = useState(0);
   const [mixStore] = useState(() => createExternalStore<MixReading | null>(null));
   const inspectorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onFullscreenChange = () => {
+      const next = document.fullscreenElement !== null;
+      setIsFullscreen(prev => (prev === next ? prev : next));
+    };
+    onFullscreenChange();
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
 
   useLayoutEffect(() => {
     if (inspectorRef.current) inspectorRef.current.scrollTop = 0;
@@ -163,10 +178,12 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
     return timeline.segments.findIndex(segment => frame < segment.next);
   }, []);
 
-  const followFrame = useCallback((frame: number) => {
+  const followFrame = useCallback((frame: number, resolvedSegIdx?: number) => {
     const timeline = timelineRef.current;
     if (timeline.activeView === 'intro' && frame < timeline.introFrames) return;
-    const segment = timeline.segments.find(item => frame < item.next);
+    const segment = resolvedSegIdx !== undefined
+      ? (resolvedSegIdx >= 0 ? timeline.segments[resolvedSegIdx] : undefined)
+      : timeline.segments.find(item => frame < item.next);
     if (!segment) return;
     const { songIndex, clipIndex } = segment;
     const pending = selectionFromPlayhead.current;
@@ -235,7 +252,13 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
   useEffect(() => {
     const instance = player.current;
     if (!instance || !onSourceTimeChange) return;
-    const sync = () => onSourceTimeChange(sourceStart + instance.getCurrentFrame() / fps);
+    let lastReportedSec = Number.NaN;
+    const sync = () => {
+      const nextSec = sourceStart + instance.getCurrentFrame() / fps;
+      if (nextSec === lastReportedSec) return;
+      lastReportedSec = nextSec;
+      onSourceTimeChange(nextSec);
+    };
     sync();
     instance.addEventListener('frameupdate', sync);
     instance.addEventListener('seeked', sync);
@@ -249,24 +272,29 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
   useEffect(() => {
     const instance = player.current;
     if (!full || !instance) return;
-    const sync = () => {
+    let lastFrame = -1;
+    const sync = (force = false) => {
       const frame = instance.getCurrentFrame();
+      if (!force && frame === lastFrame) return;
+      lastFrame = frame;
       positionStore.set(frame);
       const segIdx = resolveSegmentIdx(frame);
       setPlayingSegmentIdx(prev => (prev === segIdx ? prev : segIdx));
-      if (instance.isPlaying()) followFrame(frame);
+      if (instance.isPlaying()) followFrame(frame, segIdx);
     };
-    const play = () => setPlaying(true);
-    const pause = () => setPlaying(false);
-    sync();
-    instance.addEventListener('frameupdate', sync);
-    instance.addEventListener('seeked', sync);
+    const onFrameUpdate = () => sync(false);
+    const onSeeked = () => sync(true);
+    const play = () => setPlaying(prev => (prev ? prev : true));
+    const pause = () => setPlaying(prev => (prev ? false : prev));
+    sync(true);
+    instance.addEventListener('frameupdate', onFrameUpdate);
+    instance.addEventListener('seeked', onSeeked);
     instance.addEventListener('play', play);
     instance.addEventListener('pause', pause);
     instance.addEventListener('ended', pause);
     return () => {
-      instance.removeEventListener('frameupdate', sync);
-      instance.removeEventListener('seeked', sync);
+      instance.removeEventListener('frameupdate', onFrameUpdate);
+      instance.removeEventListener('seeked', onSeeked);
       instance.removeEventListener('play', play);
       instance.removeEventListener('pause', pause);
       instance.removeEventListener('ended', pause);
@@ -298,26 +326,28 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
   const canPreview = full || Boolean(activeClip?.overlays?.length) || (isPublicDemo && activeSong?.cover_url) ||
     activeSong?.has_file || activeSong?.has_normalized || activeSong?.has_audio || activeSong?.has_cover || Boolean(activeSong?.cover_url);
   const preview = canPreview ? (
-    <Player
-      ref={player}
-      key={full ? 'full' : `${activeIdx}-${activeClipIdx}`}
-      component={SequenceMix}
-      inputProps={playerInputProps}
-      durationInFrames={Math.max(1, frames)}
-      initialFrame={initialFrame}
-      autoPlay={initiallyPlaying}
-      compositionWidth={width}
-      compositionHeight={height}
-      fps={fps}
-      // Sequence seeks pause and resume playback. Keep the Web Audio clock
-      // running so the media elements cannot get ahead while it restarts.
-      _experimentalKeepAudioContextAlive={full}
-      controls={!full && !transportRef}
-      clickToPlay={!full && !transportRef}
-      spaceKeyToPlayOrPause={!full && !transportRef}
-      loop={full ? sequenceLoop : Boolean(transportRef && trimLoopPlaying)}
-      style={{ width: full || transportRef ? `min(100%, calc(100cqh * ${width / height}))` : '100%', aspectRatio: width / height }}
-    />
+    <CompactPreviewProvider value={!isFullscreen}>
+      <Player
+        ref={player}
+        key={full ? 'full' : `${activeIdx}-${activeClipIdx}`}
+        component={SequenceMix}
+        inputProps={playerInputProps}
+        durationInFrames={Math.max(1, frames)}
+        initialFrame={initialFrame}
+        autoPlay={initiallyPlaying}
+        compositionWidth={width}
+        compositionHeight={height}
+        fps={fps}
+        // Sequence seeks pause and resume playback. Keep the Web Audio clock
+        // running so the media elements cannot get ahead while it restarts.
+        _experimentalKeepAudioContextAlive={full}
+        controls={!full && !transportRef}
+        clickToPlay={!full && !transportRef}
+        spaceKeyToPlayOrPause={!full && !transportRef}
+        loop={full ? sequenceLoop : Boolean(transportRef && trimLoopPlaying)}
+        style={{ width: full || transportRef ? `min(100%, calc(100cqh * ${width / height}))` : '100%', aspectRatio: width / height }}
+      />
+    </CompactPreviewProvider>
   ) : <span>添加本地素材后可预览效果。</span>;
 
   if (!full) return transportRef ? preview : <Bay title="FX Preview">{preview}</Bay>;
