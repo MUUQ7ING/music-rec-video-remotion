@@ -19,6 +19,7 @@ import { IconKey } from './ui/IconKey';
 import { TactileButton } from './ui/TactileButton';
 import { fmtSec, formatEstimatedExportSize, parseSec } from '../utils/time';
 import { expandPlaylistSegments, getIntroFrames, resolveIncomingStyle } from '../../../remotion/src/utils/segments';
+import { resolveDisplayIndex } from '../../../remotion/src/utils/indexOrder';
 import { CompactPreviewProvider } from '../../../remotion/src/utils/audioAnalysisContext';
 import { useAvailableOverlayAssets } from '../utils/overlayAssets';
 import type { PlaylistConfig } from '../../../remotion/src/types';
@@ -113,14 +114,26 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
       ? playlist.songs.map((song, index) => index === activeIdx ? applyDrafts(song) : song)
       : previewSong ? [applyDrafts(previewSong)] : [];
     const singleSong = full ? undefined : songs[0];
-    if (singleSong && resolveIncomingStyle(singleSong, playlist) === 'lyric_glow') {
-      const fps = playlist.fps || 60;
-      const sourceSongs = playlist.songs.map((song, index) => index === activeIdx ? singleSong : song);
-      const entry = activeClipIdx === 0 ? expandPlaylistSegments({ ...playlist, songs: sourceSongs }, fps)
-        .find(segment => segment.songIndex === activeIdx && segment.clipIndex === 0) : undefined;
-      songs[0] = entry?.lyricGlowFrames
-        ? { ...singleSong, lyric_glow_return: entry.lyricGlowFrames / fps }
-        : { ...singleSong, transition_style: 'none' };
+    if (singleSong) {
+      let nextSingle = singleSong;
+      if (resolveIncomingStyle(singleSong, playlist) === 'lyric_glow') {
+        const fps = playlist.fps || 60;
+        const sourceSongs = playlist.songs.map((song, index) => index === activeIdx ? singleSong : song);
+        const entry = activeClipIdx === 0 ? expandPlaylistSegments({ ...playlist, songs: sourceSongs }, fps)
+          .find(segment => segment.songIndex === activeIdx && segment.clipIndex === 0) : undefined;
+        nextSingle = entry?.lyricGlowFrames
+          ? { ...singleSong, lyric_glow_return: entry.lyricGlowFrames / fps }
+          : { ...singleSong, transition_style: 'none' };
+      }
+      songs[0] = {
+        ...nextSingle,
+        display_index: resolveDisplayIndex(
+          activeIdx,
+          playlist.songs.length,
+          playlist.index_order,
+          nextSingle.display_index,
+        ),
+      };
     }
     const composition: PlaylistConfig = {
       ...playlist,

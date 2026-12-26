@@ -11,6 +11,7 @@ export type {
 } from './generated';
 
 export type { BeatHighlight, BeatKeyInfo, BeatMap } from '../../../remotion/src/types';
+export type { IndexOrder } from '../../../remotion/src/utils/indexOrder';
 
 export const RUNTIME_SONG_FIELDS = [
   'has_file',

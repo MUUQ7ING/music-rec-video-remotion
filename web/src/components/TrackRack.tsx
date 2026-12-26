@@ -2,6 +2,7 @@ import { revealInScroller } from './workstation3d/coordinates';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import { coverSrc, formatSongDuration } from '../utils/time';
+import { formatTrackIndex, resolveDisplayIndex } from '../../../remotion/src/utils/indexOrder';
 import { SafeImage } from './ui/SafeImage';
 import { Segmented } from './ui/Segmented';
 import { TactileButton } from './ui/TactileButton';
@@ -221,7 +222,9 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
               <span className="drag-grip" aria-hidden="true">
                 ⋮⋮
               </span>
-              <span className="rack-num">{String(idx + 1).padStart(2, '0')}</span>
+              <span className="rack-num">
+                {formatTrackIndex(resolveDisplayIndex(idx, totalCount, playlist.index_order, song.display_index))}
+              </span>
               <span className="rack-thumb">
                 <SafeImage
                   src={coverSrc(song)}

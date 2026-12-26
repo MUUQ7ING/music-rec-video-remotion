@@ -17,6 +17,8 @@ import {
   pad2,
   parseTime,
   resolveAssetUrl,
+  resolveDisplayIndex,
+  type IndexOrder,
 } from '../utils/time';
 import { createAudioEnvelope } from '../utils/audioEnvelope';
 import { computeTransitionAwareVolume, type SegmentAudioTransitionCue } from '../utils/audioTransitions';
@@ -34,6 +36,8 @@ import { resolveHudStyle, type HudStyleConfig } from '../utils/hudStyle';
 interface SongSegmentProps {
   song: SongItem;
   index: number;
+  totalSongs?: number;
+  indexOrder?: IndexOrder;
   clipOverride?: SongClip;
   intro?: IntroConfig;
   overlays?: TimedOverlay[];
@@ -89,6 +93,8 @@ export function computeBassSwapLowVolume(
 export const SongSegment: React.FC<SongSegmentProps> = ({
   song,
   index,
+  totalSongs = 0,
+  indexOrder = 'asc',
   clipOverride,
   intro,
   overlays = [],
@@ -328,7 +334,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       : 0;
   const uiBlurFilter = uiBlurPx > 0.05 ? `blur(${uiBlurPx.toFixed(2)}px)` : undefined;
 
-  const displayNum = song.display_index ?? index + 1;
+  const displayNum = resolveDisplayIndex(index, totalSongs, indexOrder, song.display_index);
   const indexText = `#${pad2(displayNum)}`;
   const progressPct = Math.min(100, Math.max(0, (uiElapsed / uiDuration) * 100));
 

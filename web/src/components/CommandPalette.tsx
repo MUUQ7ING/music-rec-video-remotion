@@ -26,6 +26,7 @@ import { isPublicDemo } from '../api/publicDemo';
 import { useEditorSave } from '../state/editorSave';
 import { shortcutLabel, useShortcuts } from '../state/shortcuts';
 import { useStudioStore } from '../state/useStudioStore';
+import { formatTrackIndex, resolveDisplayIndex } from '../../../remotion/src/utils/indexOrder';
 import './command-palette.css';
 
 export interface CommandPaletteProps {
@@ -362,7 +363,7 @@ export function CommandPalette({
       run: () => selectIntro(),
     });
     songs.forEach((s, idx) => {
-      const num = String(idx + 1).padStart(2, '0');
+      const num = formatTrackIndex(resolveDisplayIndex(idx, songs.length, playlist.index_order, s.display_index));
       const title = s.title || `Track ${num}`;
       const artist = s.artist || '';
       items.push({
@@ -380,6 +381,7 @@ export function CommandPalette({
   }, [
     open,
     playlist.songs,
+    playlist.index_order,
     activeIdx,
     activeView,
     activeSong,

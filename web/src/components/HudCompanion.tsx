@@ -14,6 +14,7 @@ import {
 } from '../../../remotion/src/utils/hudStyle';
 import type { HudStyleParams } from '../types/studio';
 import { buildHudPreset, hasHudOverride, parseHudPreset, type HudDraft, type HudScope } from '../state/hudPreset';
+import { formatTrackIndex, resolveDisplayIndex } from '../../../remotion/src/utils/indexOrder';
 import { useStudioStore } from '../state/useStudioStore';
 import { downloadJsonFile, useFloatingPanel } from './useFloatingPanel';
 import { RotaryKnob } from './ui/RotaryKnob';
@@ -248,7 +249,7 @@ export function HudCompanion({
             <span className="fx-companion-count">
               {effectiveScope === 'global'
                 ? 'GLOBAL'
-                : `#${String(activeIdx + 1).padStart(2, '0')} ${songHasOverride ? 'OVR' : 'INH'}`}
+                : `#${formatTrackIndex(resolveDisplayIndex(activeIdx, playlist.songs.length, playlist.index_order, activeSong?.display_index))} ${songHasOverride ? 'OVR' : 'INH'}`}
             </span>
             {onTogglePin && (
               <button

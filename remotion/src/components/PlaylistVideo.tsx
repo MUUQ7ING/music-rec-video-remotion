@@ -224,6 +224,8 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                   <SongSegment
                     song={seg.song}
                     index={seg.songIndex}
+                    totalSongs={playlist.songs.length}
+                    indexOrder={playlist.index_order}
                     clipOverride={seg.clip}
                     intro={flatIdx === 0 && hasIntro ? intro : undefined}
                     overlays={seg.overlays}

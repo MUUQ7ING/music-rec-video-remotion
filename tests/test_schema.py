@@ -203,3 +203,23 @@ def test_beat_sync_schema_fields_roundtrip_and_validation(tmp_path):
         TransitionConfig(video_beats=12.0)
     with pytest.raises(ValidationError):
         VisualParams(beat_decay=50)
+
+
+def test_index_order_roundtrip_and_validation(tmp_path):
+    import pytest
+    from pydantic import ValidationError
+
+    assert PlaylistConfig().index_order == "asc"
+
+    target = tmp_path / "playlist.json"
+    pl = PlaylistConfig(
+        index_order="desc",
+        songs=[SongItem(title="Track 1", artist="A"), SongItem(title="Track 2", artist="B")],
+    )
+    save_playlist(pl, target)
+    loaded = load_playlist(target)
+    assert loaded.index_order == "desc"
+
+    with pytest.raises(ValidationError):
+        PlaylistConfig(index_order="random")
+

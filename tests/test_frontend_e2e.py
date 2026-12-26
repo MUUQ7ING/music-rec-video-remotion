@@ -6182,3 +6182,40 @@ def test_companion_undo_redo_covers_fx_hud_drafts_apply_and_intro(browser_page, 
     expect(knob).to_have_attribute("aria-valuenow", initial_radius)
     runtime.assert_clean()
 
+
+def test_intro_global_index_order_toggle_updates_rack_preview_and_persists(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+
+    page.get_by_test_id("rack-intro").click()
+    expect(page.get_by_test_id("index-order-badge")).to_have_text("#01 → #02")
+    expect(page.get_by_test_id("rack-song-0").locator(".rack-num")).to_have_text("01")
+    expect(page.get_by_test_id("rack-song-1").locator(".rack-num")).to_have_text("02")
+
+    page.get_by_test_id("index-order-desc").click()
+    expect(page.get_by_test_id("index-order-badge")).to_have_text("#02 → #01")
+    expect(page.get_by_test_id("rack-song-0").locator(".rack-num")).to_have_text("02")
+    expect(page.get_by_test_id("rack-song-1").locator(".rack-num")).to_have_text("01")
+
+    page.get_by_test_id("rack-song-0").click()
+    expect(page.locator(".deck-command-bar .deck-index")).to_have_text("02")
+    page.get_by_role("button", name="切换到 FX 特效预览").click()
+    expect(page.locator(".song-effect-preview").get_by_text("#02", exact=True)).to_be_visible()
+
+    with page.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):
+        page.get_by_test_id("topbar-save-btn").click()
+
+    saved = json.loads((seeded_playlist / "playlist.json").read_text(encoding="utf-8"))
+    assert saved["index_order"] == "desc"
+
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_test_id("rack-song-0").locator(".rack-num")).to_have_text("02")
+    expect(page.get_by_test_id("rack-song-1").locator(".rack-num")).to_have_text("01")
+    page.get_by_test_id("rack-intro").click()
+    expect(page.get_by_test_id("index-order-badge")).to_have_text("#02 → #01")
+    expect(page.get_by_test_id("index-order-desc").locator("xpath=..")).to_have_attribute("aria-selected", "true")
+    runtime.assert_clean()
+
+

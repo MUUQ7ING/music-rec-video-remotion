@@ -1019,3 +1019,47 @@ def test_remotion_new_transitions_still_smoke(tmp_path, style):
         npx, env, props_file, public_dir, tmp_path / f"{style}_mid.png", 45
     )
     assert out_png.is_file()
+
+
+def test_index_order_resolution_math(tmp_path):
+    if not (REMOTION_DIR / "node_modules").exists():
+        pytest.skip("remotion/node_modules not installed")
+    env = _node_env()
+    node = shutil.which("node", path=env["PATH"])
+    esbuild = REMOTION_DIR / "node_modules" / ".bin" / ("esbuild.cmd" if os.name == "nt" else "esbuild")
+    if not node or not esbuild.is_file():
+        pytest.skip("node or esbuild not found")
+
+    bundle = tmp_path / "index_order_check.mjs"
+    entry = tmp_path / "entry.ts"
+    entry.write_text(
+        f"""
+import {{ resolveDisplayIndex, formatTrackIndex }} from {json.dumps(str(REMOTION_DIR / "src" / "utils" / "indexOrder.ts"))};
+
+const assert = (cond: boolean, msg: string) => {{
+  if (!cond) throw new Error(msg);
+}};
+
+assert(resolveDisplayIndex(0, 5, 'asc', null) === 1, 'asc first');
+assert(resolveDisplayIndex(4, 5, 'asc', null) === 5, 'asc last');
+assert(resolveDisplayIndex(0, 5, 'desc', null) === 5, 'desc first');
+assert(resolveDisplayIndex(4, 5, 'desc', null) === 1, 'desc last');
+assert(resolveDisplayIndex(2, 5, 'desc', null) === 3, 'desc middle');
+assert(resolveDisplayIndex(0, 5, 'desc', 99) === 99, 'explicit override beats desc');
+assert(resolveDisplayIndex(0, 5, 'asc', 42) === 42, 'explicit override beats asc');
+assert(formatTrackIndex(1) === '01', 'pad single digit');
+assert(formatTrackIndex(12) === '12', 'keep double digit');
+console.log('INDEX_ORDER_OK');
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [str(esbuild), str(entry), "--bundle", "--format=esm", f"--outfile={bundle}"],
+        check=True,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    proc = subprocess.run([node, str(bundle)], check=True, env=env, capture_output=True, text=True)
+    assert "INDEX_ORDER_OK" in proc.stdout
+

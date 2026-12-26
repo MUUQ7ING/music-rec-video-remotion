@@ -213,6 +213,7 @@ export interface PlaylistConfig {
   output_sequence_name: string;
   resolution: ResolutionConfig;
   fps: number;
+  index_order: 'asc' | 'desc';
   intro: IntroConfig;
   outro?: OutroConfig | null;
   transition: TransitionConfig;

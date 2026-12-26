@@ -65,6 +65,7 @@ import {
   type HudStyleParams,
   type CandidatePlatform,
   type EffectiveSourceMode,
+  type IndexOrder,
   type IntroBgMode,
   type LyricLine,
   type MediaSourceMode,
@@ -114,6 +115,7 @@ function workspaceStorageKey(projectId: unknown) {
 const EMPTY_PLAYLIST: PlaylistConfig = {
   output_sequence_name: '',
   fps: 60,
+  index_order: 'asc',
   resolution: { width: 1920, height: 1080 },
   intro: {
     enabled: false,
@@ -484,6 +486,7 @@ export interface StudioStoreContextValue {
     opts?: { recalc?: boolean },
   ) => void;
   setIntroBgMode: (mode: IntroBgMode) => void;
+  setIndexOrder: (order: IndexOrder) => void;
   updateGlobalTransition: (patch: Partial<PlaylistConfig['transition']>) => void;
   updateOutro: (patch: Partial<NonNullable<PlaylistConfig['outro']>>) => void;
   updateClipOverlays: (update: (layers: NonNullable<SongClip['overlays']>) => NonNullable<SongClip['overlays']>) => void;
@@ -2137,6 +2140,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [updateIntroField],
   );
 
+  const setIndexOrder = useCallback(
+    (order: IndexOrder) => {
+      commitPlaylist({ ...playlistRef.current, index_order: order }, true);
+    },
+    [commitPlaylist],
+  );
+
   const updateGlobalTransition = useCallback(
     (patch: Partial<PlaylistConfig['transition']>) => {
       commitPlaylist(
@@ -3150,6 +3160,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     toggleVisualModifier,
     updateIntroField,
     setIntroBgMode,
+    setIndexOrder,
     updateGlobalTransition,
     updateOutro,
     updateClipOverlays,
@@ -3303,6 +3314,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     toggleVisualModifier,
     updateIntroField,
     setIntroBgMode,
+    setIndexOrder,
     updateGlobalTransition,
     updateOutro,
     updateClipOverlays,

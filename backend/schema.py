@@ -296,6 +296,7 @@ class PlaylistConfig(BaseModel):
     output_sequence_name: str = "音乐推荐合辑"
     resolution: ResolutionConfig = Field(default_factory=ResolutionConfig)
     fps: int = 60
+    index_order: Literal["asc", "desc"] = "asc"
     intro: IntroConfig = Field(default_factory=IntroConfig)
     outro: OutroConfig | None = None
     transition: TransitionConfig = Field(default_factory=TransitionConfig)

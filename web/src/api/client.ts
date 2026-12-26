@@ -119,6 +119,7 @@ export function normalizePlaylist(raw: Partial<PlaylistConfig>): PlaylistConfig 
     output_sequence_name: raw.output_sequence_name ?? '音乐推荐合辑',
     resolution: raw.resolution ?? { width: 1920, height: 1080 },
     fps: Number(raw.fps) || 60,
+    index_order: raw.index_order === 'desc' ? 'desc' : 'asc',
     intro: raw.intro ?? {
       enabled: false,
       text: '',
