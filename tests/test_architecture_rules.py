@@ -278,3 +278,20 @@ def test_readonly_app_dir_is_decoupled_from_data_config_and_cache(tmp_path, monk
             if d.exists():
                 os.chmod(d, 0o755)
 
+
+def test_web_html_declares_css_layer_order_before_stylesheets():
+    """Guard against Vite CSS chunk splitting reversing @layer precedence when LightningCSS strips layers.css's statement."""
+    layer_decl = re.compile(r"@layer\s+base\s*,\s*layout\s*,\s*components\s*,\s*theme\s*;")
+    for rel in ("web/index.html", "web/dist/index.html"):
+        html_path = BASE_PATH / rel
+        if not html_path.is_file():
+            continue
+        html = html_path.read_text(encoding="utf-8")
+        m_layer = layer_decl.search(html)
+        assert m_layer is not None, f"{rel} must declare '@layer base, layout, components, theme;' in <head>"
+        m_css = re.search(r'<link\b[^>]*rel=["\']stylesheet["\']', html)
+        if m_css is not None:
+            assert m_layer.start() < m_css.start(), (
+                f"{rel} must declare '@layer base, layout, components, theme;' before any stylesheet <link>"
+            )
+

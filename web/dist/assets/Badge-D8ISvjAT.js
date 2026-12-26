@@ -1,0 +1,1 @@
+import{t as e}from"./vendor-react-1o5M9n0k.js";var t=e();function n({children:e,tone:n=`neutral`,dot:r=!1,led:i,testId:a}){let o=n===`neutral`||n==="default"?`te-badge`:`te-badge ${n}`;return(0,t.jsxs)(`span`,{className:o,"data-testid":a,children:[r||i?(0,t.jsx)(`span`,{className:`te-led ${i||(n===`neutral`||n==="default"?`off`:n)}`}):null,e]})}export{n as t};
