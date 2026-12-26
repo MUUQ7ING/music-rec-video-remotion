@@ -24,7 +24,7 @@ import { createAudioEnvelope } from '../utils/audioEnvelope';
 import { computeTransitionAwareVolume, type SegmentAudioTransitionCue } from '../utils/audioTransitions';
 import { AudioAnalysisProvider } from '../utils/audioAnalysisContext';
 import { BeatMapProvider } from '../utils/beatMapContext';
-import { resolveEffectsState } from '../effects/registry';
+import { resolveEffectsState, usesFluidBackdrop } from '../effects/registry';
 import { BackgroundBlur, IntroCard, PagedCopy } from './IntroCard';
 import { MediaLayers, WakeOverlay, WarningOverlay, computeWakeEnvelope, isActiveSpan, spanFade, type WakeStyle } from './SegmentOverlays';
 import { getIntroFrames, type TimedOverlay, type TimedOutro, type TimedWarning } from '../utils/segments';
@@ -445,12 +445,15 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   );
   const useBassSwapStems = Boolean(bassSwap && stemUrls && mediaAudioUrl);
 
+  const visualParams = clipOverride?.visual_params ?? song.visual_params;
+  const hasVideo = Boolean(videoUrl) && song.media_source !== 'netease_cover';
   const isCoverMode = song.media_source === 'netease_cover' || Boolean(!videoUrl && audioUrl);
   const shouldAnalyzeAudio = useMemo(() => {
     if (!mediaAudioUrl) return false;
     if (hud.showBottomBar && hud.showSpectrum) return true;
     const state = resolveEffectsState(visualEffect, visualModifiers ?? [], isCoverMode);
     if (
+      usesFluidBackdrop(state.resolvedEffect, visualParams?.bg_source ?? 0, hasVideo) ||
       state.hasBeatPulse ||
       state.hasGlitch ||
       state.showAudioOverlays ||
@@ -465,7 +468,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       state.resolvedEffect === 'waveform_aura' ||
       state.resolvedEffect === 'flow_lyrics'
     );
-  }, [mediaAudioUrl, hud.showBottomBar, hud.showSpectrum, visualEffect, visualModifiers, isCoverMode]);
+  }, [mediaAudioUrl, hud.showBottomBar, hud.showSpectrum, visualEffect, visualModifiers, visualParams, hasVideo, isCoverMode]);
 
   return (
     <BeatMapProvider beatMap={beatMap}>
@@ -480,14 +483,14 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
           <VisualEffects
             effect={visualEffect}
             modifiers={visualModifiers}
-            visualParams={clipOverride?.visual_params ?? song.visual_params}
+            visualParams={visualParams}
             audioSrc={mediaAudioUrl}
             startSec={startSec}
             coverUrl={coverUrl}
             lyrics={lyrics}
             currentMediaSec={currentMediaSec}
             isCoverMode={isCoverMode}
-            hasVideo={Boolean(videoUrl) && song.media_source !== 'netease_cover'}
+            hasVideo={hasVideo}
           >
             {videoUrl ? (
               <OffthreadVideo

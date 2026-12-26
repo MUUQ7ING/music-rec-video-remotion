@@ -72,6 +72,10 @@ export interface VisualParams {
   bg_blur?: number | null;
   bg_brightness?: number | null;
   bg_source?: number | null;
+  fluid_speed?: number | null;
+  fluid_react?: number | null;
+  fluid_saturation?: number | null;
+  fluid_brightness?: number | null;
   lyrics_x?: number | null;
   lyrics_y?: number | null;
   lyrics_scale?: number | null;

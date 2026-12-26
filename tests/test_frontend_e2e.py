@@ -25,7 +25,7 @@ from backend.tasks import tasks
 
 FIXTURE_MEDIA_DIR = Path(__file__).resolve().parent / "fixtures" / "media"
 VIEWPORTS = ((1440, 900), (1280, 800), (1024, 768), (900, 700))
-ALL_VISUAL_EFFECTS = ("mv", "cover", "lyric_stage")
+ALL_VISUAL_EFFECTS = ("mv", "fluid", "cover", "lyric_stage")
 ALL_VISUAL_MODIFIERS = ("beat_pulse", "float_3d", "glitch", "retro_crt")
 
 
@@ -2116,7 +2116,7 @@ def test_stage_fx_readouts_select_presets_and_modifier_rail_scrolls(browser_page
     visual = page.get_by_test_id("fx-visual-select-readout")
     visual.click()
     choices = page.get_by_role("menu", name="VISUAL STAGE")
-    expect(choices.get_by_role("menuitemradio")).to_have_count(3)
+    expect(choices.get_by_role("menuitemradio")).to_have_count(4)
     choices.get_by_role("menuitemradio", name="封面", exact=True).click()
     expect(choices).to_be_hidden()
     expect(visual).to_have_attribute("data-value", "cover")
@@ -2460,7 +2460,7 @@ def test_fx_preview_cyber_spectrum_responds_to_different_frequency_bands(browser
     _goto_studio(page, url)
     page.get_by_test_id("tab-stage").click()
     _fx_modifier(page, "cyber_hud").click()
-    expect(page.get_by_test_id("audio-stage-cover")).to_be_visible()
+    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
     page.get_by_test_id("monitor-stage").focus()
     page.keyboard.press("Shift+ArrowLeft")
     _expect_contains(page.locator(".monitor-playhead"), "0:01.0")
@@ -2499,7 +2499,7 @@ def test_fx_preview_glitch_triggers_without_scaling(browser_page, seeded_playlis
     playlist = json.loads(path.read_text())
     playlist["songs"][0].update(
         file_path="", normalized_path="", audio_path="audio/glitch.wav", media_source="local",
-        end="0:02.8", visual_effect="none", visual_modifiers=["glitch"],
+        end="0:02.8", visual_effect="cover", visual_modifiers=["glitch"],
     )
     save_playlist(playlist, path)
 
@@ -2525,6 +2525,52 @@ def test_fx_preview_glitch_triggers_without_scaling(browser_page, seeded_playlis
     expect(glitch).to_have_attribute("style", re.compile(r"transform: translate.*skewX"))
     assert "scale(" not in glitch.get_attribute("style")
     expect(page.get_by_test_id("audio-stage-cover")).to_have_attribute("style", re.compile(r"scale\(1\.0(?!000\))"))
+    runtime.assert_clean()
+
+
+def test_song_without_mv_plays_on_the_fluid_backdrop(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    shutil.copyfile(FIXTURE_MEDIA_DIR / "sine-audio.mp3", seeded_playlist / "audio" / "song_a.mp3")
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["songs"][0].update(
+        file_path="", normalized_path="", audio_path="audio/song_a.mp3", media_source="local",
+        start="0:00", end="0:02.8", visual_effect="auto", visual_modifiers=[], clips=[],
+    )
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1700, "height": 1000})
+    _goto_studio(page, url)
+    page.get_by_test_id("tab-stage").click()
+
+    readout = page.get_by_test_id("fx-visual-select-readout")
+    expect(readout).to_have_attribute("data-value", "fluid")
+    readout.click()
+    menu = page.get_by_role("menu", name="VISUAL STAGE")
+    expect(menu.get_by_role("menuitemradio")).to_have_count(3)
+    expect(menu.get_by_role("menuitemradio", name="MV", exact=True)).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(_fx_modifier(page, "float_3d")).to_be_disabled()
+    expect(_fx_modifier(page, "beat_pulse")).to_be_disabled()
+
+    lab = page.get_by_test_id("fx-companion")
+    expect(lab.get_by_test_id("fx-card-fluid")).to_be_visible()
+    expect(lab.get_by_test_id("fx-card-cover")).to_have_count(0)
+    lab.get_by_test_id("fx-param-fluid_saturation").press("Home")
+    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
+    expect(page.get_by_test_id("audio-stage-cover")).to_have_count(0)
+
+    lab.get_by_test_id("fx-companion-effect-readout").click()
+    lab.get_by_role("menuitemradio", name="封面", exact=True).click()
+    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
+    expect(page.get_by_test_id("audio-stage-cover")).to_be_visible()
+    expect(lab.get_by_test_id("fx-param-bg_blur")).to_have_count(0)
+    lab.get_by_test_id("fx-bg-source-1").click()
+    expect(page.get_by_test_id("audio-stage-cover-backdrop")).to_be_visible()
+    expect(page.get_by_test_id("fluid-backdrop")).to_have_count(0)
+    expect(lab.get_by_test_id("fx-param-bg_blur")).to_be_visible()
     runtime.assert_clean()
 
 

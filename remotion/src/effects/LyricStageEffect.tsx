@@ -3,8 +3,10 @@ import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { LyricsFile } from '../types';
 import type { ResolvedVisualParams } from '../utils/visualParams';
 import { buildWordsFromLine, clamp01, springStep } from '../components/FlowLyricsStage';
+import { FluidBackdrop } from '../components/FluidBackdrop';
 import { VinylSleeveCover } from '../components/VinylSleeveCover';
 import { AudioDrivenEffect } from './AudioDrivenEffect';
+import { usesFluidBackdrop } from './registry';
 
 interface LyricStageEffectProps {
   lyrics?: LyricsFile | null;
@@ -16,6 +18,7 @@ interface LyricStageEffectProps {
   hasBeatPulse: boolean;
   hasFloat3d: boolean;
   hasVinylSleeve: boolean;
+  hasVideo: boolean;
   params: ResolvedVisualParams;
   backdrop: React.ReactNode;
   children: React.ReactNode;
@@ -31,6 +34,7 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
   hasBeatPulse,
   hasFloat3d,
   hasVinylSleeve,
+  hasVideo,
   params,
   backdrop,
   children,
@@ -134,27 +138,33 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
   ) : null;
 
   const forceCoverBackdrop = Math.round(params.bg_source) === 1 && Boolean(coverUrl);
+  const fluidCoverUrl = usesFluidBackdrop('lyric_stage', params.bg_source, hasVideo) ? coverUrl : undefined;
   return (
     <AbsoluteFill style={{ backgroundColor: '#09090b', overflow: 'hidden' }}>
-      {forceCoverBackdrop && children ? (
+      {(forceCoverBackdrop || fluidCoverUrl) && children ? (
         <AbsoluteFill style={{ opacity: 0, pointerEvents: 'none' }}>
           {children}
         </AbsoluteFill>
       ) : null}
-      <AbsoluteFill
-        data-testid="lyric-stage-background"
-        data-bg-source={forceCoverBackdrop ? 'cover' : 'mv'}
-        style={{
-          filter: `blur(${(46 * params.bg_blur) / 100}px) brightness(${params.stage_bg_brightness / 100}) saturate(1.4)`,
-          transform: 'scale(1.16)',
-        }}
-      >
-        {forceCoverBackdrop && coverUrl ? (
-          <Img src={coverUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-        ) : (
-          children
-        )}
-      </AbsoluteFill>
+      {fluidCoverUrl ? (
+        // Slightly deeper than the plain stage so the dimmed lyric rows stay legible.
+        <FluidBackdrop coverUrl={fluidCoverUrl} startSec={startSec} params={params} lift={-0.05} />
+      ) : (
+        <AbsoluteFill
+          data-testid="lyric-stage-background"
+          data-bg-source={forceCoverBackdrop ? 'cover' : 'mv'}
+          style={{
+            filter: `blur(${(46 * params.bg_blur) / 100}px) brightness(${params.stage_bg_brightness / 100}) saturate(1.4)`,
+            transform: 'scale(1.16)',
+          }}
+        >
+          {forceCoverBackdrop && coverUrl ? (
+            <Img src={coverUrl} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ) : (
+            children
+          )}
+        </AbsoluteFill>
+      )}
 
       {backdrop}
 
