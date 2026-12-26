@@ -166,6 +166,32 @@ export interface CandidateItem {
   url: string;
   thumbnail: string;
   platform: 'bilibili' | 'youtube';
+  scout_score?: number;
+  scout_tag?: string;
+  scout_reason?: string;
+  recommended?: boolean;
+}
+
+export type AgentStylePreference = 'official_first' | 'allow_live' | 'allow_amv';
+export type AgentProviderMode = 'api' | 'cli';
+export type AgentCliTool = 'auto' | 'gemini' | 'codex' | 'claude';
+
+export interface AgentConfig {
+  configured: boolean;
+  provider_mode?: AgentProviderMode;
+  cli_tool?: AgentCliTool;
+  resolved_cli?: string;
+  cli_detected?: {
+    gemini?: boolean;
+    codex?: boolean;
+    claude?: boolean;
+  };
+  base_url: string;
+  api_key_masked: string;
+  model: string;
+  vision_enabled: boolean;
+  style_preference: AgentStylePreference;
+  style_preferences?: AgentStylePreference[];
 }
 
 export interface BiliStatus {

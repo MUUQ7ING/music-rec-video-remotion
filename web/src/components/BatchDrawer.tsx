@@ -37,9 +37,12 @@ function BatchDrawer() {
     setShowTools,
     biliUser,
     neteaseAudioCfg,
+    agentCfg,
     setShowNeteaseModal,
     openBiliModal,
     openNeteaseAudioModal,
+    openAgentModal,
+    aiPrepareAll,
     downloadAll,
     runPreprocess,
     analyzeAllVisuals,
@@ -86,6 +89,10 @@ function BatchDrawer() {
           <span className={cookiesReady ? 'te-led green' : 'te-led off'} aria-hidden="true" />
           <span>YT</span>
         </span>
+        <span className="batch-status-pill">
+          <span className={agentCfg.configured ? 'te-led green' : 'te-led amber'} aria-hidden="true" />
+          <span>AI</span>
+        </span>
       </div>
 
       <div className="tools-columns">
@@ -120,6 +127,16 @@ function BatchDrawer() {
           >
             <span>网易云音源设置</span>
             <span className={neteaseAudioCfg.netease_logged_in ? 'te-led green' : 'te-led amber'} />
+          </TactileButton>
+          <TactileButton
+            customLayout
+            type="button"
+            className="tools-item"
+            data-testid="batch-open-agent-btn"
+            onClick={() => void openAgentModal()}
+          >
+            <span>AI 寻片引擎设置</span>
+            <span className={agentCfg.configured ? 'te-led green' : 'te-led amber'} />
           </TactileButton>
 
           <TactileButton
@@ -161,6 +178,18 @@ function BatchDrawer() {
 
         <div className="tools-col">
           <div className="tools-section-label">BATCH PIPELINE</div>
+          <TactileButton
+            customLayout
+            type="button"
+            className="tools-item"
+            data-testid="batch-ai-prepare-btn"
+            title="自动寻片排雷 + 高清下载 + 歌词对齐 + 副歌高潮初剪"
+            disabled={busy}
+            onClick={() => void aiPrepareAll()}
+          >
+            <span>AI 一键智能备料</span>
+            <span className="mono tools-tag">AI</span>
+          </TactileButton>
           <TactileButton
             customLayout
             type="button"

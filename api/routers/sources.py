@@ -8,17 +8,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
     import yt_dlp as yt_dlp
 
 from backend import bilibili as bilibili_mod
 from backend import download as download_mod
+from backend import mv_scout as mv_scout_mod
 from backend import netease as netease_mod
 from backend import netease_audio as netease_audio_mod
 from backend import netease_auth as netease_auth_mod
-from backend import music_links, qq_music
+from backend import music_links, playlist_service, qq_music
+from backend import waveform as waveform_mod
 from backend.errors import error_response
 from backend.settings import settings
 from backend.tasks import tasks
@@ -279,3 +281,87 @@ def update_netease_audio_config_api(req: NeteaseAudioConfigRequest):
     tasks.log("已更新网易云音源配置")
     return netease_audio_mod.get_music_source_status()
 
+
+class AgentConfigRequest(BaseModel):
+    provider_mode: Optional[str] = None
+    cli_tool: Optional[str] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+    clear_api_key: bool = False
+    model: Optional[str] = None
+    vision_enabled: Optional[bool] = None
+    style_preference: Optional[str] = None
+
+
+@router.get("/api/agent/config")
+def get_agent_config_api():
+    return mv_scout_mod.get_agent_status()
+
+
+@router.post("/api/agent/config")
+def update_agent_config_api(req: AgentConfigRequest):
+    mv_scout_mod.save_agent_config(
+        provider_mode=req.provider_mode,
+        cli_tool=req.cli_tool,
+        base_url=req.base_url,
+        api_key=req.api_key,
+        clear_api_key=req.clear_api_key,
+        model=req.model,
+        vision_enabled=req.vision_enabled,
+        style_preference=req.style_preference,
+    )
+    tasks.log("已更新 MV Scout Agent 配置")
+    return mv_scout_mod.get_agent_status()
+
+
+class ScoutCandidatesRequest(BaseModel):
+    index: Optional[int] = None
+    title: str = ""
+    artist: str = ""
+    query: str = ""
+    platform: str = "all"
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+@router.post("/api/candidates/scout")
+def scout_candidates_api(req: ScoutCandidatesRequest):
+    title = req.title.strip()
+    artist = req.artist.strip()
+    expected_duration: Optional[float] = None
+
+    if req.index is not None:
+        songs = playlist_service.load_playlist().get("songs", [])
+        if 0 <= req.index < len(songs):
+            song = songs[req.index]
+            title = title or str(song.get("title") or "").strip()
+            artist = artist or str(song.get("artist") or "").strip()
+            audio_file = playlist_service.resolve_contained_path(
+                song.get("audio_path", ""), ("audio", "raw", "processed")
+            )
+            if audio_file is not None and audio_file.is_file():
+                try:
+                    dur, _bins = waveform_mod.get_waveform(str(audio_file))
+                    if dur and dur > 30:
+                        expected_duration = float(dur)
+                except Exception:
+                    pass
+
+    if not title and not req.query.strip():
+        return error_response(422, "缺少曲目名称或检索关键词")
+
+    tasks.log(f"[MV Scout] 智能寻片 ({req.platform}): {title or req.query} - {artist}")
+    result = mv_scout_mod.scout_candidates(
+        title=title or req.query.strip(),
+        artist=artist,
+        custom_query=req.query.strip(),
+        platform=req.platform if req.platform in ("all", "bilibili", "youtube") else "all",
+        limit=req.limit,
+        expected_duration=expected_duration,
+        log_fn=tasks.log,
+    )
+    return {
+        "status": "ok",
+        "candidates": result["candidates"],
+        "mode": result["mode"],
+        "agent_configured": result["agent_configured"],
+    }

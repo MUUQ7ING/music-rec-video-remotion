@@ -37,6 +37,20 @@ export async function publicDemoResponse(url: string, init?: RequestInit): Promi
     if (path === '/api/netease/auth/status') {
       return Response.json({ logged_in: false, nickname: '', user_id: 0, vip_type: 0, vip_label: '' });
     }
+    if (path === '/api/agent/config') {
+      return Response.json({
+        configured: false,
+        provider_mode: 'api',
+        cli_tool: 'auto',
+        resolved_cli: '',
+        cli_detected: { gemini: false, codex: false, claude: false },
+        base_url: 'https://api.openai.com/v1',
+        api_key_masked: '',
+        model: 'gpt-4o-mini',
+        vision_enabled: true,
+        style_preference: 'official_first',
+      });
+    }
     if (path === '/api/netease_audio/config') {
       return Response.json({
         configured: false,

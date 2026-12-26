@@ -48,6 +48,7 @@ const FxCompanion = lazy(() => import('./components/FxCompanion').then((m) => ({
 const NeteaseImportModal = lazy(() => import('./components/modals/NeteaseImportModal').then((m) => ({ default: m.NeteaseImportModal })));
 const BiliAuthModal = lazy(() => import('./components/modals/BiliAuthModal').then((m) => ({ default: m.BiliAuthModal })));
 const NeteaseAudioModal = lazy(() => import('./components/modals/NeteaseAudioModal').then((m) => ({ default: m.NeteaseAudioModal })));
+const AgentConfigModal = lazy(() => import('./components/modals/AgentConfigModal').then((m) => ({ default: m.AgentConfigModal })));
 
 const COMPANION_PIN_KEY = 'mrv_fx_companion_pinned';
 const HUD_PIN_KEY = 'mrv_hud_companion_pinned';
@@ -143,6 +144,7 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
     showNeteaseModal,
     showBiliModal,
     showNeteaseAudioModal,
+    showAgentModal,
   } = useStudioStore();
 
   const historyState = useHistoryState();
@@ -343,12 +345,13 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
     overlaysTab: editingTrack && !sequenceEdit ? () => setActiveTab('overlays') : undefined,
   });
 
-  const modalOpen = showNeteaseModal || showBiliModal || showNeteaseAudioModal;
+  const modalOpen = showNeteaseModal || showBiliModal || showNeteaseAudioModal || showAgentModal;
   const modals = modalOpen ? (
     <Suspense fallback={null}>
       {showNeteaseModal && <NeteaseImportModal />}
       {showBiliModal && <BiliAuthModal />}
       {showNeteaseAudioModal && <NeteaseAudioModal />}
+      {showAgentModal && <AgentConfigModal />}
     </Suspense>
   ) : null;
 

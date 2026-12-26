@@ -9,6 +9,7 @@ SERVICE_MODULES = frozenset({
     "download",
     "lyrics",
     "lyrics_sync",
+    "mv_scout",
     "netease",
     "netease_audio",
     "netease_auth",

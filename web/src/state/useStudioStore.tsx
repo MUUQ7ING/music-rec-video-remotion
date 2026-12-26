@@ -19,6 +19,8 @@ import {
   type RefObject,
 } from 'react';
 import {
+  aiPrepareAllApi,
+  aiPrepareSingleApi,
   analyzeBeats,
   analyzeVisualsApi,
   cancelRemotionApi,
@@ -27,6 +29,7 @@ import {
   downloadNeteaseAudioBatchApi,
   downloadNeteaseAudioSingleApi,
   downloadSingleApi,
+  fetchAgentConfigApi,
   fetchBiliStatusApi,
   fetchLyricsApi,
   fetchNeteaseAudioConfigApi,
@@ -42,14 +45,20 @@ import {
   syncLyricsToMvApi,
   renderRemotionApi,
   runPreprocessApi,
+  saveAgentConfigApi,
   saveNeteaseAudioConfigApi,
   savePlaylistApi,
   sanitizePlaylistForSave,
+  scoutCandidatesApi,
   searchCandidatesApi,
   uploadMediaApi,
 } from '../api/client';
 import {
   type ActiveView,
+  type AgentCliTool,
+  type AgentConfig,
+  type AgentProviderMode,
+  type AgentStylePreference,
   type BeatMap,
   type BiliStatus,
   type CandidateItem,
@@ -485,6 +494,7 @@ export interface StudioStoreContextValue {
   openCandidateGallery: () => void;
   setPlatform: (p: CandidatePlatform) => void;
   searchCandidates: (idx?: number) => Promise<void>;
+  scoutCandidates: (idx?: number) => Promise<void>;
   showCandidateGallery: boolean;
   sourceCanPlayVideo: boolean;
   setSourceMode: (mode: MediaSourceMode) => Promise<void>;
@@ -534,6 +544,32 @@ export interface StudioStoreContextValue {
     mode: 'video' | 'audio',
     quality: string,
     missingOnly: boolean,
+  ) => Promise<void>;
+  showAgentModal: boolean;
+  setShowAgentModal: (v: boolean) => void;
+  agentCfg: AgentConfig;
+  savingAgentCfg: boolean;
+  openAgentModal: () => Promise<void>;
+  saveAgentCfg: (payload: {
+    provider_mode?: AgentProviderMode;
+    cli_tool?: AgentCliTool;
+    base_url?: string;
+    api_key?: string;
+    clear_api_key?: boolean;
+    model?: string;
+    vision_enabled?: boolean;
+    style_preference?: AgentStylePreference;
+  }) => Promise<boolean>;
+  aiPrepareSingle: (
+    idx?: number,
+    quality?: string,
+    overwriteMv?: boolean,
+    overwriteClips?: boolean,
+  ) => Promise<boolean>;
+  aiPrepareAll: (
+    quality?: string,
+    overwriteMv?: boolean,
+    overwriteClips?: boolean,
   ) => Promise<void>;
 }
 
@@ -612,6 +648,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   });
   const [savingNeteaseAudioCfg, setSavingNeteaseAudioCfg] = useState(false);
 
+  const [showAgentModal, setShowAgentModal] = useState(false);
+  const [agentCfg, setAgentCfg] = useState<AgentConfig>({
+    configured: false,
+    base_url: 'https://api.openai.com/v1',
+    api_key_masked: '',
+    model: 'gpt-4o-mini',
+    vision_enabled: true,
+    style_preference: 'official_first',
+  });
+  const [savingAgentCfg, setSavingAgentCfg] = useState(false);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playlistRef = useRef(playlist);
   const savedPlaylistRef = useRef<PlaylistConfig | null>(null);
@@ -631,6 +678,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const lyricsEpochRef = useRef(0);
   const pendingLyricsReloadRef = useRef(false);
   const neteaseAudioEpochRef = useRef(0);
+  const agentEpochRef = useRef(0);
   const mediaSyncEpochRef = useRef(0);
   const committedMediaSyncEpochRef = useRef(0);
 
@@ -2265,6 +2313,56 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [candidateStore, notifyError],
   );
 
+  const scoutCandidates = useCallback(
+    async (idx = activeIdxRef.current) => {
+      const song = (playlistRef.current.songs || [])[idx];
+      if (!song) return;
+      const rawQuery = (candidateStore.getSnapshot().queries[idx] ?? '').trim();
+      const customQuery = getDirectVideoUrl(rawQuery) ? '' : rawQuery;
+      const songToken = getSongToken(song);
+      autoSearchedTokensRef.current.add(songToken);
+      const epoch = (searchEpochByTokenRef.current.get(songToken) || 0) + 1;
+      searchEpochByTokenRef.current.set(songToken, epoch);
+      setSourceGalleryOpen(true);
+      const platform = candidateStore.getSnapshot().platforms[idx] || 'all';
+      candidateStore.setEntry('loading', idx, true);
+      try {
+        const data = await scoutCandidatesApi({
+          index: idx,
+          title: song.title,
+          artist: song.artist,
+          query: customQuery,
+          platform,
+          limit: 10,
+        });
+        const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
+        if (currentIdx >= 0 && searchEpochByTokenRef.current.get(songToken) === epoch) {
+          candidateStore.setEntry('candidates', currentIdx, data.candidates || []);
+          const modeLabel =
+            data.mode?.startsWith('cli_')
+              ? `本地订阅 CLI (${data.mode.replace('cli_', '').replace('_vlm', ' 视觉总览')}) 核验完成`
+              : data.mode === 'agent_vlm'
+                ? 'VLM 导播总览图视觉核验完成'
+                : data.mode === 'agent_llm'
+                  ? 'LLM 智能排序完成'
+                  : '快照动态度与规则核验完成';
+          notify(`AI 寻片：${modeLabel}`, 'success');
+        }
+      } catch (err) {
+        const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
+        if (currentIdx >= 0 && searchEpochByTokenRef.current.get(songToken) === epoch) {
+          notifyError(err instanceof Error ? err.message : 'AI 寻片失败');
+        }
+      } finally {
+        const currentIdx = findSongIndexByToken(playlistRef.current.songs || [], songToken);
+        if (currentIdx >= 0 && searchEpochByTokenRef.current.get(songToken) === epoch) {
+          candidateStore.setEntry('loading', currentIdx, false);
+        }
+      }
+    },
+    [candidateStore, notify, notifyError],
+  );
+
   const openCandidateGallery = useCallback(() => {
     setSourceGalleryOpen(true);
     const idx = activeIdxRef.current;
@@ -2792,6 +2890,97 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     [notify, notifyError, savePlaylist],
   );
 
+  const fetchAgentCfg = useCallback(async () => {
+    try {
+      const data = await fetchAgentConfigApi();
+      setAgentCfg(data);
+    } catch {
+      return;
+    }
+  }, []);
+
+  const updateShowAgentModal = useCallback((v: boolean) => {
+    if (!v) {
+      agentEpochRef.current += 1;
+    }
+    setShowAgentModal(v);
+  }, []);
+
+  const openAgentModal = useCallback(async () => {
+    setShowTools(false);
+    const epoch = (agentEpochRef.current += 1);
+    await fetchAgentCfg();
+    if (agentEpochRef.current !== epoch) return;
+    setShowAgentModal(true);
+  }, [fetchAgentCfg]);
+
+  const saveAgentCfg = useCallback(
+    async (payload: {
+      provider_mode?: AgentProviderMode;
+      cli_tool?: AgentCliTool;
+      base_url?: string;
+      api_key?: string;
+      clear_api_key?: boolean;
+      model?: string;
+      vision_enabled?: boolean;
+      style_preference?: AgentStylePreference;
+    }): Promise<boolean> => {
+      setSavingAgentCfg(true);
+      try {
+        const data = await saveAgentConfigApi(payload);
+        setAgentCfg(data);
+        notify('AI 寻片引擎配置已保存', 'success');
+        return true;
+      } catch (err) {
+        notifyError(err instanceof Error ? err.message : '保存失败');
+        return false;
+      } finally {
+        setSavingAgentCfg(false);
+      }
+    },
+    [notify, notifyError],
+  );
+
+  const aiPrepareSingle = useCallback(
+    async (idx = activeIdxRef.current, quality = '1080', overwriteMv = false, overwriteClips = false) => {
+      if (idx < 0) return false;
+      const playlistAtRequest = playlistRef.current;
+      const song = playlistAtRequest.songs[idx];
+      if (!song) return false;
+      const token = getSongToken(song);
+      const ok = await savePlaylist({ silent: true });
+      if (!ok) return false;
+      const current = playlistRef.current;
+      const currentIdx = findSongIndexByToken(current.songs, token);
+      if (currentIdx < 0 || current.project_id !== playlistAtRequest.project_id) return false;
+      try {
+        const data = await aiPrepareSingleApi(currentIdx, quality, overwriteMv, overwriteClips);
+        notify(data.message || '已加入 AI 备料队列');
+        return true;
+      } catch (err) {
+        notifyError(err instanceof Error ? err.message : '启动 AI 备料失败');
+        return false;
+      }
+    },
+    [notify, notifyError, savePlaylist],
+  );
+
+  const aiPrepareAll = useCallback(
+    async (quality = '1080', overwriteMv = false, overwriteClips = false) => {
+      setShowTools(false);
+      setShowAgentModal(false);
+      const ok = await savePlaylist({ silent: true });
+      if (!ok) return;
+      try {
+        await aiPrepareAllApi(quality, overwriteMv, overwriteClips);
+        notify('已启动全歌单 AI 一键智能备料');
+      } catch (err) {
+        notifyError(err instanceof Error ? err.message : '已有任务在进行中');
+      }
+    },
+    [notify, notifyError, savePlaylist],
+  );
+
   useEffect(() => {
     if (
       !fullEdit &&
@@ -2819,6 +3008,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     fetchPlaylist('restore').catch(() => {});
     fetchBiliStatus();
     fetchNeteaseAudioCfg();
+    fetchAgentCfg();
     const events = isPublicDemo ? null : new EventSource('/api/events');
     if (events) {
       events.onopen = () => { void syncPlaylist(); };
@@ -2829,18 +3019,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       events?.close();
       biliModalOpenRef.current = false;
       neteaseAudioEpochRef.current += 1;
+      agentEpochRef.current += 1;
       stopBiliPoll();
       clearToastTimer();
     };
-  }, [applyStatus, clearToastTimer, fetchBiliStatus, fetchNeteaseAudioCfg, fetchPlaylist, stopBiliPoll, syncPlaylist]);
+  }, [applyStatus, clearToastTimer, fetchAgentCfg, fetchBiliStatus, fetchNeteaseAudioCfg, fetchPlaylist, stopBiliPoll, syncPlaylist]);
 
   useEffect(() => {
     const onKeydown = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || e.key !== 'Escape') return;
       neteaseAudioEpochRef.current += 1;
+      agentEpochRef.current += 1;
       if (showBiliModal) closeBiliModal();
       setShowNeteaseModal(false);
       setShowNeteaseAudioModal(false);
+      setShowAgentModal(false);
       setShowTools(false);
       setShowLogs(false);
     };
@@ -2967,6 +3160,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     openCandidateGallery,
     setPlatform,
     searchCandidates,
+    scoutCandidates,
     showCandidateGallery,
     sourceCanPlayVideo,
     setSourceMode,
@@ -3003,6 +3197,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     refreshNeteaseAudioCfg: fetchNeteaseAudioCfg,
     downloadNeteaseAudioSingle,
     downloadNeteaseAudioBatch,
+    showAgentModal,
+    setShowAgentModal: updateShowAgentModal,
+    agentCfg,
+    savingAgentCfg,
+    openAgentModal,
+    saveAgentCfg,
+    aiPrepareSingle,
+    aiPrepareAll,
   }), [
     hydrated,
     theme,
@@ -3110,6 +3312,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     openCandidateGallery,
     setPlatform,
     searchCandidates,
+    scoutCandidates,
     showCandidateGallery,
     sourceCanPlayVideo,
     setSourceMode,
@@ -3145,6 +3348,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     fetchNeteaseAudioCfg,
     downloadNeteaseAudioSingle,
     downloadNeteaseAudioBatch,
+    showAgentModal,
+    updateShowAgentModal,
+    agentCfg,
+    savingAgentCfg,
+    openAgentModal,
+    saveAgentCfg,
+    aiPrepareSingle,
+    aiPrepareAll,
   ]);
 
   return (

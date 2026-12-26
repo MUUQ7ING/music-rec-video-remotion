@@ -147,3 +147,53 @@ def preprocess_api(req: PreprocessRequest):
     ):
         return error_response(400, "当前已有任务在进行中")
     return {"status": "started", "message": "已在后台启动预处理"}
+
+
+class AiPrepareSingleRequest(BaseModel):
+    index: int
+    quality: str = "1080"
+    overwrite_mv: bool = False
+    overwrite_clips: bool = False
+
+
+@router.post("/api/ai_prepare/single")
+def ai_prepare_single_api(req: AiPrepareSingleRequest):
+    data = playlist_service.load_playlist()
+    songs = data.get("songs", [])
+    if not (0 <= req.index < len(songs)):
+        raise HTTPException(status_code=400, detail="无效的歌曲序号")
+    target = songs[req.index]
+    title = target.get("title", f"#{req.index + 1}")
+    quality = download_mod.normalize_video_quality(req.quality)
+    queue_count = tasks.enqueue(
+        f"AI 备料 - {title}",
+        pipeline.worker_ai_prepare_single,
+        req.index,
+        quality,
+        req.overwrite_mv,
+        req.overwrite_clips,
+        playlist_service.make_song_key(target),
+    )
+    return {
+        "status": "queued",
+        "message": f"已加入 AI 备料队列: {title}",
+        "queue_count": queue_count,
+    }
+
+
+class AiPrepareBatchRequest(BaseModel):
+    quality: str = "1080"
+    overwrite_mv: bool = False
+    overwrite_clips: bool = False
+
+
+@router.post("/api/ai_prepare/all")
+def ai_prepare_all_api(req: AiPrepareBatchRequest):
+    quality = download_mod.normalize_video_quality(req.quality)
+    if not tasks.start_exclusive(
+        pipeline.worker_ai_prepare_all,
+        args=(quality, req.overwrite_mv, req.overwrite_clips),
+        label="AI 一键备料",
+    ):
+        return error_response(400, "当前已有任务在进行中")
+    return {"status": "started", "message": "已在后台启动 AI 一键备料"}

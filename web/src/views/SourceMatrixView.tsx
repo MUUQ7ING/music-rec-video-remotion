@@ -45,6 +45,9 @@ export function SourceMatrixView() {
     openCandidateGallery,
     setPlatform,
     searchCandidates,
+    scoutCandidates,
+    openAgentModal,
+    aiPrepareSingle,
     sourceCanPlayVideo,
     setSourceMode,
     adoptCandidate,
@@ -218,6 +221,18 @@ export function SourceMatrixView() {
                 />
               </>
             )}
+            <IconKey
+              icon="sparkles"
+              label="单曲 AI 一键备料（寻片+下载+歌词对齐+切高潮）· 右键配置模型"
+              size="xs"
+              data-testid="track-ai-prepare"
+              disabled={isSaving}
+              onClick={() => void aiPrepareSingle(activeIdx, mvQuality)}
+              onContextMenu={event => {
+                event.preventDefault();
+                void openAgentModal();
+              }}
+            />
             <TrackDeleteKey />
           </>
         }
@@ -348,6 +363,18 @@ export function SourceMatrixView() {
                     />
                     <IconKey
                       size="xs"
+                      icon="sparkles"
+                      label="AI 智能寻片与三帧快照排雷 · 右键配置模型"
+                      disabled={loadingCandidates || submittingDirectUrl || submittingCandidate}
+                      data-testid="cand-scout-btn"
+                      onClick={() => void scoutCandidates(activeIdx)}
+                      onContextMenu={event => {
+                        event.preventDefault();
+                        void openAgentModal();
+                      }}
+                    />
+                    <IconKey
+                      size="xs"
                       icon="save"
                       label={videoUrl ? '仅保存链接' : '保存链接'}
                       data-testid="cand-save-btn"
@@ -432,14 +459,25 @@ export function SourceMatrixView() {
                         rowTestId={index => `cand-card-${index}`}
                         summarize={candidate => {
                           const platform = candidate.platform === 'bilibili' ? 'BILI' : 'YT';
-                          const status = [platform, candidate.duration_str, candidate.url === activeSong.youtube_url ? '已选用' : ''];
+                          const hasScout = typeof candidate.scout_score === 'number';
+                          const badge = hasScout
+                            ? `${candidate.recommended ? '★ ' : ''}${platform} ${candidate.scout_score}`
+                            : platform;
+                          const status = [
+                            hasScout ? candidate.scout_tag : platform,
+                            candidate.duration_str,
+                            candidate.url === activeSong.youtube_url ? '已选用' : '',
+                          ];
+                          const detailParts = hasScout
+                            ? [candidate.scout_reason, candidate.uploader]
+                            : [...status, candidate.uploader];
                           return {
                             id: candidate.url,
                             title: candidate.title,
                             image: candidate.thumbnail,
-                            badge: platform,
+                            badge,
                             caption: status.filter(Boolean).join(' · '),
-                            detail: [...status, candidate.uploader].filter(Boolean).join(' · '),
+                            detail: detailParts.filter(Boolean).join(' · '),
                           };
                         }}
                         actions={candidate => (

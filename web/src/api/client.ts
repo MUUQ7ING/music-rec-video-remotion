@@ -3,6 +3,10 @@ import { AUDIO_TRANSITIONS_UPDATED } from '../../../remotion/src/utils/audioTran
 import type { PlaylistChanges } from '../state/playlistChanges';
 import {
   RUNTIME_SONG_FIELDS,
+  type AgentCliTool,
+  type AgentConfig,
+  type AgentProviderMode,
+  type AgentStylePreference,
   type BeatMap,
   type BiliQrGenerateResponse,
   type BiliQrPollResponse,
@@ -514,4 +518,79 @@ export async function renderAudioTransitions(force = false) {
   });
   window.dispatchEvent(new Event(AUDIO_TRANSITIONS_UPDATED));
   return result;
+}
+
+export async function fetchAgentConfigApi(): Promise<AgentConfig> {
+  return requestJson<AgentConfig>('/api/agent/config');
+}
+
+export async function saveAgentConfigApi(payload: {
+  provider_mode?: AgentProviderMode;
+  cli_tool?: AgentCliTool;
+  base_url?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+  model?: string;
+  vision_enabled?: boolean;
+  style_preference?: AgentStylePreference;
+}): Promise<AgentConfig> {
+  return requestJson<AgentConfig>('/api/agent/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function scoutCandidatesApi(payload: {
+  index?: number;
+  title?: string;
+  artist?: string;
+  query?: string;
+  platform?: CandidatePlatform;
+  limit?: number;
+}): Promise<{
+  status: string;
+  candidates: CandidateItem[];
+  mode: string;
+  agent_configured: boolean;
+}> {
+  return requestJson('/api/candidates/scout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function aiPrepareSingleApi(
+  index: number,
+  quality = '1080',
+  overwriteMv = false,
+  overwriteClips = false,
+): Promise<{ status: string; message?: string; queue_count?: number }> {
+  return requestJson('/api/ai_prepare/single', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      index,
+      quality,
+      overwrite_mv: overwriteMv,
+      overwrite_clips: overwriteClips,
+    }),
+  });
+}
+
+export async function aiPrepareAllApi(
+  quality = '1080',
+  overwriteMv = false,
+  overwriteClips = false,
+): Promise<{ status: string; message?: string }> {
+  return requestJson('/api/ai_prepare/all', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      quality,
+      overwrite_mv: overwriteMv,
+      overwrite_clips: overwriteClips,
+    }),
+  });
 }
