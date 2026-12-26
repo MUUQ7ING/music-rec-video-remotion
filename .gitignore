@@ -17,6 +17,7 @@ downloads
 *.jpeg
 *.png
 !templates/progress_bar.png
+!desktop/build-icons/*.png
 *.lrc
 
 # Temporary script logs & scratch AE files
@@ -52,6 +53,7 @@ Thumbs.db
 *.log
 
 # Remotion & Web build dependencies
+.mrv-cache/
 .remotion/
 .workbuddy-ai/
 remotion/node_modules/
@@ -59,5 +61,10 @@ remotion/public/
 remotion/.remotion/
 remotion/out/
 web/node_modules/
+desktop/node_modules/
+desktop/prebuilt-remotion-bundle/
+desktop/runtime/
+desktop/staged-backend/
+desktop/release/
 /playlist_projects/
 /overlays/

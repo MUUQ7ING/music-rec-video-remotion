@@ -8,6 +8,7 @@ SERVICE_MODULES = frozenset({
     "bilibili",
     "download",
     "lyrics",
+    "lyrics_sync",
     "netease",
     "netease_audio",
     "netease_auth",
@@ -188,3 +189,91 @@ def test_web_ui_tooltips_are_chinese_and_segmented_labels_stay_iconic_or_english
         "Main workstation Segmented controls must use icons or concise English labels (with Chinese tooltips):\n"
         + "\n".join(segmented_violations)
     )
+
+
+def test_readonly_app_dir_is_decoupled_from_data_config_and_cache(tmp_path, monkeypatch):
+    """Desktop packaging guard: read-only app_dir must never be written to when data/config/cache dirs are external."""
+    import os
+    from fastapi.testclient import TestClient
+    import server
+    from backend import remotion_runner
+    from backend.settings import settings
+    from backend.tasks import tasks
+
+    app_dir = tmp_path / "readonly_app"
+    data_dir = tmp_path / "user_workspace"
+    config_dir = tmp_path / "user_config"
+    cache_dir = tmp_path / "user_cache"
+
+    (app_dir / "web" / "dist").mkdir(parents=True)
+    (app_dir / "web" / "dist" / "index.html").write_text("<!doctype html><title>MRV</title>", encoding="utf-8")
+    (app_dir / "remotion" / "public" / "sfx").mkdir(parents=True)
+    (app_dir / "remotion" / "public" / "sfx" / "whoosh.m4a").write_bytes(b"fake-sfx")
+
+    readonly_dirs = [
+        app_dir / "remotion" / "public" / "sfx",
+        app_dir / "remotion" / "public",
+        app_dir / "remotion",
+        app_dir / "web" / "dist",
+        app_dir / "web",
+        app_dir,
+    ]
+    for d in readonly_dirs:
+        os.chmod(d, 0o555)
+
+    try:
+        monkeypatch.setattr(settings, "app_dir", app_dir)
+        monkeypatch.setattr(settings, "base_dir", data_dir)
+        monkeypatch.setattr(settings, "_config_dir", config_dir)
+        monkeypatch.setattr(settings, "_cache_dir", cache_dir)
+        monkeypatch.setattr(settings, "_web_dir", None)
+        monkeypatch.setattr(settings, "_remotion_dir", None)
+        monkeypatch.setattr(settings, "_covers_dir", None)
+        monkeypatch.setattr(settings, "_playlist_file", None)
+        monkeypatch.setattr(settings, "_bili_cookies_file", None)
+        tasks.reset()
+
+        settings.ensure_dirs()
+        assert data_dir.is_dir()
+        assert config_dir.is_dir()
+        assert cache_dir.is_dir()
+
+        public_dir = remotion_runner.ensure_public_links()
+        assert public_dir == cache_dir / "remotion-public"
+        assert (public_dir / "raw").resolve() == (data_dir / "raw").resolve()
+        assert (public_dir / "sfx").resolve() == (app_dir / "remotion" / "public" / "sfx").resolve()
+        assert not (app_dir / "remotion" / "public" / "raw").exists()
+
+        with TestClient(server.app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
+            assert client.get("/").status_code == 200
+
+            r_sfx = client.get("/api/composition-media/sfx/whoosh.m4a")
+            assert r_sfx.status_code == 200
+            assert r_sfx.content == b"fake-sfx"
+
+            r_cfg = client.post(
+                "/api/netease_audio/config",
+                json={"api_url": "https://lx.example.test", "api_key": "secret-key-1234", "default_quality": "320k"},
+            )
+            assert r_cfg.status_code == 200
+            assert (config_dir / "music_source_config.json").is_file()
+            assert not (data_dir / "music_source_config.json").exists()
+
+            cookie_txt = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tabc\n"
+            r_yt = client.post(
+                "/api/youtube/cookies",
+                files={"file": ("cookies.txt", cookie_txt.encode("utf-8"), "text/plain")},
+            )
+            assert r_yt.status_code == 200
+            assert (config_dir / "youtube_cookies.txt").is_file()
+            assert client.get("/api/youtube/cookies").json()["configured"] is True
+
+            (data_dir / "covers" / "c1.png").write_bytes(b"png-bytes")
+            r_cov = client.get("/covers/c1.png")
+            assert r_cov.status_code == 200
+            assert r_cov.content == b"png-bytes"
+    finally:
+        for d in reversed(readonly_dirs):
+            if d.exists():
+                os.chmod(d, 0o755)
+

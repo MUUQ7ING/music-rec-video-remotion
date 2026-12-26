@@ -20,7 +20,8 @@ music-rec-video/
 ├── api/                           ← HTTP 路由层（按领域拆分）与局域网鉴权 / CORS
 ├── backend/                       ← 下载、预处理、歌词解析、节拍分析、交接混音与任务调度
 ├── web/                           ← React + Vite 工作台源码与 dist 构建产物
-├── remotion/                      ← Remotion 视频工程、时间线组件与 render.mjs 导出入口
+├── remotion/                      ← Remotion 视频工程、静态模板预编译(prebundle.mjs)与导出入口
+├── desktop/                       ← 全离线独立版 Electron 桌面客户端（内置满血 Chromium + 便携 Python 3.12 + 静态 FFmpeg）
 ├── scripts/                       ← 类型生成(export_types.py)、音效合成与 QA 审片脚本
 ├── tests/                         ← 后端 API、架构规则、类型同步与 Playwright E2E 测试
 ├── docs/UI_WORKSTATION_SPEC.md    ← 工作台 UI 视觉、交互与中文提示规范
@@ -59,6 +60,19 @@ npm --prefix web run build
 
 - **全局控制台**：顶部灵动岛收纳项目切换、批量抽屉、`HUD / FX` 副机固定、`2D / 3D` 硬件工作台切换、`⌘/Ctrl + K` 指令面板、主题、背景氛围预设（`BACKDROP STUDIO`）与快捷键设置；左右两侧边缘分别停靠 **MRV-03 HUD** 与 **FX 副机**（贴边滑出，可图钉固定）。
 - **局域网与跨源**：使用 `MRV_LAN_HOST=<本机局域网IPv4> .venv/bin/python server.py` 生成带会话令牌的局域网访问链接；独立前端跨源调用时通过 `MRV_ALLOWED_ORIGINS` 配置逗号分隔的允许来源。
+- **工作区与配置目录分离**：默认在仓库根目录读写数据；也可通过 `MRV_DATA_DIR`（工程与媒体工作区）、`MRV_CONFIG_DIR`（跨工程 Cookie 与音源配置）、`MRV_CACHE_DIR`（Remotion 渲染缓存与桥接目录）及 `MRV_APP_DIR`（只读应用包路径）将程序与用户数据完全分离。
+
+**桌面客户端（全离线开箱即用版 · 满血 Chromium + 内置 Python 3.12 & FFmpeg）**
+
+```bash
+npm --prefix desktop install
+npm --prefix desktop run dev
+
+# 预编译 Remotion 静态模板、打包便携 Python 3.12 + 静态 FFmpeg/FFprobe 并生成 macOS 安装镜像 (.app / .dmg，输出至 desktop/release/)
+npm --prefix desktop run build:mac
+```
+
+桌面安装包内置了满血 Chromium 音视频与 WebGL2 引擎（保证 60fps 切歌混音与网页版零差异）、可重定位便携版 Python 3.12（含 `yt-dlp` / `FastAPI` / `NumPy` 等全部运行依赖）及静态编译 `ffmpeg` / `ffprobe`，**普通用户无需安装 Python、Homebrew 或 FFmpeg，双击即可离线秒开工作台**；同时剥离了 265 MB 的 `remotion/node_modules` 与 2 GB 的 PyTorch（首次导出 MP4 按需拉取离线渲染组件），支持从菜单栏热切换工作区、一键热更新 `yt-dlp` 与按需安装 `.venv-beats` 高精度节拍/对齐引擎。
 
 ### 2. Track Edit（单曲素材与剪辑）
 

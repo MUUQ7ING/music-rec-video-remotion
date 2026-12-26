@@ -88,9 +88,12 @@ def overlay_asset_status(filename: str):
 
 @router.get("/api/composition-media/{folder}/{filename:path}")
 def composition_media(folder: str, filename: str):
-    if folder not in COMPOSITION_MEDIA_FOLDERS:
+    if folder == "sfx":
+        directory = settings.bundled_sfx_dir.resolve()
+    elif folder in COMPOSITION_MEDIA_FOLDERS:
+        directory = (settings.base_dir / folder).resolve()
+    else:
         raise HTTPException(status_code=404)
-    directory = (settings.base_dir / folder).resolve()
     target = (directory / filename).resolve()
     if not target.is_relative_to(directory):
         raise HTTPException(status_code=404)

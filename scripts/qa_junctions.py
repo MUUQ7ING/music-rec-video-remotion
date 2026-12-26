@@ -300,6 +300,7 @@ def _render_still(
         str(out_png),
         f"--frame={frame}",
         f"--props={props_file}",
+        f"--public-dir={settings.remotion_public_dir}",
     ]
     res = subprocess.run(
         cmd,

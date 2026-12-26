@@ -22,17 +22,14 @@ def isolated_env(tmp_path, monkeypatch):
     cookies_path = tmp_path / "cookies.txt"
 
     monkeypatch.setattr(settings, "base_dir", tmp_path)
-    monkeypatch.setattr(settings, "playlist_file", playlist_path)
-    monkeypatch.setattr(settings, "bili_cookies_file", cookies_path)
-    monkeypatch.setattr(settings, "covers_dir", tmp_path / "covers")
+    monkeypatch.setattr(settings, "_config_dir", None)
+    monkeypatch.setattr(settings, "_cache_dir", None)
+    monkeypatch.setattr(settings, "_playlist_file", playlist_path)
+    monkeypatch.setattr(settings, "_bili_cookies_file", cookies_path)
+    monkeypatch.setattr(settings, "_covers_dir", tmp_path / "covers")
+    monkeypatch.setattr(settings, "_remotion_dir", tmp_path / "remotion")
 
     tasks.reset()
-
-    covers_dir = str(tmp_path / "covers")
-    for route in server.app.routes:
-        if getattr(route, "path", None) == "/covers" and hasattr(route, "app"):
-            monkeypatch.setattr(route.app, "directory", covers_dir)
-            monkeypatch.setattr(route.app, "all_directories", [covers_dir])
 
     import backend.download as dl_mod
     monkeypatch.setattr(dl_mod, "BASE_DIR", str(tmp_path))

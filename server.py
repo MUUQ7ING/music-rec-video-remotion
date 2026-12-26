@@ -5,7 +5,6 @@ import os
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 from api import access
 from api.routers import (
@@ -18,7 +17,7 @@ from api.routers import (
     sources,
     system,
 )
-from api.static import NoCacheStaticFiles, resolve_web_dir
+from api.static import DynamicStaticFiles, NoCacheStaticFiles, resolve_covers_dir, resolve_web_dir
 from backend import remotion_runner
 from backend.errors import ApiError, api_error_handler
 from backend.settings import settings
@@ -54,10 +53,10 @@ def create_app() -> FastAPI:
         return FileResponse(index_file, headers={"Cache-Control": "no-store"})
 
     application.mount(
-        "/covers", StaticFiles(directory=str(settings.covers_dir)), name="covers"
+        "/covers", DynamicStaticFiles(resolve_covers_dir), name="covers"
     )
     application.mount(
-        "/static", NoCacheStaticFiles(directory=str(settings.web_dir)), name="static"
+        "/static", NoCacheStaticFiles(), name="static"
     )
     return application
 

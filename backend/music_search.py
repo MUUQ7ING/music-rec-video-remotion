@@ -1,14 +1,63 @@
 import re
 import unicodedata
 from functools import lru_cache
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
-from opencc import OpenCC
-from pypinyin import lazy_pinyin
 from rapidfuzz import fuzz
 
+if TYPE_CHECKING:
+    from opencc import OpenCC as OpenCC
+    from pypinyin import lazy_pinyin as lazy_pinyin
 
-_SIMPLIFIED = OpenCC("t2s")
+
+def _opencc_cls():
+    cls = globals().get("OpenCC")
+    if cls is None:
+        from opencc import OpenCC as _OpenCC
+
+        globals()["OpenCC"] = _OpenCC
+        cls = _OpenCC
+    return cls
+
+
+def _simplified():
+    inst = globals().get("_SIMPLIFIED")
+    if inst is None:
+        inst = _opencc_cls()("t2s")
+        globals()["_SIMPLIFIED"] = inst
+    return inst
+
+
+def _traditional():
+    inst = globals().get("_TRADITIONAL")
+    if inst is None:
+        inst = _opencc_cls()("s2t")
+        globals()["_TRADITIONAL"] = inst
+    return inst
+
+
+def _lazy_pinyin_fn():
+    fn = globals().get("lazy_pinyin")
+    if fn is None:
+        from pypinyin import lazy_pinyin as _lp
+
+        globals()["lazy_pinyin"] = _lp
+        fn = _lp
+    return fn
+
+
+def __getattr__(name: str):
+    if name == "OpenCC":
+        return _opencc_cls()
+    if name == "_SIMPLIFIED":
+        return _simplified()
+    if name == "_TRADITIONAL":
+        return _traditional()
+    if name == "lazy_pinyin":
+        return _lazy_pinyin_fn()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 _HAN = re.compile(r"[\u3400-\u9fff]")
 _TERMS = re.compile(r"[^\W_]+", re.UNICODE)
 _VERSIONS = {
@@ -22,7 +71,7 @@ _VERSION_SUFFIX = re.compile(r"[（(\[【][^）)\]】]*[）)\]】]\s*$")
 
 @lru_cache(maxsize=4096)
 def _normalized_text(value: str) -> str:
-    return _SIMPLIFIED.convert(unicodedata.normalize("NFKC", value)).casefold()
+    return _simplified().convert(unicodedata.normalize("NFKC", value)).casefold()
 
 
 def normalize(value: str) -> str:
@@ -31,7 +80,7 @@ def normalize(value: str) -> str:
 
 @lru_cache(maxsize=4096)
 def _pinyin(value: str) -> str:
-    return "".join(lazy_pinyin(value)).replace(" ", "")
+    return "".join(_lazy_pinyin_fn()(value)).replace(" ", "")
 
 
 def _versions(value: str) -> set[str]:
@@ -83,7 +132,7 @@ def _fallback_queries(query: str, normalized: str) -> list[str]:
     if len(terms) > 1:
         candidates.extend((terms[-1], " ".join(terms[:-1])))
     if _HAN.search(normalized):
-        candidates.append(" ".join(lazy_pinyin(normalized)))
+        candidates.append(" ".join(_lazy_pinyin_fn()(normalized)))
     return list(dict.fromkeys(candidate for candidate in candidates if candidate and candidate != query))[:2]
 
 

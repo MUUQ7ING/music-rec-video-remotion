@@ -35,6 +35,74 @@ def npx_cmd() -> str:
     return shutil.which(cmd, path=remotion_env().get("PATH", "")) or cmd
 
 
+def npm_cmd() -> str:
+    cmd = "npm.cmd" if os.name == "nt" else "npm"
+    return shutil.which(cmd, path=remotion_env().get("PATH", "")) or cmd
+
+
+def ensure_on_demand_renderer(prebuilt_dir: Path, env: dict[str, str]) -> Path:
+    """Install lightweight @remotion/renderer on-demand into writable config_dir (with CN mirror fallback)."""
+    runtime_dir = settings.remotion_renderer_runtime_dir
+    marker = runtime_dir / "node_modules" / "@remotion" / "renderer" / "package.json"
+    if marker.is_file():
+        return runtime_dir
+
+    version = "4.0.546"
+    meta_file = prebuilt_dir / "bundle-meta.json"
+    if meta_file.is_file():
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            if isinstance(meta.get("remotionVersion"), str) and meta["remotionVersion"].strip():
+                version = meta["remotionVersion"].strip()
+        except Exception:
+            pass
+
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    pkg_json = runtime_dir / "package.json"
+    pkg_json.write_text(
+        json.dumps(
+            {
+                "name": "mrv-on-demand-renderer",
+                "private": True,
+                "dependencies": {
+                    "remotion": version,
+                    "@remotion/renderer": version,
+                },
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    registries = (
+        "https://registry.npmmirror.com",
+        "https://registry.npmjs.org",
+    )
+    npm = npm_cmd()
+    tasks.log(f"[首次导出初始化] 正在按需下载 Remotion 离线渲染组件 (v{version})，仅首次需要...")
+    last_err = ""
+    for reg in registries:
+        try:
+            proc = subprocess.run(
+                [npm, "install", "--no-audit", "--no-fund", f"--registry={reg}"],
+                cwd=str(runtime_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            if proc.returncode == 0 and marker.is_file():
+                tasks.log("[首次导出初始化] Remotion 离线渲染组件已就绪 ✓")
+                return runtime_dir
+            last_err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[-400:]
+        except Exception as exc:
+            last_err = str(exc)
+        tasks.log(f"[首次导出初始化] 镜像 {reg} 拉取未成功，尝试备用源...")
+
+    raise RuntimeError(f"无法按需安装 @remotion/renderer: {last_err}")
+
+
 def is_port_open(port: int) -> bool:
     for host in ("127.0.0.1", "::1"):
         try:
@@ -45,41 +113,47 @@ def is_port_open(port: int) -> bool:
     return False
 
 
-def ensure_public_links() -> None:
-    remotion_dir = settings.remotion_dir
-    if not remotion_dir.exists():
-        return
-    public_dir = remotion_dir / "public"
-    public_dir.mkdir(parents=True, exist_ok=True)
+def _link_directory(link: Path, target: Path) -> None:
     is_junction = getattr(os.path, "isjunction", lambda _path: False)
+    if os.path.lexists(link):
+        try:
+            if link.exists() and link.resolve() == target:
+                return
+        except OSError:
+            pass
+        if link.is_symlink():
+            link.unlink()
+        elif os.name == "nt" and is_junction(link):
+            os.rmdir(link)
+        else:
+            return
+
+    if os.name == "nt":
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    else:
+        os.symlink(target, link)
+
+
+def ensure_public_links() -> Path:
+    """Assemble a writable Remotion public directory bridging workspace media and bundled SFX."""
+    public_dir = settings.remotion_public_dir
+    public_dir.mkdir(parents=True, exist_ok=True)
 
     for name in ("processed", "covers", "lyrics", "raw", "audio", "overlays"):
         target = (settings.base_dir / name).resolve()
         target.mkdir(parents=True, exist_ok=True)
-        link = public_dir / name
+        _link_directory(public_dir / name, target)
 
-        if os.path.lexists(link):
-            try:
-                if link.exists() and link.resolve() == target:
-                    continue
-            except OSError:
-                pass
-            if link.is_symlink():
-                link.unlink()
-            elif os.name == "nt" and is_junction(link):
-                os.rmdir(link)
-            else:
-                continue
+    bundled_sfx = settings.bundled_sfx_dir
+    if bundled_sfx.is_dir():
+        _link_directory(public_dir / "sfx", bundled_sfx.resolve())
 
-        if os.name == "nt":
-            subprocess.run(
-                ["cmd", "/c", "mklink", "/J", str(link), str(target)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        else:
-            os.symlink(target, link)
+    return public_dir
 
 
 def start_studio() -> dict:
@@ -91,13 +165,14 @@ def start_studio() -> dict:
 
     studio_url = f"http://127.0.0.1:{settings.studio_port}"
     with tasks.lock:
-        ensure_public_links()
+        public_dir = ensure_public_links()
         if is_port_open(settings.studio_port):
             return {"status": "running", "url": studio_url}
 
         proc = tasks.studio_proc
         if proc is None or proc.poll() is not None:
-            log_file = remotion_dir / "studio.log"
+            log_file = settings.remotion_studio_log
+            log_file.parent.mkdir(parents=True, exist_ok=True)
             try:
                 with open(log_file, "w", encoding="utf-8") as handle:
                     proc = subprocess.Popen(
@@ -108,6 +183,8 @@ def start_studio() -> dict:
                             "src/index.ts",
                             "--port",
                             str(settings.studio_port),
+                            "--public-dir",
+                            str(public_dir),
                             "--no-open",
                         ],
                         cwd=str(remotion_dir),
@@ -128,12 +205,12 @@ def start_studio() -> dict:
             tasks.log(f"Remotion Studio 已启动: {studio_url}")
             return {"status": "started", "url": studio_url}
         if proc.poll() is not None:
-            msg = "Remotion Studio 启动失败，请查看 remotion/studio.log"
+            msg = f"Remotion Studio 启动失败，请查看 {settings.remotion_studio_log}"
             tasks.log(msg)
             raise ApiError(500, msg)
         time.sleep(0.5)
 
-    msg = "Remotion Studio 启动超时，请查看 remotion/studio.log"
+    msg = f"Remotion Studio 启动超时，请查看 {settings.remotion_studio_log}"
     tasks.log(msg)
     raise ApiError(504, msg)
 
@@ -181,7 +258,7 @@ def worker_render(output_name: Optional[str], grain: bool = False) -> None:
     with tasks.lock:
         tasks.render_cancelled = False
     try:
-        ensure_public_links()
+        public_dir = ensure_public_links()
         playlist = playlist_service.load_playlist()
         overlay_assets.check_assets(playlist)
         remotion_dir = settings.remotion_dir
@@ -203,6 +280,13 @@ def worker_render(output_name: Optional[str], grain: bool = False) -> None:
             tasks.log(f"音频过渡预渲染失败（将回退为等响度交叉淡化）: {exc}")
 
         env = remotion_env()
+        prebuilt_dir = settings.prebuilt_remotion_bundle_dir
+        has_dev_renderer = (remotion_dir / "node_modules" / "@remotion" / "renderer").is_dir()
+        if prebuilt_dir.joinpath("index.html").is_file() and not has_dev_renderer:
+            renderer_runtime = ensure_on_demand_renderer(prebuilt_dir, env)
+            env["MRV_PREBUILT_BUNDLE_DIR"] = str(prebuilt_dir)
+            env["MRV_RENDERER_MODULES_DIR"] = str(renderer_runtime)
+
         node = shutil.which("node", path=env.get("PATH", "")) or "node"
         with tempfile.TemporaryDirectory() as temp_dir:
             props_file = Path(temp_dir) / "props.json"
@@ -214,7 +298,7 @@ def worker_render(output_name: Optional[str], grain: bool = False) -> None:
                     "render.mjs",
                     str(out_file),
                     str(props_file),
-                    str(remotion_dir / "public"),
+                    str(public_dir),
                     str(settings.remotion_bundle_cache_dir),
                 ],
                 cwd=str(remotion_dir),

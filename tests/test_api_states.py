@@ -708,7 +708,8 @@ def test_remotion_studio_start_success_and_closes_log_handle(client, isolated_en
     assert r.json() == {"status": "started", "url": f"http://127.0.0.1:{settings.studio_port}"}
     assert captured["handle"] is not None
     assert captured["handle"].closed is True
-    assert (isolated_env / "remotion" / "studio.log").is_file()
+    assert settings.remotion_studio_log.is_file()
+    assert not (isolated_env / "remotion" / "studio.log").exists()
 
 
 def test_remotion_studio_popen_error_crash_and_timeout_close_log_handle(client, isolated_env, monkeypatch):

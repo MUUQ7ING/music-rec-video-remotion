@@ -5,11 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-import yt_dlp
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    import yt_dlp as yt_dlp
 
 from backend import bilibili as bilibili_mod
 from backend import download as download_mod
@@ -22,6 +24,22 @@ from backend.settings import settings
 from backend.tasks import tasks
 
 router = APIRouter()
+
+
+def _yt_dlp():
+    mod = globals().get("yt_dlp")
+    if mod is None:
+        import importlib
+
+        mod = importlib.import_module("yt_dlp")
+        globals()["yt_dlp"] = mod
+    return mod
+
+
+def __getattr__(name: str):
+    if name == "yt_dlp":
+        return _yt_dlp()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _search_bilibili_candidates(query: str, limit: int) -> list[dict]:
@@ -37,7 +55,7 @@ def _search_youtube_candidates(query: str, limit: int) -> list[dict]:
         return download_mod.search_youtube_candidates(
             query,
             limit=limit,
-            ydl_cls=yt_dlp.YoutubeDL,
+            ydl_cls=_yt_dlp().YoutubeDL,
         )
     except Exception as exc:
         tasks.log(f"[YouTube] 检索异常: {exc}")
@@ -107,10 +125,15 @@ def netease_cover_api(song_id: str):
 
 @router.get("/api/youtube/cookies")
 def youtube_cookies_status():
-    return {"configured": (settings.base_dir / download_mod.YOUTUBE_COOKIES_FILENAME).is_file()}
+    configured = (
+        settings.youtube_cookies_file.is_file()
+        or (settings.base_dir / download_mod.YOUTUBE_COOKIES_FILENAME).is_file()
+    )
+    return {"configured": configured}
 
 
 def _write_youtube_cookies(target: Path, youtube_rows: list[str]) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".youtube-cookies-", dir=target.parent)
     try:
         if os.name != "nt":
@@ -147,7 +170,7 @@ async def import_youtube_cookies(request: Request, file: UploadFile = File(...))
     if not youtube_rows:
         raise HTTPException(status_code=422, detail="文件中没有 YouTube cookies")
 
-    target = settings.base_dir / download_mod.YOUTUBE_COOKIES_FILENAME
+    target = settings.youtube_cookies_file
     await asyncio.to_thread(_write_youtube_cookies, target, youtube_rows)
     return {"configured": True}
 
@@ -255,3 +278,4 @@ def update_netease_audio_config_api(req: NeteaseAudioConfigRequest):
     )
     tasks.log("已更新网易云音源配置")
     return netease_audio_mod.get_music_source_status()
+

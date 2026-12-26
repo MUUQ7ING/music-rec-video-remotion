@@ -28,15 +28,12 @@ import requests
 from backend import download as download_mod
 from backend import netease_auth as netease_auth_mod
 from backend import qq_music as qq_music_mod
-from backend.download import RAW_DIR, to_relative_path
+from backend.download import to_relative_path
 from backend.netease import search_netease_song_id
 from backend import preprocess as preprocess_mod
 from backend.preprocess import fetch_netease_cover, find_ffmpeg
-from backend.schema import DEFAULT_PLAYLIST_PATH, SongItem, load_playlist, save_playlist
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-AUDIO_DIR = BASE_DIR / "audio"
-CONFIG_FILE = BASE_DIR / "music_source_config.json"
+from backend.schema import SongItem, load_playlist, save_playlist
+from backend.settings import settings
 
 SUPPORTED_WY_QUALITIES = [
     "master",
@@ -116,16 +113,29 @@ SUPPORTED_SOURCE_PRIORITIES = ("netease_first", "lx_first")
 DEFAULT_SOURCE_PRIORITY = "netease_first"
 
 
-def load_music_source_config(config_path: Path = CONFIG_FILE) -> dict:
+def _resolve_config_read_path(config_path: Path | None) -> Path:
+    if config_path is not None:
+        return Path(config_path)
+    primary = settings.music_source_config_file
+    if primary.is_file():
+        return primary
+    legacy = settings.base_dir / "music_source_config.json"
+    if legacy.is_file():
+        return legacy
+    return primary
+
+
+def load_music_source_config(config_path: Path | None = None) -> dict:
+    resolved_path = _resolve_config_read_path(config_path)
     cfg = {
         "api_url": "",
         "api_key": "",
         "default_quality": DEFAULT_QUALITY,
         "source_priority": DEFAULT_SOURCE_PRIORITY,
     }
-    if config_path.is_file():
+    if resolved_path.is_file():
         try:
-            raw = json.loads(config_path.read_text(encoding="utf-8"))
+            raw = json.loads(resolved_path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 cfg["api_url"] = str(raw.get("api_url") or "").strip().rstrip("/")
                 cfg["api_key"] = str(raw.get("api_key") or "").strip()
@@ -152,8 +162,9 @@ def save_music_source_config(
     api_key: str | None = None,
     default_quality: str | None = None,
     source_priority: str | None = None,
-    config_path: Path = CONFIG_FILE,
+    config_path: Path | None = None,
 ) -> dict:
+    target_path = Path(config_path) if config_path is not None else settings.music_source_config_file
     current = load_music_source_config(config_path)
     if api_url is not None and api_url.strip():
         current["api_url"] = api_url.strip().rstrip("/")
@@ -164,8 +175,8 @@ def save_music_source_config(
     if source_priority is not None and source_priority.strip() in SUPPORTED_SOURCE_PRIORITIES:
         current["source_priority"] = source_priority.strip()
 
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".music-source-", dir=config_path.parent)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".music-source-", dir=target_path.parent)
     try:
         if os.name != "nt":
             os.fchmod(fd, 0o600)
@@ -173,13 +184,13 @@ def save_music_source_config(
             handle.write(json.dumps(current, ensure_ascii=False, indent=2) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_path, config_path)
+        os.replace(tmp_path, target_path)
     finally:
         Path(tmp_path).unlink(missing_ok=True)
     return current
 
 
-def get_music_source_status(config_path: Path = CONFIG_FILE) -> dict:
+def get_music_source_status(config_path: Path | None = None) -> dict:
     cfg = load_music_source_config(config_path)
     lx_configured = bool(cfg["api_url"] and cfg["api_key"])
     netease_logged_in = netease_auth_mod.is_netease_logged_in()
@@ -395,7 +406,7 @@ def _ensure_remotion_compatible_audio(audio_path: Path, log: Callable[[str], Non
 
 def download_netease_audio_file(
     song_id: int | str,
-    out_dir: Path = AUDIO_DIR,
+    out_dir: Path | None = None,
     filename_stem: str = "",
     quality: str = DEFAULT_QUALITY,
     auto_fallback: bool = True,
@@ -409,6 +420,8 @@ def download_netease_audio_file(
     Returns (saved_file_path, actual_quality).
     """
     log = log_fn or print
+    if out_dir is None:
+        out_dir = settings.audio_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = filename_stem or f"{lx_source}_{song_id}"
     is_qq = lx_source == "tx"
@@ -618,7 +631,7 @@ def compose_cover_video(
 
 def download_netease_for_song(
     song: SongItem,
-    base_dir: Path = BASE_DIR,
+    base_dir: Path | None = None,
     mode: str = "video",
     quality: str | None = None,
     auto_fallback: bool = True,
@@ -634,6 +647,8 @@ def download_netease_for_song(
     - mode == 'video': also fetches album cover, composes 1080p MP4 to raw/<slug>_cover.mp4, and sets song.file_path.
     """
     log = log_fn or print
+    if base_dir is None:
+        base_dir = settings.base_dir
     cfg = load_music_source_config()
     target_quality = (quality or cfg.get("default_quality") or DEFAULT_QUALITY).strip().lower()
 
@@ -723,7 +738,7 @@ def main():
         try:
             saved, actual_q = download_netease_audio_file(
                 song_id=args.id,
-                out_dir=AUDIO_DIR,
+                out_dir=settings.audio_dir,
                 filename_stem=f"wy_{args.id}",
                 quality=quality,
                 force=args.force,
@@ -735,7 +750,8 @@ def main():
         return
 
     if args.playlist:
-        playlist = load_playlist(DEFAULT_PLAYLIST_PATH)
+        playlist_path = settings.playlist_file
+        playlist = load_playlist(playlist_path)
         changed = False
         for i, song in enumerate(playlist.songs):
             if args.only and args.only.lower() not in song.title.lower():
@@ -745,7 +761,7 @@ def main():
             try:
                 download_netease_for_song(
                     song=song,
-                    base_dir=BASE_DIR,
+                    base_dir=settings.base_dir,
                     mode=args.mode,
                     quality=quality,
                     force=args.force,
@@ -757,7 +773,7 @@ def main():
             except Exception as e:
                 print(f"[ERROR] {song.title}: {e}")
         if changed:
-            save_playlist(playlist, DEFAULT_PLAYLIST_PATH)
+            save_playlist(playlist, playlist_path)
             print("\n[完成] playlist.json 已更新。")
         return
 

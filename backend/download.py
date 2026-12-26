@@ -23,11 +23,32 @@ import shutil
 import sys
 import tempfile
 import time
-from typing import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Callable
 from urllib.parse import parse_qs, urlsplit
-import yt_dlp
+
+from backend import preprocess
 from backend.netease import import_netease_playlist
 from backend.settings import settings
+
+if TYPE_CHECKING:
+    import yt_dlp as yt_dlp
+
+
+def _yt_dlp():
+    mod = globals().get("yt_dlp")
+    if mod is None:
+        import importlib
+
+        mod = importlib.import_module("yt_dlp")
+        globals()["yt_dlp"] = mod
+    return mod
+
+
+def __getattr__(name: str):
+    if name == "yt_dlp":
+        return _yt_dlp()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 BASE_DIR = str(settings.base_dir)
 PLAYLIST = str(settings.playlist_file)
@@ -69,15 +90,17 @@ def _is_risk_control_error(err: Exception) -> bool:
 
 
 def _find_local_cookie_file(explicit_file: str | None = None) -> str | None:
-    """Locate a Netscape cookies.txt file from explicit arg, env var, or project root."""
+    """Locate a Netscape cookies.txt file from explicit arg, env var, config_dir, or base_dir."""
     candidates = []
     if explicit_file:
         candidates.append(explicit_file)
     env_file = os.environ.get("BILI_COOKIES_FILE", "").strip()
     if env_file:
         candidates.append(env_file)
-    for name in _BILI_COOKIE_CANDIDATE_FILES:
-        candidates.append(str(settings.base_dir / name))
+    candidates.append(str(settings.bili_cookies_file))
+    for root in (settings.config_dir, settings.base_dir):
+        for name in _BILI_COOKIE_CANDIDATE_FILES:
+            candidates.append(str(root / name))
 
     for path in candidates:
         if path and os.path.isfile(path):
@@ -184,7 +207,7 @@ def search_youtube_entries(
         "extract_flat": True,
         "remote_components": ["ejs:github"],
     }
-    youtube_dl = ydl_cls or yt_dlp.YoutubeDL
+    youtube_dl = ydl_cls or _yt_dlp().YoutubeDL
     with youtube_dl(opts) as ydl:
         info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
         return list((info or {}).get("entries") or [])
@@ -287,7 +310,14 @@ def _run_yt_dlp_with_retry(
     last_err: Exception | None = None
     for attempt in range(1, max_attempts + 1):
         try:
-            with yt_dlp.YoutubeDL(dict(base_opts)) as ydl:
+            opts = dict(base_opts)
+            if "ffmpeg_location" not in opts:
+                ffmpeg_bin = preprocess.find_ffmpeg()
+                if ffmpeg_bin:
+                    ffprobe_name = "ffprobe.exe" if os.name == "nt" else "ffprobe"
+                    ff_parent = Path(ffmpeg_bin).parent
+                    opts["ffmpeg_location"] = str(ff_parent) if (ff_parent / ffprobe_name).is_file() else ffmpeg_bin
+            with _yt_dlp().YoutubeDL(opts) as ydl:
                 ydl.download([url])
             return
         except Exception as err:
@@ -397,7 +427,9 @@ def download_mv(
         resolved_yt_cookie = next((
             candidate for candidate in (
                 cookies_file,
+                str(settings.youtube_cookies_file),
                 str(settings.base_dir / YOUTUBE_COOKIES_FILENAME),
+                str(settings.bili_cookies_file),
                 str(settings.base_dir / "cookies.txt"),
             )
             if candidate and os.path.isfile(candidate)

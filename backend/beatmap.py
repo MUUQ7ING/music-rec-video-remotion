@@ -14,6 +14,7 @@ import numpy as np
 
 from backend import download as download_mod
 from backend import preprocess as preprocess_mod
+from backend.settings import settings
 from backend import waveform as waveform_mod
 
 BEATMAP_VERSION = 1
@@ -688,7 +689,7 @@ def _find_beat_this_python(base_dir: Path) -> Optional[Path]:
     if env_py:
         candidates.append(Path(env_py))
     repo_root = Path(__file__).resolve().parent.parent
-    for root in (base_dir, repo_root):
+    for root in (settings.config_dir, base_dir, settings.app_dir, repo_root):
         candidates.append(root / ".venv-beats" / "bin" / "python")
         candidates.append(root / ".venv-beats" / "Scripts" / "python.exe")
     for cand in candidates:
@@ -705,8 +706,18 @@ def _run_beat_this(
     if py is None:
         return None
     repo_root = Path(__file__).resolve().parent.parent
-    worker = repo_root / "scripts" / "beat_this_worker.py"
-    if not worker.is_file():
+    worker = next(
+        (
+            candidate
+            for candidate in (
+                settings.app_dir / "scripts" / "beat_this_worker.py",
+                repo_root / "scripts" / "beat_this_worker.py",
+            )
+            if candidate.is_file()
+        ),
+        None,
+    )
+    if worker is None:
         return None
     try:
         proc = subprocess.run(

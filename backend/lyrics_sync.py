@@ -12,6 +12,7 @@ from typing import Callable, Optional
 from backend import beatmap as beatmap_mod
 from backend import download as download_mod
 from backend import netease_audio as netease_audio_mod
+from backend.settings import settings
 
 
 def _write_json_atomic(target: Path, payload: dict) -> None:
@@ -75,8 +76,19 @@ def sync_song_lyrics_to_mv(
     if py is None:
         raise RuntimeError("未检测到 .venv-beats 环境，请先按 requirements-beats.txt 安装 synctoolbox")
 
-    worker = Path(__file__).resolve().parent.parent / "scripts" / "sync_mv_lyrics_worker.py"
-    if not worker.is_file():
+    repo_root = Path(__file__).resolve().parent.parent
+    worker = next(
+        (
+            candidate
+            for candidate in (
+                settings.app_dir / "scripts" / "sync_mv_lyrics_worker.py",
+                repo_root / "scripts" / "sync_mv_lyrics_worker.py",
+            )
+            if candidate.is_file()
+        ),
+        None,
+    )
+    if worker is None:
         raise RuntimeError("缺少 scripts/sync_mv_lyrics_worker.py")
 
     lyrics_rel = str(get("lyrics_path") or "").strip()
