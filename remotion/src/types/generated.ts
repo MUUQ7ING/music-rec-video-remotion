@@ -121,6 +121,7 @@ export interface HudStyleParams {
   bar_margin_bottom?: number | null;
   bar_border_opacity?: number | null;
   font_preset?: 'serif' | 'sans' | 'mono' | null;
+  font_family?: string | null;
   shadow_style?: 'soft' | 'strong' | 'glow' | 'outline' | 'none' | null;
   shadow_strength?: number | null;
   text_motion?: 'slide_up' | 'fade' | 'blur_in' | 'none' | null;

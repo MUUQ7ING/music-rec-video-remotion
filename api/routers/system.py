@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from backend import playlist_service, tasks as tasks_mod
+from backend import playlist_service, system_fonts as system_fonts_mod, tasks as tasks_mod
 
 router = APIRouter()
 
@@ -14,6 +14,11 @@ router = APIRouter()
 @router.get("/api/status")
 def get_status_api():
     return tasks_mod.tasks.snapshot()
+
+
+@router.get("/api/fonts")
+def list_fonts_api():
+    return {"fonts": system_fonts_mod.list_font_families()}
 
 
 @router.post("/api/logs/clear")

@@ -31,7 +31,7 @@ import { getIntroFrames, type TimedOverlay, type TimedOutro, type TimedWarning }
 import { LyricGlowTransition, lyricGlowEnvelope } from './LyricGlowTransition';
 import { VisualEffects } from './VisualEffects';
 import { HudBar } from './HudBar';
-import { resolveHudStyle, type HudStyleConfig } from '../utils/hudStyle';
+import { mergeHudParams, resolveFontFamily, resolveHudStyle, type HudStyleConfig } from '../utils/hudStyle';
 
 interface SongSegmentProps {
   song: SongItem;
@@ -117,6 +117,8 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
     () => resolveHudStyle(song, playlistHud, hudOverrides),
     [song, playlistHud, hudOverrides],
   );
+  // The opening and closing copy belong to the whole video, not to the song they happen to play over.
+  const playlistFont = useMemo(() => resolveFontFamily(mergeHudParams(playlistHud)), [playlistHud]);
   const frame = useCurrentFrame();
   const { isPlayer } = useRemotionEnvironment();
   const { fps, height, durationInFrames } = useVideoConfig();
@@ -477,7 +479,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
       startSec={startSec}
       enabled={shouldAnalyzeAudio}
     >
-    <AbsoluteFill style={{ backgroundColor: '#000000', isolation: 'isolate', overflow: 'hidden' }}>
+    <AbsoluteFill style={{ backgroundColor: '#000000', isolation: 'isolate', overflow: 'hidden', fontFamily: hud.fontFamily }}>
       <BackgroundBlur strength={frame >= introFrames ? blurStrength : 0} dim={Math.max(outroOpacity * 0.48, blurTextFade * 0.42, wake.dim)}>
         <AbsoluteFill style={wake.scale !== 1 ? { transform: `scale(${wake.scale.toFixed(4)})` } : undefined}>
           <VisualEffects
@@ -537,11 +539,13 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
 
       <MediaLayers overlays={overlays} frame={frame} mediaBaseUrl={mediaBaseUrl} />
       {introFrames > 0 && intro ? (
-        <IntroCard
-          intro={intro}
-          introFrames={introFrames}
-          mediaBaseUrl={mediaBaseUrl}
-        />
+        <AbsoluteFill style={{ fontFamily: playlistFont, pointerEvents: 'none' }}>
+          <IntroCard
+            intro={intro}
+            introFrames={introFrames}
+            mediaBaseUrl={mediaBaseUrl}
+          />
+        </AbsoluteFill>
       ) : null}
 
       <AbsoluteFill style={{ opacity: 1 - Math.max(outroHudHide, lyricGlowOpacity, blurOverlayFade), pointerEvents: 'none' }}>
@@ -647,7 +651,9 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
         ) : null,
       )}
       {outro && isActiveSpan(outro, frame) && (
-        <PagedCopy text={outro.outro.text} frame={frame - outro.from} frames={outro.to - outro.from} />
+        <AbsoluteFill style={{ fontFamily: playlistFont, pointerEvents: 'none' }}>
+          <PagedCopy text={outro.outro.text} frame={frame - outro.from} frames={outro.to - outro.from} />
+        </AbsoluteFill>
       )}
     </AbsoluteFill>
     </AudioAnalysisProvider>

@@ -187,6 +187,8 @@ class HudStyleParams(BaseModel):
     bar_margin_bottom: float | None = Field(default=None, ge=0, le=120)
     bar_border_opacity: float | None = Field(default=None, ge=0, le=100)
     font_preset: Literal["serif", "sans", "mono"] | None = None
+    # Installed family used ahead of the preset, which then only fills in missing glyphs; "" = preset alone.
+    font_family: str | None = Field(default=None, max_length=120, pattern=r'^[^"\\;{}<>\r\n]*$')
     shadow_style: Literal["soft", "strong", "glow", "outline", "none"] | None = None
     shadow_strength: float | None = Field(default=None, ge=0, le=200)
     text_motion: Literal["slide_up", "fade", "blur_in", "none"] | None = None

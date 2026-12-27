@@ -207,6 +207,17 @@ export async function clearLogsApi(): Promise<{ status: string }> {
   return requestJson<{ status: string }>('/api/logs/clear', { method: 'POST' });
 }
 
+export interface SystemFont {
+  family: string;
+  label: string;
+  chinese: boolean;
+}
+
+/** Fonts installed on the computer running the workstation, which is also the one that renders the MP4. */
+export async function loadSystemFonts(): Promise<SystemFont[]> {
+  return (await requestJson<{ fonts: SystemFont[] }>('/api/fonts')).fonts;
+}
+
 export async function fetchLyricsApi(idx: number): Promise<LyricsResponse> {
   return requestJson<LyricsResponse>(`/api/lyrics/${idx}`);
 }

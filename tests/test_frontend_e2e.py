@@ -2528,6 +2528,62 @@ def test_fx_preview_glitch_triggers_without_scaling(browser_page, seeded_playlis
     runtime.assert_clean()
 
 
+def test_installed_font_applies_to_hud_and_lyrics(browser_page, seeded_playlist, monkeypatch):
+    from backend import system_fonts
+    from playwright.sync_api import expect
+
+    fonts = [
+        {"family": "Demo Serif SC", "label": "示例宋体", "chinese": True},
+        {"family": "Demo Round SC", "label": "示例圆体", "chinese": True},
+        {"family": "Demo Sans", "label": "Demo Sans", "chinese": False},
+    ]
+    monkeypatch.setattr(system_fonts, "list_font_families", lambda: fonts)
+    _seed_sync_lyrics_media(seeded_playlist)
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text())
+    playlist["songs"][0].update(visual_effect="lyric_stage", visual_modifiers=[])
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    page.set_viewport_size({"width": 1860, "height": 1000})
+    _goto_studio(page, url)
+    page.get_by_role("button", name="切换到 FX 特效预览").click()
+    page.get_by_test_id("hud-edge-dock-edge-tab").click()
+    hud = page.get_by_test_id("hud-companion")
+    trigger = hud.get_by_test_id("hud-font-picker-trigger")
+    expect(trigger).to_have_text("更多字体")
+    trigger.click()
+    search = hud.get_by_test_id("hud-font-search")
+    expect(search).to_be_focused()
+    options = hud.get_by_role("option")
+    expect(options).to_have_count(3)
+    search.fill("圆体")
+    expect(options).to_have_count(1)
+    search.press("Enter")
+
+    expect(trigger).to_have_text("示例圆体")
+    expect(hud.get_by_test_id("hud-font-serif")).not_to_have_class(re.compile("is-pressed"))
+    chosen = re.compile(r'^"?Demo Round SC"?, .*serif$')
+    expect(page.locator('[data-hud-part="index"]')).to_have_css("font-family", chosen)
+    expect(page.get_by_test_id("lyric-stage-lyrics")).to_have_css("font-family", chosen)
+
+    search.fill("nothing like this")
+    expect(hud.get_by_text("没有找到这款字体")).to_be_visible()
+    search.press("Escape")
+    expect(search).to_have_count(0)
+    expect(trigger).to_be_focused()
+
+    page.keyboard.press("ControlOrMeta+s")
+    page.wait_for_function(
+        """async () => (await (await fetch('/api/playlist')).json()).hud_style?.font_family === 'Demo Round SC'""",
+        timeout=5000,
+    )
+    hud.get_by_test_id("hud-font-sans").click()
+    expect(trigger).to_have_text("更多字体")
+    expect(page.get_by_test_id("lyric-stage-lyrics")).to_have_css("font-family", re.compile("sans-serif$"))
+    runtime.assert_clean()
+
+
 def test_song_without_mv_plays_on_the_fluid_backdrop(browser_page, seeded_playlist):
     from playwright.sync_api import expect
 

@@ -258,8 +258,6 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
                           display: 'flex',
                           flexWrap: 'wrap',
                           alignItems: 'baseline',
-                          fontFamily:
-                            '"Noto Serif SC", "Source Han Serif SC", "Songti SC", sans-serif',
                           fontSize: 38,
                           fontWeight: 700,
                           lineHeight: 1.28,
@@ -290,8 +288,6 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
                       <div
                         style={{
                           maxWidth: '100%',
-                          fontFamily:
-                            '"Noto Serif SC", "Source Han Serif SC", "Songti SC", sans-serif',
                           fontSize: 34,
                           fontWeight: 600,
                           lineHeight: 1.28,
@@ -310,8 +306,6 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
                       <div
                         style={{
                           maxWidth: '100%',
-                          fontFamily:
-                            '"Noto Serif SC", "Source Han Serif SC", "Songti SC", sans-serif',
                           fontSize: isActive ? 22 : 19,
                           fontWeight: 400,
                           lineHeight: 1.32,
@@ -342,7 +336,6 @@ export const LyricStageEffect: React.FC<LyricStageEffectProps> = ({
                 justifyContent: 'center',
                 color: 'rgba(255, 255, 255, 0.45)',
                 fontSize: 28,
-                fontFamily: '"Noto Serif SC", serif',
               }}
             >
               纯音乐 / 暂无歌词
