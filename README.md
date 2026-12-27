@@ -70,7 +70,12 @@ npm --prefix desktop run dev
 
 # 预编译 Remotion 静态模板、打包便携 Python 3.12 + 静态 FFmpeg/FFprobe 并生成 macOS 安装镜像 (.app / .dmg，输出至 desktop/release/)
 npm --prefix desktop run build:mac
+
+# 生成 Windows x64 免安装文件夹与 .zip（macOS / Windows 上都能打，需先安装 uv 和 remotion/ 依赖，输出至 desktop/release/）
+npm --prefix desktop run build:win-portable
 ```
+
+Windows 免安装版另外内置 Node、Remotion 渲染组件与无头浏览器，首次导出也不用联网；工程、账号与缓存都放在程序旁边的 `data/` 里，整个文件夹可以直接拷走。
 
 桌面安装包内置了满血 Chromium 音视频与 WebGL2 引擎（保证 60fps 切歌混音与网页版零差异）、可重定位便携版 Python 3.12（含 `yt-dlp` / `FastAPI` / `NumPy` 等全部运行依赖）及静态编译 `ffmpeg` / `ffprobe`，**普通用户无需安装 Python、Homebrew 或 FFmpeg，双击即可离线秒开工作台**；同时剥离了 265 MB 的 `remotion/node_modules` 与 2 GB 的 PyTorch（首次导出 MP4 按需拉取离线渲染组件），支持从菜单栏热切换工作区、一键热更新 `yt-dlp` 与按需安装 `.venv-beats` 高精度节拍/对齐引擎。
 
