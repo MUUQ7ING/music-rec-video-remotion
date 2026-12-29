@@ -224,6 +224,10 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
     seekSequence(target);
     player.current?.play();
   };
+  const selectClipOnTimeline = (songIndex: number, clipIndex: number) => {
+    selectionFromPlayhead.current = { songIndex, clipIndex };
+    selectSong(songIndex, clipIndex);
+  };
   const seekNext = () => { if (nextSegment) seekSequence(onIntro ? introFrames : nextSegment.start); };
 
   useShortcutActions(!full || !frames ? {} : {
@@ -444,6 +448,7 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
             selectedIndex={activeView === 'song' ? selectedSegmentIndex : -1}
             focusClipRequest={focusClipRequest}
             onSeek={seekSequence}
+            onSelectClip={selectClipOnTimeline}
             onAuditionOverlap={auditionOverlap}
             onTrimStart={() => player.current?.pause()}
             onZoomChange={setSequenceZoom}

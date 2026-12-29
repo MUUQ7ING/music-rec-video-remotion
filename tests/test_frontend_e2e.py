@@ -6341,13 +6341,16 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
     toggle = page.get_by_test_id("sequence-track-lanes-toggle")
     track = page.get_by_test_id("sequence-tape-track")
 
-    # Default view is 1T with waveform; switching 1T -> 2T keeps identical height (zero layout jump) and omits waveforms
+    # Default view is 1T with waveform + ruler; switching 1T -> 2T keeps identical 44px height (matching Track Edit, zero layout jump)
     expect(toggle).to_have_attribute("data-lanes", "1T")
+    expect(page.get_by_test_id("sequence-timeline-ruler")).to_be_visible()
     expect(page.get_by_test_id("sequence-dual-lanes")).to_be_hidden()
     h_1t = track.bounding_box()["height"]
+    assert 43 <= h_1t <= 45, f"Expected 44px unified NLE height matching Track Edit, got {h_1t}px"
 
     toggle.click()
     expect(toggle).to_have_attribute("data-lanes", "2T")
+    expect(page.get_by_test_id("sequence-timeline-ruler")).to_be_visible()
     expect(page.get_by_test_id("sequence-dual-lanes")).to_be_visible()
     expect(page.get_by_test_id("sequence-lane-a")).to_be_visible()
     expect(page.get_by_test_id("sequence-lane-b")).to_be_visible()
@@ -6357,6 +6360,21 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
     h_2t = track.bounding_box()["height"]
     assert abs(h_2t - h_1t) <= 1.0, f"1T/2T height mismatch: 1T={h_1t}px, 2T={h_2t}px"
     assert page.evaluate("window.localStorage.getItem('mrv_sequence_track_lanes')") == "2T"
+
+    # Clicking on the top timecode ruler scrubs playhead cleanly in 2T
+    ruler = page.get_by_test_id("sequence-timeline-ruler")
+    ruler_box = ruler.bounding_box()
+    playhead = page.get_by_role("slider", name="Sequence playhead")
+    max_before = int(playhead.get_attribute("max") or "0")
+    page.mouse.click(ruler_box["x"] + ruler_box["width"] * 0.72, ruler_box["y"] + ruler_box["height"] * 0.5)
+    scrubbed_frame = int(playhead.input_value())
+    assert scrubbed_frame > max_before * 0.55
+
+    # Clicking Track A clip selects Song 1 without jumping the playhead
+    clip0 = page.get_by_test_id("sequence-lane-clip-0")
+    clip0.click()
+    expect(clip0).to_have_attribute("data-selected", "true")
+    assert abs(int(playhead.input_value()) - scrubbed_frame) <= 1
 
     # Toggle 2T -> 1T -> 2T and verify localStorage persistence
     toggle.click()
@@ -6394,17 +6412,34 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
     page.get_by_test_id("undo-btn").click()
     assert float(overlap_input.input_value()) == pytest.approx(1.1, abs=0.02)
 
-    # Drag clip 1 body horizontally left in 2T mode to increase audio_overlap
+    # Drag clip 1 body horizontally left in 2T mode; Track A clip 0 must NOT drift mid-drag (viewport scale locked)
+    clip0_before = clip0.bounding_box()
     clip1_box = clip1.bounding_box()
     cx = clip1_box["x"] + clip1_box["width"] * 0.5
     cy = clip1_box["y"] + clip1_box["height"] * 0.5
     page.mouse.move(cx, cy)
     page.mouse.down()
     page.mouse.move(cx - 48, cy, steps=6)
+    clip0_mid = clip0.bounding_box()
+    assert abs(clip0_mid["x"] - clip0_before["x"]) <= 0.5, f"Track A drifted x mid-drag: {clip0_before} -> {clip0_mid}"
+    assert abs(clip0_mid["width"] - clip0_before["width"]) <= 0.5, f"Track A drifted width mid-drag: {clip0_before} -> {clip0_mid}"
     page.mouse.up()
 
     after_drag_val = float(overlap_input.input_value())
     assert after_drag_val > 1.15
+
+    # Per-clip edge trim handle and draggable fade-in corner handle exist on 2T clip
+    expect(page.get_by_test_id("sequence-clip-trim-1-out")).to_be_attached()
+    fade_in_handle = page.get_by_test_id("sequence-fade-1-in")
+    expect(fade_in_handle).to_be_attached()
+    fbox = fade_in_handle.bounding_box()
+    assert fbox is not None
+    page.mouse.move(fbox["x"] + fbox["width"] * 0.5, fbox["y"] + fbox["height"] * 0.5)
+    page.mouse.down()
+    page.mouse.move(fbox["x"] + fbox["width"] * 0.5 + 32, fbox["y"] + fbox["height"] * 0.5, steps=4)
+    page.mouse.up()
+    # Double-click fade handle to restore default auto crossfade
+    fade_in_handle.dblclick()
 
     # Click overlap tag to audition from 1.5s before overlapStart
     page.get_by_test_id("sequence-overlap-audition-0").click()

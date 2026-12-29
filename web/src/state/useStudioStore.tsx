@@ -456,6 +456,7 @@ export interface StudioStoreContextValue {
   setScrubPoint: (which: 'in' | 'out', sec: number) => void;
   setSequenceClipPoint: (songIndex: number, clipIndex: number, edge: 'in' | 'out', seconds: number) => void;
   setSongAudioOverlap: (songIndex: number, overlapSec: number | null) => void;
+  setSongAudioFade: (songIndex: number, edge: 'in' | 'out', seconds: number | null) => void;
   setClipReason: (text: string) => void;
   setClipReasonMode: (mode: ReasonMode) => void;
   setClipReasonTiming: (pIdx: number, val: number) => void;
@@ -1463,6 +1464,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       : null;
     if (prev === normalized) return;
     updateSongAt(songIndex, current => ({ ...current, audio_overlap: normalized }));
+  }, [updateSongAt]);
+
+  const setSongAudioFade = useCallback((
+    songIndex: number, edge: 'in' | 'out', seconds: number | null,
+  ) => {
+    const song = playlistRef.current.songs[songIndex];
+    if (!song) return;
+    const field = edge === 'in' ? 'audio_fade_in' : 'audio_fade_out';
+    const normalized = seconds !== null && Number.isFinite(seconds)
+      ? Math.round(Math.max(0, Math.min(15, seconds)) * 100) / 100
+      : null;
+    const prev = typeof song[field] === 'number' ? Math.round(song[field] * 100) / 100 : null;
+    if (prev === normalized) return;
+    updateSongAt(songIndex, current => ({ ...current, [field]: normalized }));
   }, [updateSongAt]);
 
   const setScrubPoint = useCallback(
@@ -3166,6 +3181,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setScrubPoint,
     setSequenceClipPoint,
     setSongAudioOverlap,
+    setSongAudioFade,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,
@@ -3324,6 +3340,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setScrubPoint,
     setSequenceClipPoint,
     setSongAudioOverlap,
+    setSongAudioFade,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,
