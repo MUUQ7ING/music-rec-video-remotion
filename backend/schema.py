@@ -276,6 +276,7 @@ class SongItem(BaseModel):
     incoming_black: IncomingBlack | None = None
     audio_fade_in: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
     audio_fade_out: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
+    audio_overlap: float | None = Field(default=None, ge=0, le=30, allow_inf_nan=False)
     display_index: Optional[int] = None
     # Lyrics settings
     lyrics_path: str = ""

@@ -196,6 +196,7 @@ export interface SongItem {
   incoming_black?: IncomingBlack | null;
   audio_fade_in?: number | null;
   audio_fade_out?: number | null;
+  audio_overlap?: number | null;
   display_index?: number | null;
   lyrics_path: string;
   lyrics_offset: number;

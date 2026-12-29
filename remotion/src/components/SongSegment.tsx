@@ -39,6 +39,7 @@ interface SongSegmentProps {
   totalSongs?: number;
   indexOrder?: IndexOrder;
   clipOverride?: SongClip;
+  mediaOffsetFrames?: number;
   intro?: IntroConfig;
   overlays?: TimedOverlay[];
   outro?: TimedOutro;
@@ -96,6 +97,7 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
   totalSongs = 0,
   indexOrder = 'asc',
   clipOverride,
+  mediaOffsetFrames = 0,
   intro,
   overlays = [],
   outro,
@@ -256,8 +258,10 @@ export const SongSegment: React.FC<SongSegmentProps> = ({
     clipOverride && clipOverride.reason && clipOverride.reason.trim()
       ? clipOverride.reason_timings ?? song.reason_timings
       : song.reason_timings;
-  const startSec = parseTime(activeStart);
-  const startFrom = Math.max(0, Math.round(startSec * fps));
+  const baseStartSec = parseTime(activeStart);
+  const safeMediaOffset = Math.max(0, Math.round(mediaOffsetFrames));
+  const startSec = baseStartSec + safeMediaOffset / fps;
+  const startFrom = Math.max(0, Math.round(baseStartSec * fps) + safeMediaOffset);
 
   const visualEffect = clipOverride?.visual_effect ?? song.visual_effect;
   const visualModifiers = clipOverride?.visual_modifiers ?? song.visual_modifiers;

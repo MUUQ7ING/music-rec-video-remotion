@@ -455,6 +455,7 @@ export interface StudioStoreContextValue {
   nudgeTrim: (which: 'in' | 'out', delta: number) => void;
   setScrubPoint: (which: 'in' | 'out', sec: number) => void;
   setSequenceClipPoint: (songIndex: number, clipIndex: number, edge: 'in' | 'out', seconds: number) => void;
+  setSongAudioOverlap: (songIndex: number, overlapSec: number | null) => void;
   setClipReason: (text: string) => void;
   setClipReasonMode: (mode: ReasonMode) => void;
   setClipReasonTiming: (pIdx: number, val: number) => void;
@@ -1448,6 +1449,21 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       : item);
     updateSongAt(songIndex, current => applyClipsToSong(current, updated));
   }, [formatClipSec, updateSongAt]);
+
+  const setSongAudioOverlap = useCallback((
+    songIndex: number, overlapSec: number | null,
+  ) => {
+    const song = playlistRef.current.songs[songIndex];
+    if (!song) return;
+    const normalized = overlapSec !== null && Number.isFinite(overlapSec) && overlapSec > 0.005
+      ? Math.round(Math.min(30, overlapSec) * 100) / 100
+      : null;
+    const prev = typeof song.audio_overlap === 'number' && song.audio_overlap > 0.005
+      ? Math.round(song.audio_overlap * 100) / 100
+      : null;
+    if (prev === normalized) return;
+    updateSongAt(songIndex, current => ({ ...current, audio_overlap: normalized }));
+  }, [updateSongAt]);
 
   const setScrubPoint = useCallback(
     (which: 'in' | 'out', sec: number) => {
@@ -3149,6 +3165,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     nudgeTrim,
     setScrubPoint,
     setSequenceClipPoint,
+    setSongAudioOverlap,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,
@@ -3306,6 +3323,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     nudgeTrim,
     setScrubPoint,
     setSequenceClipPoint,
+    setSongAudioOverlap,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,

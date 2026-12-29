@@ -6219,3 +6219,108 @@ def test_intro_global_index_order_toggle_updates_rack_preview_and_persists(brows
     runtime.assert_clean()
 
 
+def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text(encoding="utf-8"))
+    playlist["intro"]["enabled"] = False
+    playlist["transition"].update(video_style="cross_dissolve", video_duration=0.4, audio_style="equal_power")
+    for index, song in enumerate(playlist["songs"]):
+        video = f"raw/dual-track-{index}.mp4"
+        shutil.copyfile(FIXTURE_MEDIA_DIR / "project-review.mp4", seeded_playlist / video)
+        song.update(start="0:01", end="0:04", file_path=video, normalized_path="", audio_path="")
+    save_playlist(playlist, path)
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+
+    page.get_by_role("tab", name="Sequence Edit").click()
+    toggle = page.get_by_test_id("sequence-track-lanes-toggle")
+    expect(toggle).to_have_attribute("data-lanes", "2T")
+    expect(page.get_by_test_id("sequence-dual-lanes")).to_be_visible()
+    expect(page.get_by_test_id("sequence-lane-a")).to_be_visible()
+    expect(page.get_by_test_id("sequence-lane-b")).to_be_visible()
+    expect(page.get_by_test_id("sequence-lane-clip-0")).to_have_attribute("data-lane", "A")
+    expect(page.get_by_test_id("sequence-lane-clip-1")).to_have_attribute("data-lane", "B")
+
+    # Toggle 2T -> 1T -> 2T and verify localStorage persistence
+    toggle.click()
+    expect(toggle).to_have_attribute("data-lanes", "1T")
+    expect(page.get_by_test_id("sequence-dual-lanes")).to_be_hidden()
+    assert page.evaluate("window.localStorage.getItem('mrv_sequence_track_lanes')") == "1T"
+
+    toggle.click()
+    expect(toggle).to_have_attribute("data-lanes", "2T")
+    expect(page.get_by_test_id("sequence-dual-lanes")).to_be_visible()
+    assert page.evaluate("window.localStorage.getItem('mrv_sequence_track_lanes')") == "2T"
+
+    # Select Song 2 and set OVERLAP numerically in Entry & Cue
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("sequence-tab-cue").click()
+    overlap_input = page.get_by_test_id("cue-audio-overlap-input")
+    expect(overlap_input).to_be_visible()
+    overlap_input.fill("1.0")
+    overlap_input.press("Enter")
+
+    expect(page.get_by_test_id("sequence-overlap-zone-0")).to_be_visible()
+    clip0_box = page.get_by_test_id("sequence-lane-clip-0").bounding_box()
+    clip1_box = page.get_by_test_id("sequence-lane-clip-1").bounding_box()
+    assert clip0_box is not None and clip1_box is not None
+    assert clip1_box["x"] < clip0_box["x"] + clip0_box["width"] - 8
+
+    # Drag clip 1 body horizontally left in 2T mode to increase audio_overlap
+    cx = clip1_box["x"] + clip1_box["width"] * 0.5
+    cy = clip1_box["y"] + clip1_box["height"] * 0.5
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx - 48, cy, steps=6)
+    page.mouse.up()
+
+    after_drag_val = float(overlap_input.input_value())
+    assert after_drag_val > 1.05
+
+    # Save & reload persistence
+    with page.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):
+        page.get_by_test_id("topbar-save-btn").click()
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["songs"][1]["audio_overlap"] == pytest.approx(after_drag_val, abs=0.02)
+
+    page.reload(wait_until="domcontentloaded")
+    page.get_by_role("tab", name="Sequence Edit").click()
+    expect(page.get_by_test_id("sequence-track-lanes-toggle")).to_have_attribute("data-lanes", "2T")
+    expect(page.get_by_test_id("sequence-overlap-zone-0")).to_be_visible()
+
+    # Playback through overlap + backward-seek replay
+    playhead = page.get_by_role("slider", name="Sequence playhead")
+    total_max = int(playhead.get_attribute("max") or "0")
+    assert total_max > 0 and total_max < 360  # shortened by audio_overlap
+
+    def seek(frame):
+        playhead.evaluate("""(slider, frame) => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(frame));
+          slider.dispatchEvent(new Event('input', {bubbles: true}));
+        }""", frame)
+
+    overlap_frames = round(after_drag_val * 60)
+    overlap_start = 180 - overlap_frames
+    play = page.get_by_test_id("transport-play")
+
+    seek(max(0, overlap_start - 12))
+    play.click()
+    page.wait_for_function(
+        """target => Number(document.querySelector('[aria-label="Sequence playhead"]').value) > target""",
+        arg=min(total_max - 2, overlap_start + 20),
+    )
+    # Backward seek before overlap start and replay cleanly
+    seek(max(0, overlap_start - 15))
+    page.wait_for_function(
+        """target => Number(document.querySelector('[aria-label="Sequence playhead"]').value) > target""",
+        arg=min(total_max - 2, overlap_start + 20),
+    )
+    play.click()
+    runtime.assert_clean()
+
+
+

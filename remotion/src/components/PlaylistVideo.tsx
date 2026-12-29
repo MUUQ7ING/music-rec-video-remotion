@@ -211,13 +211,13 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
               key={`${seg.song.netease_id || seg.song.title}-${seg.songIndex}-${seg.clipIndex}`}
             >
               <TransitionSeries.Sequence
-                durationInFrames={seg.durationFrames}
+                durationInFrames={seg.visualDurationFrames}
                 premountFor={flatIdx > 0 ? Math.round(fps * PREVIEW_PREROLL_SECONDS) : 0}
               >
                 <BreathInWrapper
                   active={seg.isBeatMode && seg.revealFrame !== null}
                   localRevealFrame={
-                    seg.revealFrame !== null ? seg.revealFrame - seg.startFrame : null
+                    seg.revealFrame !== null ? seg.revealFrame - seg.visualStartFrame : null
                   }
                   bpm={seg.outgoingBpm}
                 >
@@ -227,6 +227,7 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                     totalSongs={playlist.songs.length}
                     indexOrder={playlist.index_order}
                     clipOverride={seg.clip}
+                    mediaOffsetFrames={seg.visualStartFrame - seg.startFrame}
                     intro={flatIdx === 0 && hasIntro ? intro : undefined}
                     overlays={seg.overlays}
                     outro={seg.outro}
@@ -242,14 +243,14 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
                       seg.revealFrame !== null &&
                       flatIdx < segments.length - 1 &&
                       segments[flatIdx + 1].songIndex !== seg.songIndex
-                        ? seg.revealFrame - seg.startFrame
+                        ? seg.revealFrame - seg.visualStartFrame
                         : null
                     }
                     bassSwapInFrame={
                       flatIdx > 0 &&
                       segments[flatIdx - 1].revealFrame !== null &&
                       segments[flatIdx - 1].songIndex !== seg.songIndex
-                        ? segments[flatIdx - 1].revealFrame! - seg.startFrame
+                        ? segments[flatIdx - 1].revealFrame! - seg.visualStartFrame
                         : null
                     }
                     mediaBaseUrl={mediaBaseUrl}

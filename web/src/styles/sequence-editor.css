@@ -189,6 +189,163 @@
   flex-shrink: 0;
 }
 
+.shell .sequence-review .sequence-transport-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.shell .sequence-review .sequence-lane-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.shell .sequence-review .sequence-lanes-key,
+.shell .sequence-review .sequence-snap-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--key-h-s);
+  min-height: var(--key-h-s);
+  padding: 0 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.shell .sequence-review .sequence-snap-key {
+  width: var(--key-h-s);
+  padding: 0;
+}
+
+.shell .sequence-review .sequence-lanes-key.is-active,
+.shell .sequence-review .sequence-snap-key.is-active {
+  border-color: color-mix(in srgb, var(--accent, var(--led-amber)) 68%, var(--border));
+  color: var(--accent, var(--led-amber));
+}
+
+.sequence-dual-lanes {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.sequence-lane {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.sequence-lane + .sequence-lane {
+  border-top: 1px solid color-mix(in srgb, var(--border-hair, #ffffff22) 85%, transparent);
+}
+
+.sequence-lane-badge {
+  position: absolute;
+  z-index: 5;
+  inset-inline-start: 4px;
+  inset-block-start: 3px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bg-well, #0d1211) 76%, transparent);
+  color: var(--ink-mute, #9fb0ab);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
+.sequence-lane-clip {
+  position: absolute;
+  z-index: 4;
+  inset-block: 2px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--border-ink, #9fb0ab) 38%, transparent);
+  background: color-mix(in srgb, var(--tape-selection, #6ee7b724) 45%, transparent);
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  padding: 1px 4px 0 18px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.sequence-lane-clip[data-lane="B"] {
+  background: color-mix(in srgb, var(--accent, #f97316) 13%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #f97316) 42%, transparent);
+}
+
+.sequence-lane-clip.is-draggable {
+  cursor: grab;
+}
+
+.sequence-lane-clip[data-dragging="true"] {
+  cursor: grabbing;
+  border-color: var(--tape-selection-edge, #fff);
+  box-shadow: inset 0 0 0 1px var(--tape-selection-edge, #fff);
+}
+
+.sequence-lane-clip[data-selected="true"] {
+  border-color: var(--tape-selection-edge, #fff);
+  box-shadow: inset 0 1px 0 var(--tape-selection-edge, #fff), inset 0 -1px 0 var(--tape-selection-edge, #fff);
+}
+
+.sequence-lane-clip-label {
+  font-size: 9.5px;
+  line-height: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--ink, #e8f0ed) 86%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.sequence-dual-overlays {
+  z-index: 5;
+}
+
+.sequence-overlap-zone {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  background: color-mix(in srgb, var(--accent, #f97316) 16%, transparent);
+  border-inline: 1px dashed color-mix(in srgb, var(--accent, #f97316) 65%, transparent);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sequence-overlap-tag {
+  padding: 0 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--bg-well, #0d1211) 82%, transparent);
+  color: var(--accent, #f97316);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.sequence-scrub.is-dual-lane {
+  z-index: 2;
+}
+
 @container (max-width: 520px) {
   .shell .sequence-review .sequence-bpm-bridge {
     display: none;
@@ -283,5 +440,6 @@
   }
 
   .shell .sequence-review .sequence-tape-track { height: 44px; }
+  .shell .sequence-review .sequence-tape-track[data-lanes="2T"] { height: 84px; }
 }
 }

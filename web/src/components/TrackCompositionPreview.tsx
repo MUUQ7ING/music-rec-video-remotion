@@ -157,11 +157,10 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
   }, [playlist, previewSong, previewClip, full, activeIdx, activeClipIdx, draft, fxScope, fxDraft, songFxDraft, clipFxDraft, hudDraft, songHudDraft, available]);
   const fps = playlist.fps || 60;
   const segments = useMemo(() => {
-    let frame = 0;
     return expandPlaylistSegments(inputProps.playlist, fps).map(segment => {
-      const start = frame;
-      frame += segment.durationFrames - segment.transitionAfterFrames + segment.blackAfterFrames;
-      return { ...segment, start, next: frame };
+      const start = segment.startFrame;
+      const next = start + segment.durationFrames - segment.stepOverlapFrames + segment.blackAfterFrames;
+      return { ...segment, start, next };
     });
   }, [inputProps, fps]);
   const frames = segments.at(-1)?.next ?? 0;
