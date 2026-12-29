@@ -143,6 +143,11 @@ def test_hud_style_roundtrip_and_validation(tmp_path):
     assert loaded.songs[0].hud_style.title_size == 52
     assert loaded.songs[0].hud_style.show_lyrics is False
 
+    assert HudStyleParams(font_family="Source Han Serif SC").font_family == "Source Han Serif SC"
+    assert HudStyleParams(font_family="").font_family == ""
+    with pytest.raises(ValidationError):
+        HudStyleParams(font_family='X"; background: url(http://example.com)')
+
     with pytest.raises(ValidationError):
         HudStyleParams(index_color="not-a-hex")
 

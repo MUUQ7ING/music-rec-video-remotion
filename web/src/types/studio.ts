@@ -84,6 +84,7 @@ export type TransitionStyle =
 
 export type VisualEffectMode =
   | 'mv'
+  | 'fluid'
   | 'cover'
   | 'lyric_stage';
 
@@ -296,6 +297,7 @@ export function getVideoTransitionOptions(current: string) {
 
 export const VISUAL_EFFECT_OPTIONS: Array<{ value: VisualEffectMode; label: string }> = [
   { value: 'mv', label: 'MV' },
+  { value: 'fluid', label: '流体背景' },
   { value: 'cover', label: '封面' },
   { value: 'lyric_stage', label: '侧立封面 + 歌词' },
 ];

@@ -24,6 +24,7 @@ import {
 import { expandPlaylistSegments } from '../utils/segments';
 import { PREVIEW_PREROLL_SECONDS } from '../utils/audioTransitions';
 import { glide, impulse } from '../utils/motion';
+import { mergeHudParams, resolveFontFamily } from '../utils/hudStyle';
 import { resolveAssetUrl } from '../utils/time';
 import { LightLeakOverlay } from './LightLeakOverlay';
 import { PagedCopy } from './IntroCard';
@@ -202,6 +203,7 @@ export const PlaylistVideo: React.FC<PlaylistVideoProps> = ({
       style={{
         backgroundColor: '#000000',
         overflow: 'hidden',
+        fontFamily: resolveFontFamily(mergeHudParams(playlist.hud_style)),
       }}
     >
       <AbsoluteFill style={stageStyle}>
