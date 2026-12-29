@@ -135,7 +135,11 @@ class VisualParams(BaseModel):
     cover_scale: float | None = Field(default=None, ge=50, le=160)
     bg_blur: float | None = Field(default=None, ge=0, le=200)
     bg_brightness: float | None = Field(default=None, ge=10, le=100)
-    bg_source: float | None = Field(default=None, ge=0, le=2)
+    bg_source: float | None = Field(default=None, ge=0, le=3)
+    fluid_speed: float | None = Field(default=None, ge=0, le=200)
+    fluid_react: float | None = Field(default=None, ge=0, le=200)
+    fluid_saturation: float | None = Field(default=None, ge=0, le=200)
+    fluid_brightness: float | None = Field(default=None, ge=40, le=140)
     lyrics_x: float | None = Field(default=None, ge=-25, le=25)
     lyrics_y: float | None = Field(default=None, ge=-25, le=25)
     lyrics_scale: float | None = Field(default=None, ge=60, le=160)
@@ -183,6 +187,8 @@ class HudStyleParams(BaseModel):
     bar_margin_bottom: float | None = Field(default=None, ge=0, le=120)
     bar_border_opacity: float | None = Field(default=None, ge=0, le=100)
     font_preset: Literal["serif", "sans", "mono"] | None = None
+    # Installed family used ahead of the preset, which then only fills in missing glyphs; "" = preset alone.
+    font_family: str | None = Field(default=None, max_length=120, pattern=r'^[^"\\;{}<>\r\n]*$')
     shadow_style: Literal["soft", "strong", "glow", "outline", "none"] | None = None
     shadow_strength: float | None = Field(default=None, ge=0, le=200)
     text_motion: Literal["slide_up", "fade", "blur_in", "none"] | None = None
