@@ -23,6 +23,9 @@ export const RUNTIME_SONG_FIELDS = [
   'has_beat',
   'has_audio',
   'audio_size_mb',
+  'detected_bpm',
+  'camelot_key',
+  'musical_key',
 ] as const;
 
 export type RuntimeSongField = (typeof RUNTIME_SONG_FIELDS)[number];
@@ -106,6 +109,9 @@ export interface SongRuntimeFields {
   has_beat?: boolean;
   has_audio?: boolean;
   audio_size_mb?: number;
+  detected_bpm?: number | null;
+  camelot_key?: string;
+  musical_key?: string;
 }
 
 export type SongItem = GeneratedSongItem &

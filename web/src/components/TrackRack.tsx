@@ -1,7 +1,9 @@
 import { revealInScroller } from './workstation3d/coordinates';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
+import type { SongItem } from '../types/studio';
 import { coverSrc, formatSongDuration } from '../utils/time';
+import { areKeysCompatible, bpmDistanceRatio } from '../../../remotion/src/utils/audioTransitions';
 import { formatTrackIndex, resolveDisplayIndex } from '../../../remotion/src/utils/indexOrder';
 import { SafeImage } from './ui/SafeImage';
 import { Segmented } from './ui/Segmented';
@@ -9,6 +11,71 @@ import { TactileButton } from './ui/TactileButton';
 import { IconKey } from './ui/IconKey';
 
 const rackExpandedKey = 'mrv_rack_expanded';
+
+type RackCompatKind = 'both' | 'key' | 'bpm';
+
+interface RackCompatInfo {
+  kind: RackCompatKind;
+  tooltip: string;
+}
+
+function getEffectiveBpm(song?: SongItem | null): number | null {
+  if (!song) return null;
+  const raw = song.bpm ?? song.detected_bpm ?? null;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
+function getCamelotKey(song?: SongItem | null): string {
+  return typeof song?.camelot_key === 'string' ? song.camelot_key.trim() : '';
+}
+
+function formatBpmKeyLabel(bpm: number | null, camelotKey: string): string {
+  const rounded = bpm !== null ? String(Math.round(bpm)) : '';
+  if (rounded && camelotKey) return `${rounded} · ${camelotKey}`;
+  if (rounded) return `${rounded} BPM`;
+  return camelotKey;
+}
+
+function describeBpmMatch(activeBpm: number, candidateBpm: number): string {
+  let bestMult = 1;
+  let bestRatio = 1;
+  for (const mult of [0.5, 1, 2]) {
+    const scaled = candidateBpm * mult;
+    const ratio = Math.abs(activeBpm - scaled) / Math.max(activeBpm, scaled);
+    if (ratio < bestRatio) {
+      bestRatio = ratio;
+      bestMult = mult;
+    }
+  }
+  const scaled = candidateBpm * bestMult;
+  const pct = Math.round(((scaled - activeBpm) / activeBpm) * 100);
+  const pctText = pct === 0 ? '±0%' : `${pct > 0 ? '+' : ''}${pct}%`;
+  if (bestMult === 2) return `BPM 倍速接近 (2× ${pctText})`;
+  if (bestMult === 0.5) return `BPM 半速接近 (0.5× ${pctText})`;
+  return `BPM 接近 (${pctText})`;
+}
+
+function computeTrackCompat(
+  activeBpm: number | null,
+  activeKey: string,
+  candidateBpm: number | null,
+  candidateKey: string,
+): RackCompatInfo | null {
+  const keyMatch = Boolean(activeKey && candidateKey && areKeysCompatible(activeKey, candidateKey));
+  const bpmRatio = bpmDistanceRatio(activeBpm, candidateBpm);
+  const bpmMatch = bpmRatio !== null && bpmRatio <= 0.06;
+  if (!keyMatch && !bpmMatch) return null;
+
+  const parts: string[] = [];
+  if (keyMatch) {
+    parts.push(`调性兼容 (${activeKey} ↔ ${candidateKey})`);
+  }
+  if (bpmMatch && activeBpm !== null && candidateBpm !== null) {
+    parts.push(describeBpmMatch(activeBpm, candidateBpm));
+  }
+  const kind: RackCompatKind = keyMatch && bpmMatch ? 'both' : keyMatch ? 'key' : 'bpm';
+  return { kind, tooltip: parts.join(' · ') };
+}
 
 export function TrackRack({ followSelection = false }: { followSelection?: boolean }) {
   const {
@@ -114,6 +181,9 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
   const totalCount = (playlist.songs || []).length;
   const introEnabled = Boolean(playlist.intro?.enabled);
   const introDur = Number(playlist.intro?.duration) || 8;
+  const activeSong = activeView === 'song' ? ((playlist.songs || [])[activeIdx] as SongItem | undefined) : undefined;
+  const activeBpm = getEffectiveBpm(activeSong);
+  const activeKey = getCamelotKey(activeSong);
 
   return (
     <aside ref={rackRef} className="rack" data-testid="track-rack" data-expanded={rackExpanded}>
@@ -182,8 +252,15 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
           const isActive = activeView === 'song' && activeIdx === idx;
           const isDragging = dragSrcIdx === idx;
           const isDragOver = dragOverIdx === idx && dragSrcIdx !== idx;
+          const songBpm = getEffectiveBpm(song);
+          const songKey = getCamelotKey(song);
+          const harmonyLabel = formatBpmKeyLabel(songBpm, songKey);
+          const compat = !isActive && activeView === 'song'
+            ? computeTrackCompat(activeBpm, activeKey, songBpm, songKey)
+            : null;
           const itemClasses = ['rack-item', 'rack-song-item'];
           if (isActive) itemClasses.push('active');
+          if (compat) itemClasses.push('rack-compat', `compat-${compat.kind}`);
           if (isDragging) itemClasses.push('dragging');
           if (isDragOver) itemClasses.push('drag-over');
 
@@ -196,8 +273,9 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
               aria-pressed={isActive}
               draggable
               aria-label={song.title || 'Untitled track'}
-              title={song.artist ? `${song.title} · ${song.artist}` : song.title}
+              title={compat ? undefined : (song.artist ? `${song.title} · ${song.artist}` : song.title)}
               data-testid={`rack-song-${idx}`}
+              data-compat={compat?.kind}
               className={itemClasses.join(' ')}
               onClick={() => selectSong(idx)}
               onDragStart={() => setDragSrcIdx(idx)}
@@ -240,6 +318,16 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
                     {formatSongDuration(song)}
                     {clipCount > 1 ? <span className="clip-tag">×{clipCount}</span> : null}
                   </span>
+                  {harmonyLabel ? (
+                    <span
+                      className={compat ? `rack-harmony mono compat-${compat.kind}` : 'rack-harmony mono'}
+                      data-testid={`rack-harmony-${idx}`}
+                      data-compat={compat?.kind}
+                      data-control-tooltip={compat?.tooltip}
+                    >
+                      {harmonyLabel}
+                    </span>
+                  ) : null}
                   <span className="led-group">
                     <span className="led-cell" title="视频素材">
                       <span className={song.has_file ? 'te-led green' : 'te-led off'} />V

@@ -29,6 +29,9 @@ RUNTIME_SONG_FIELDS = frozenset({
     "has_beat",
     "has_audio",
     "audio_size_mb",
+    "detected_bpm",
+    "camelot_key",
+    "musical_key",
 })
 
 
