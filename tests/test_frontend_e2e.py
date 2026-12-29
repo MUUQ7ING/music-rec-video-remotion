@@ -6237,12 +6237,24 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
 
     page.get_by_role("tab", name="Sequence Edit").click()
     toggle = page.get_by_test_id("sequence-track-lanes-toggle")
+    track = page.get_by_test_id("sequence-tape-track")
+
+    # Default view is 1T with waveform; switching 1T -> 2T keeps identical height (zero layout jump) and omits waveforms
+    expect(toggle).to_have_attribute("data-lanes", "1T")
+    expect(page.get_by_test_id("sequence-dual-lanes")).to_be_hidden()
+    h_1t = track.bounding_box()["height"]
+
+    toggle.click()
     expect(toggle).to_have_attribute("data-lanes", "2T")
     expect(page.get_by_test_id("sequence-dual-lanes")).to_be_visible()
     expect(page.get_by_test_id("sequence-lane-a")).to_be_visible()
     expect(page.get_by_test_id("sequence-lane-b")).to_be_visible()
     expect(page.get_by_test_id("sequence-lane-clip-0")).to_have_attribute("data-lane", "A")
     expect(page.get_by_test_id("sequence-lane-clip-1")).to_have_attribute("data-lane", "B")
+    assert page.locator('[data-testid^="sequence-tape-waveform"]').count() == 0
+    h_2t = track.bounding_box()["height"]
+    assert abs(h_2t - h_1t) <= 1.0, f"1T/2T height mismatch: 1T={h_1t}px, 2T={h_2t}px"
+    assert page.evaluate("window.localStorage.getItem('mrv_sequence_track_lanes')") == "2T"
 
     # Toggle 2T -> 1T -> 2T and verify localStorage persistence
     toggle.click()
@@ -6264,12 +6276,24 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
     overlap_input.press("Enter")
 
     expect(page.get_by_test_id("sequence-overlap-zone-0")).to_be_visible()
+    expect(page.get_by_test_id("sequence-overlap-audition-0")).to_be_visible()
     clip0_box = page.get_by_test_id("sequence-lane-clip-0").bounding_box()
     clip1_box = page.get_by_test_id("sequence-lane-clip-1").bounding_box()
     assert clip0_box is not None and clip1_box is not None
     assert clip1_box["x"] < clip0_box["x"] + clip0_box["width"] - 8
 
+    # Keyboard nudge (+0.1s) on focused 2T clip and double-click reset (with undo)
+    clip1 = page.get_by_test_id("sequence-lane-clip-1")
+    clip1.focus()
+    clip1.press("ArrowLeft")
+    assert float(overlap_input.input_value()) == pytest.approx(1.1, abs=0.02)
+    clip1.dblclick()
+    assert float(overlap_input.input_value() or "0") == 0
+    page.get_by_test_id("undo-btn").click()
+    assert float(overlap_input.input_value()) == pytest.approx(1.1, abs=0.02)
+
     # Drag clip 1 body horizontally left in 2T mode to increase audio_overlap
+    clip1_box = clip1.bounding_box()
     cx = clip1_box["x"] + clip1_box["width"] * 0.5
     cy = clip1_box["y"] + clip1_box["height"] * 0.5
     page.mouse.move(cx, cy)
@@ -6278,7 +6302,12 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
     page.mouse.up()
 
     after_drag_val = float(overlap_input.input_value())
-    assert after_drag_val > 1.05
+    assert after_drag_val > 1.15
+
+    # Click overlap tag to audition from 1.5s before overlapStart
+    page.get_by_test_id("sequence-overlap-audition-0").click()
+    page.wait_for_timeout(200)
+    page.get_by_test_id("transport-play").click()  # pause after audition check
 
     # Save & reload persistence
     with page.expect_response(lambda r: r.url.endswith("/api/playlist") and r.request.method == "POST" and r.ok):

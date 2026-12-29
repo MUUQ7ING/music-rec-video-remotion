@@ -253,43 +253,49 @@
 .sequence-lane-badge {
   position: absolute;
   z-index: 5;
-  inset-inline-start: 4px;
-  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
   padding: 0 3px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--bg-well, #0d1211) 76%, transparent);
+  background: color-mix(in srgb, var(--bg-well, #0d1211) 82%, transparent);
   color: var(--ink-mute, #9fb0ab);
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
-  line-height: 13px;
-  letter-spacing: 0.06em;
+  line-height: 12px;
+  letter-spacing: 0.05em;
   pointer-events: none;
 }
 
 .sequence-lane-clip {
   position: absolute;
   z-index: 4;
-  inset-block: 2px;
+  inset-block: 1px;
   border-radius: 3px;
-  border: 1px solid color-mix(in srgb, var(--border-ink, #9fb0ab) 38%, transparent);
-  background: color-mix(in srgb, var(--tape-selection, #6ee7b724) 45%, transparent);
+  border: 1px solid color-mix(in srgb, #5eead4 42%, transparent);
+  background: color-mix(in srgb, #14b8a6 22%, #0e1716);
   box-sizing: border-box;
   overflow: hidden;
   display: flex;
-  align-items: flex-start;
-  padding: 1px 4px 0 18px;
+  align-items: center;
+  padding: 0 5px;
   cursor: pointer;
   touch-action: none;
   user-select: none;
 }
 
 .sequence-lane-clip[data-lane="B"] {
-  background: color-mix(in srgb, var(--accent, #f97316) 13%, transparent);
-  border-color: color-mix(in srgb, var(--accent, #f97316) 42%, transparent);
+  background: color-mix(in srgb, var(--accent, #f97316) 24%, #1a120e);
+  border-color: color-mix(in srgb, var(--accent, #f97316) 52%, transparent);
 }
 
 .sequence-lane-clip.is-draggable {
   cursor: grab;
+}
+
+.sequence-lane-clip:focus-visible {
+  outline: 1.5px solid var(--tape-selection-edge, #fff);
+  outline-offset: -1px;
 }
 
 .sequence-lane-clip[data-dragging="true"] {
@@ -304,15 +310,53 @@
 }
 
 .sequence-lane-clip-label {
+  position: relative;
+  z-index: 2;
   font-size: 9.5px;
-  line-height: 12px;
+  line-height: 1;
   font-weight: 600;
-  color: color-mix(in srgb, var(--ink, #e8f0ed) 86%, transparent);
+  color: color-mix(in srgb, #f4f7f6 92%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.sequence-overlap-ramp {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  pointer-events: none;
+}
+
+.sequence-overlap-ramp svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sequence-lane-downbeats {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  height: 4px;
+  pointer-events: none;
+}
+
+.sequence-lane[data-lane="A"] .sequence-lane-downbeats {
+  inset-block-end: 0;
+}
+
+.sequence-lane[data-lane="B"] .sequence-lane-downbeats {
+  inset-block-start: 0;
+}
+
+.sequence-lane-downbeat-tick {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: color-mix(in srgb, #4ade80 80%, transparent);
 }
 
 .sequence-dual-overlays {
@@ -323,23 +367,44 @@
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  background: color-mix(in srgb, var(--accent, #f97316) 16%, transparent);
-  border-inline: 1px dashed color-mix(in srgb, var(--accent, #f97316) 65%, transparent);
+  background: color-mix(in srgb, var(--accent, #f97316) 14%, transparent);
+  border-inline: 1px dashed color-mix(in srgb, var(--accent, #f97316) 62%, transparent);
   pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
+.sequence-overlap-cut {
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 1px;
+  background: color-mix(in srgb, #fff 78%, transparent);
+  pointer-events: none;
+}
+
 .sequence-overlap-tag {
+  position: relative;
+  z-index: 2;
   padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent, #f97316) 55%, transparent);
   border-radius: 2px;
-  background: color-mix(in srgb, var(--bg-well, #0d1211) 82%, transparent);
+  background: color-mix(in srgb, var(--bg-well, #0d1211) 90%, transparent);
   color: var(--accent, #f97316);
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 700;
-  line-height: 13px;
+  line-height: 12px;
   white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.sequence-overlap-tag:hover,
+.sequence-overlap-tag:focus-visible {
+  background: var(--accent, #f97316);
+  color: #fff;
+  outline: none;
 }
 
 .sequence-scrub.is-dual-lane {
@@ -440,6 +505,5 @@
   }
 
   .shell .sequence-review .sequence-tape-track { height: 44px; }
-  .shell .sequence-review .sequence-tape-track[data-lanes="2T"] { height: 84px; }
 }
 }

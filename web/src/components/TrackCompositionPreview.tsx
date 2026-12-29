@@ -219,6 +219,11 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
     if (instance) seekSequence(Math.max(0, Math.min(frames - 1, instance.getCurrentFrame() + delta)));
   };
   const seekPrevious = () => { if (previousSegment) seekSequence(previousSegment.start); };
+  const auditionOverlap = (overlapStartFrame: number) => {
+    const target = Math.max(0, overlapStartFrame - Math.round(1.5 * fps));
+    seekSequence(target);
+    player.current?.play();
+  };
   const seekNext = () => { if (nextSegment) seekSequence(onIntro ? introFrames : nextSegment.start); };
 
   useShortcutActions(!full || !frames ? {} : {
@@ -439,6 +444,7 @@ export default function TrackCompositionPreview({ full = false, inspectorTab = '
             selectedIndex={activeView === 'song' ? selectedSegmentIndex : -1}
             focusClipRequest={focusClipRequest}
             onSeek={seekSequence}
+            onAuditionOverlap={auditionOverlap}
             onTrimStart={() => player.current?.pause()}
             onZoomChange={setSequenceZoom}
             transportStart={(
