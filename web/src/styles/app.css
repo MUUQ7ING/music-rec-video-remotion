@@ -932,6 +932,61 @@ body,
   object-fit: cover;
 }
 
+.screen-audio-only {
+  gap: 10px;
+}
+
+.screen-audio-cover {
+  width: 96px;
+  height: 96px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.screen-audio-placeholder {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--bg-screen-grid);
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--screen-dim);
+}
+
+.screen-audio-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: 82%;
+}
+
+.screen-audio-badge {
+  font-size: var(--type-legend);
+  letter-spacing: 0.08em;
+  color: var(--screen-accent, var(--screen-ink));
+}
+
+.screen-audio-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--screen-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.screen-audio-artist {
+  font-size: 11px;
+  color: var(--screen-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
 .meter-strip {
   position: relative;
   z-index: 4;

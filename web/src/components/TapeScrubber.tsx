@@ -26,9 +26,10 @@ export function TapeScrubber({
   const {
     activeClip,
     activeIdx,
-    activeMediaUrl,
+    activePlaybackUrl,
     activeBeatMap,
     trimTotalSec,
+    setFallbackDuration,
     isPlaying,
     trimLoopPlaying,
     setTrimLoopPlaying,
@@ -57,7 +58,7 @@ export function TapeScrubber({
 
   useEffect(() => {
     setViewWindow(null);
-  }, [activeIdx, activeMediaUrl]);
+  }, [activeIdx, activePlaybackUrl]);
 
   const winStart = viewWindow ? Math.max(0, Math.min(total - 0.5, viewWindow.start)) : 0;
   const winEnd = viewWindow ? Math.max(winStart + 0.5, Math.min(total, viewWindow.end)) : total;
@@ -193,13 +194,14 @@ export function TapeScrubber({
       >
         <TapeWaveform
           index={activeIdx}
-          mediaUrl={activeMediaUrl}
+          mediaUrl={activePlaybackUrl}
           duration={trimTotalSec}
           beatMap={activeBeatMap}
           viewStart={winStart}
           viewEnd={winEnd}
           beatClipRange={endSec > startSec ? { start: startSec, end: endSec } : null}
           showBeatLines={zoomFactor > 1.05}
+          onWaveformDuration={setFallbackDuration}
         />
         {rangeVisible && (
           <div

@@ -410,6 +410,8 @@ export interface StudioStoreContextValue {
   activeClips: SongClip[];
   activeClip: SongClip | null;
   activeMediaUrl: string;
+  activeAudioUrl: string;
+  activePlaybackUrl: string;
   activeSourceMode: EffectiveSourceMode;
   totalDurationStr: string;
   readyCount: number;
@@ -432,7 +434,7 @@ export interface StudioStoreContextValue {
   dismissToast: () => void;
   notify: (message: string, kind?: 'info' | 'success') => void;
   notifyError: (message: string, opts?: { persistent?: boolean; showRetry?: boolean }) => void;
-  videoRef: RefObject<HTMLVideoElement | null>;
+  videoRef: RefObject<HTMLMediaElement | null>;
   selectSong: (idx: number, clipIdx?: number) => void;
   selectIntro: () => void;
   stepTrack: (delta: number) => void;
@@ -458,6 +460,7 @@ export interface StudioStoreContextValue {
   setClipReasonTiming: (pIdx: number, val: number) => void;
   stampClipReasonTiming: (pIdx: number) => void;
   onVideoLoaded: () => void;
+  setFallbackDuration: (sec: number) => void;
   onVideoTimeUpdate: () => void;
   onFxTimeUpdate: (seconds: number) => void;
   onVideoPlayState: (playing: boolean) => void;
@@ -662,7 +665,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   });
   const [savingAgentCfg, setSavingAgentCfg] = useState(false);
 
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoRef = useRef<HTMLMediaElement | null>(null);
   const playlistRef = useRef(playlist);
   const savedPlaylistRef = useRef<PlaylistConfig | null>(null);
   const dirtyRef = useRef(dirty);
@@ -1158,6 +1161,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return `/api/media/${activeIdx}?v=${mediaVersion}`;
   }, [mediaSyncPending, activeSong, activeIdx, mediaVersion]);
 
+  const activeAudioUrl = useMemo(() => {
+    if (mediaSyncPending || !activeSong || !activeSong.has_audio) {
+      return '';
+    }
+    return `/api/audio/${activeIdx}?v=${mediaVersion}`;
+  }, [mediaSyncPending, activeSong, activeIdx, mediaVersion]);
+
+  const activePlaybackUrl = activeMediaUrl || activeAudioUrl;
+
   const activeSourceMode = useMemo(() => getEffectiveSourceMode(activeSong), [activeSong]);
 
   const totalDurationStr = useMemo(
@@ -1528,6 +1540,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setTrimCurrentSec(v.currentTime || 0);
     }
   }, [activeClip]);
+
+  const setFallbackDuration = useCallback((sec: number) => {
+    if (!Number.isFinite(sec) || sec <= 0) return;
+    setTrimTotalSec((prev) => (prev > 0 ? prev : sec));
+  }, []);
 
   const onVideoTimeUpdate = useCallback(() => {
     const v = videoRef.current;
@@ -3087,6 +3104,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     activeClips,
     activeClip,
     activeMediaUrl,
+    activeAudioUrl,
+    activePlaybackUrl,
     activeSourceMode,
     totalDurationStr,
     readyCount,
@@ -3135,6 +3154,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setClipReasonTiming,
     stampClipReasonTiming,
     onVideoLoaded,
+    setFallbackDuration,
     onVideoTimeUpdate,
     onFxTimeUpdate: setTrimCurrentSec,
     onVideoPlayState,
@@ -3245,6 +3265,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     activeClips,
     activeClip,
     activeMediaUrl,
+    activeAudioUrl,
+    activePlaybackUrl,
     activeSourceMode,
     totalDurationStr,
     readyCount,
@@ -3289,6 +3311,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setClipReasonTiming,
     stampClipReasonTiming,
     onVideoLoaded,
+    setFallbackDuration,
     onVideoTimeUpdate,
     setTrimCurrentSec,
     onVideoPlayState,
