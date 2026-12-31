@@ -45,11 +45,10 @@ export function SourceMatrixView() {
     openCandidateGallery,
     setPlatform,
     searchCandidates,
-    scoutCandidates,
-    openAgentModal,
-    aiPrepareSingle,
     sourceCanPlayVideo,
     setSourceMode,
+    setCandidatePreview,
+    clearCandidatePreview,
     adoptCandidate,
     uploadingLocal,
     uploadLocalFile,
@@ -137,6 +136,7 @@ export function SourceMatrixView() {
     if (submittingCandidate || submittingDirectUrl) return;
     setSubmittingCandidate(true);
     try {
+      clearCandidatePreview();
       await adoptCandidate({ url });
     } finally {
       setSubmittingCandidate(false);
@@ -221,18 +221,6 @@ export function SourceMatrixView() {
                 />
               </>
             )}
-            <IconKey
-              icon="sparkles"
-              label="单曲 AI 一键备料（寻片+下载+歌词对齐+切高潮）· 右键配置模型"
-              size="xs"
-              data-testid="track-ai-prepare"
-              disabled={isSaving}
-              onClick={() => void aiPrepareSingle(activeIdx, mvQuality)}
-              onContextMenu={event => {
-                event.preventDefault();
-                void openAgentModal();
-              }}
-            />
             <TrackDeleteKey />
           </>
         }
@@ -363,18 +351,6 @@ export function SourceMatrixView() {
                     />
                     <IconKey
                       size="xs"
-                      icon="sparkles"
-                      label="AI 智能寻片与三帧快照排雷 · 右键配置模型"
-                      disabled={loadingCandidates || submittingDirectUrl || submittingCandidate}
-                      data-testid="cand-scout-btn"
-                      onClick={() => void scoutCandidates(activeIdx)}
-                      onContextMenu={event => {
-                        event.preventDefault();
-                        void openAgentModal();
-                      }}
-                    />
-                    <IconKey
-                      size="xs"
                       icon="save"
                       label={videoUrl ? '仅保存链接' : '保存链接'}
                       data-testid="cand-save-btn"
@@ -404,13 +380,26 @@ export function SourceMatrixView() {
                             className="cand-action-group-end"
                             onClick={toggleStagePlay}
                           />
+                        ) : originalVideoUrl ? (
+                          <IconKey
+                            icon="play"
+                            label="在中间监视器预览已绑定视频"
+                            size="xs"
+                            className="cand-action-group-end"
+                            data-testid="cand-preview-bound-btn"
+                            onClick={() => setCandidatePreview({
+                              songIndex: activeIdx,
+                              url: originalVideoUrl,
+                              title: activeSong.title,
+                              platform: originalVideoUrl.includes('bilibili.com') ? 'bilibili' : 'youtube',
+                            })}
+                          />
                         ) : null}
                         {originalVideoUrl ? (
                           <IconKey
                             icon="download"
                             label={sourceCanPlayVideo ? '重新下载视频' : '下载视频'}
                             size="xs"
-                            className={!sourceCanPlayVideo ? 'cand-action-group-end' : undefined}
                             data-testid="cand-redownload-btn"
                             onClick={() => void downloadSingle(activeIdx, undefined, mvQuality)}
                           />
@@ -454,7 +443,21 @@ export function SourceMatrixView() {
                         kind="video"
                         selection={{
                           id: selectedCandidate?.url,
-                          onChange: url => setCandidatePick({ scope: candidateScope, url }),
+                          onChange: url => {
+                            setCandidatePick({ scope: candidateScope, url });
+                            const picked = activeCandidates.find(c => c.url === url);
+                            if (picked) {
+                              setCandidatePreview({
+                                songIndex: activeIdx,
+                                url: picked.url,
+                                title: picked.title,
+                                platform: picked.platform === 'bilibili' ? 'bilibili' : 'youtube',
+                                uploader: picked.uploader,
+                                durationStr: picked.duration_str,
+                                thumbnail: picked.thumbnail,
+                              });
+                            }
+                          },
                         }}
                         rowTestId={index => `cand-card-${index}`}
                         summarize={candidate => {

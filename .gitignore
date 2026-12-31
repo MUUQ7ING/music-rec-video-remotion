@@ -68,3 +68,6 @@ desktop/staged-backend/
 desktop/release/
 /playlist_projects/
 /overlays/
+
+# Local model credentials
+agent_config.json

@@ -123,8 +123,9 @@ export function createHistoryStore(
     },
     beginTransaction() {
       if (transactionDepth === 0) {
-        const present = store.getSnapshot().present;
-        transactionStart = present ? clonePlaylist(present) : null;
+        // Capture on the first local push. Background replacePresent() calls
+        // during a draft-only gesture must never create a playlist undo step.
+        transactionStart = null;
         lastPushAt = 0;
         lastCoalesceKey = undefined;
       }

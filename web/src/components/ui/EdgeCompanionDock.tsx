@@ -135,7 +135,7 @@ export function EdgeCompanionDock({
         data-testid={testId}
         onPointerEnter={reveal}
         onPointerLeave={() => {
-          if (!dragging && !pinned) scheduleRetract();
+          if (!dragging) scheduleRetract();
         }}
         onPointerDown={() => {
           clearTimer();

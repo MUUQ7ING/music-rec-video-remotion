@@ -3,6 +3,7 @@ import type { SongItem as GeneratedSongItem } from './generated';
 export type {
   HudStyleParams,
   IntroConfig,
+  MusicProfile,
   PaletteConfig,
   PlaylistConfig,
   ResolutionConfig,
@@ -297,9 +298,9 @@ export function getVideoTransitionOptions(current: string) {
 
 export const VISUAL_EFFECT_OPTIONS: Array<{ value: VisualEffectMode; label: string }> = [
   { value: 'mv', label: 'MV' },
-  { value: 'fluid', label: '流体背景' },
   { value: 'cover', label: '封面' },
   { value: 'lyric_stage', label: '侧立封面 + 歌词' },
+  { value: 'fluid', label: '流体背景' },
 ];
 
 export const VISUAL_MODIFIER_OPTIONS: Array<{ id: VisualModifierId; label: string; code: string }> = [

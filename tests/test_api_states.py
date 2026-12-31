@@ -1927,10 +1927,21 @@ def test_netease_shortlink_strict_hostname_and_cover_url_ssrf_guard(tmp_path, mo
         "http://localhost:8000/cover.png",
         "http://169.254.169.254/latest/meta-data/",
         "http://10.0.0.1/internal.png",
+        "http://198.18.0.1/direct-fake-ip.png",
     ):
         song = schema_mod.SongItem(title="T", artist="A", cover_url=bad_url)
         assert preprocess_mod.fetch_netease_cover(song, tmp_path / "cover.png", force=True) is None
     assert get_called == []
+
+    # Hostnames resolving to proxy Fake-IP (198.18.0.0/15, e.g. Clash/Mihomo/Surge) must be allowed,
+    # while hostnames resolving to true loopback/private IPs remain blocked.
+    monkeypatch.setattr(
+        preprocess_mod.socket,
+        "getaddrinfo",
+        lambda host, *a, **kw: [(2, 1, 6, "", ("198.18.0.223", 0))] if host == "p2.music.126.net" else [(2, 1, 6, "", ("127.0.0.1", 0))],
+    )
+    assert preprocess_mod._is_safe_cover_url("https://p2.music.126.net/album/cover.jpg") is True
+    assert preprocess_mod._is_safe_cover_url("https://rebind.evil.test/cover.jpg") is False
 
 
 def test_bilibili_wbi_cache_qr_cleanup_and_atomic_0600_writes(tmp_path, monkeypatch):

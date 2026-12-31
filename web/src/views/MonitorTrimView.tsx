@@ -4,7 +4,7 @@ import type { StagePresetController, StagePresetKind } from '../state/useStagePr
 import type { FxScope } from '../components/fx/FxRack';
 import type { FxPreset } from '../state/fxPreset';
 import type { HudDraft } from '../state/hudPreset';
-import { Check, Film, Music2, RotateCcw, X } from 'lucide-react';
+import { Check, Download, ExternalLink, Film, Music2, RotateCcw, X } from 'lucide-react';
 import { IconKey } from '../components/ui/IconKey';
 import { isPublicDemo } from '../api/publicDemo';
 import { SourceMatrixView } from './SourceMatrixView';
@@ -12,7 +12,8 @@ import { StageFxView } from './StageFxView';
 import { CueView } from './CueView';
 import { MonitorBeatReadout } from '../components/RhythmStrip';
 import { ColumnDivider } from '../components/ColumnDivider';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { resolveCandidateEmbed } from '../utils/embedUrl';
 import { ClipOverlayControls } from '../components/OverlayControls';
 import { LyricsPanel } from '../components/LyricsPanel';
 import { MonitorFullscreenKey } from '../components/MonitorFullscreenKey';
@@ -84,6 +85,9 @@ export function MonitorTrimView({
     activeMediaUrl,
     activeAudioUrl,
     activePlaybackUrl,
+    candidatePreview,
+    clearCandidatePreview,
+    adoptCandidate,
     setActiveTab,
     trimTotalSec,
     videoRef,
@@ -98,6 +102,30 @@ export function MonitorTrimView({
   const [showEffect, setShowEffect] = useState(isPublicDemo);
   const [tapeZoom, setTapeZoom] = useState<{ factor: number; reset: () => void } | null>(null);
   const [applyingDraft, setApplyingDraft] = useState(false);
+  const [downloadingPreview, setDownloadingPreview] = useState(false);
+  const activeCandidatePreview = !showEffect && candidatePreview && candidatePreview.songIndex === activeIdx
+    ? candidatePreview
+    : null;
+  const candidateEmbed = useMemo(
+    () => (activeCandidatePreview ? resolveCandidateEmbed(activeCandidatePreview.url) : null),
+    [activeCandidatePreview],
+  );
+  useEffect(() => {
+    if (candidatePreview && candidatePreview.songIndex !== activeIdx) {
+      clearCandidatePreview();
+    }
+  }, [activeIdx, candidatePreview, clearCandidatePreview]);
+  const handleDownloadPreviewCandidate = useCallback(async () => {
+    if (!activeCandidatePreview || downloadingPreview) return;
+    setDownloadingPreview(true);
+    try {
+      const targetUrl = activeCandidatePreview.url;
+      clearCandidatePreview();
+      await adoptCandidate({ url: targetUrl }, true);
+    } finally {
+      setDownloadingPreview(false);
+    }
+  }, [activeCandidatePreview, adoptCandidate, clearCandidatePreview, downloadingPreview]);
   const handleApplyFxDraft = async () => {
     if (!fxDraft || !fxSelection || applyingDraft || isSaving) return;
     setApplyingDraft(true);
@@ -352,7 +380,7 @@ export function MonitorTrimView({
             stageRef={monitorStageRef}
             currentTime={<MonitorPlaybackTime />}
             duration={trimTotalSec > 0 ? fmtSec(trimTotalSec) : '—'}
-            label={`${showEffect ? 'FX' : activeMediaUrl ? 'SOURCE' : activeAudioUrl ? 'AUDIO' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
+            label={`${activeCandidatePreview ? `PREVIEW · ${activeCandidatePreview.platform === 'bilibili' ? 'BILI' : 'YT'}` : showEffect ? 'FX' : activeMediaUrl ? 'SOURCE' : activeAudioUrl ? 'AUDIO' : 'SOURCE'} · Clip ${activeClipIdx + 1}/${activeClips.length}`}
             telemetry={(
               <span className="monitor-telemetry-group">
                 <span className="monitor-media-telemetry mono" data-testid="monitor-media-telemetry">
@@ -381,7 +409,32 @@ export function MonitorTrimView({
                 <RotateCcw size={10} strokeWidth={2} aria-hidden="true" />
               </button>
             ) : undefined}
-            draftBanner={fxDraft ? (
+            draftBanner={activeCandidatePreview ? (
+              <span className="monitor-draft-banner monitor-candidate-banner" data-testid="monitor-candidate-banner">
+                <span className="monitor-draft-badge">CANDIDATE</span>
+                <button
+                  type="button"
+                  className="monitor-draft-btn apply"
+                  data-testid="monitor-candidate-download"
+                  aria-label="下载并替换当前候选视频"
+                  data-control-tooltip="确认画面无误，下载并替换当前曲目视频"
+                  disabled={downloadingPreview}
+                  onClick={() => void handleDownloadPreviewCandidate()}
+                >
+                  <Download size={11} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="monitor-draft-btn discard"
+                  data-testid="monitor-candidate-close"
+                  aria-label="退出候选视频预览"
+                  data-control-tooltip="退出候选视频预览，返回本地画面"
+                  onClick={clearCandidatePreview}
+                >
+                  <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              </span>
+            ) : fxDraft ? (
               <span className="monitor-draft-banner" data-testid="monitor-draft-banner">
                 <span className="monitor-draft-badge">PREVIEW · UNSAVED</span>
                 <button
@@ -412,7 +465,39 @@ export function MonitorTrimView({
             onTogglePlayback={togglePlayback}
           >
             <div className="monitor-picture" hidden={showEffect}>
-              {activeMediaUrl ? (
+              {activeCandidatePreview ? (
+                <div className="monitor-candidate-embed" data-testid="monitor-candidate-preview">
+                  {candidateEmbed ? (
+                    <iframe
+                      key={candidateEmbed.embedUrl}
+                      className="monitor-candidate-iframe"
+                      data-testid="monitor-candidate-iframe"
+                      src={candidateEmbed.embedUrl}
+                      title={activeCandidatePreview.title}
+                      allow="autoplay; fullscreen; picture-in-picture"
+                      allowFullScreen
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="screen-empty">
+                      <div className="screen-audio-meta">
+                        <div className="mono screen-audio-badge">PREVIEW UNAVAILABLE</div>
+                        <div className="screen-audio-title">{activeCandidatePreview.title}</div>
+                      </div>
+                      <a
+                        className="te-btn te-btn-xs screen-empty-action"
+                        href={activeCandidatePreview.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-control-tooltip="该链接暂不支持内嵌播放，点击前往原站查看"
+                      >
+                        <ExternalLink size={12} strokeWidth={2} aria-hidden="true" />
+                        <span>原站查看</span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+              ) : activeMediaUrl ? (
                 <video
                   key={activeMediaUrl}
                   ref={bindMediaRef}

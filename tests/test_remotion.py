@@ -855,7 +855,7 @@ def test_remotion_song_without_mv_renders_fluid_backdrop(tmp_path):
     cover.save(public_dir / "covers" / "smoke_fixture.png")
     payload["hud_style"] = {"show_index": False, "show_reason": False, "show_bottom_bar": False, "show_lyrics": False}
     payload["songs"][0].update(
-        media_source="auto", file_path="", normalized_path="", visual_effect="auto", visual_modifiers=[],
+        media_source="auto", file_path="", normalized_path="", visual_effect="fluid", visual_modifiers=[],
     )
 
     def render(name: str, frame: int, **params) -> Path:

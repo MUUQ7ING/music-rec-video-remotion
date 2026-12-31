@@ -26,8 +26,8 @@ function readTrackLanes(): SequenceTrackLanes {
   return '1T';
 }
 
-function laneForSongIndex(songIndex: number): TrackLane {
-  return songIndex % 2 === 0 ? 'A' : 'B';
+function laneForSegmentIndex(segmentIndex: number): TrackLane {
+  return segmentIndex % 2 === 0 ? 'A' : 'B';
 }
 
 const RULER_STEPS_SEC = [1, 2, 5, 10, 15, 30, 60, 120, 300] as const;
@@ -293,7 +293,7 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showB
     const visible: WaveformSpan[] = [];
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i];
-      if (lane && laneForSongIndex(segment.songIndex) !== lane) continue;
+      if (lane && laneForSegmentIndex(i) !== lane) continue;
       const waveform = waveforms?.get(segment.songIndex);
       const visSpan = lane
         ? { start: segment.start, end: segment.start + segment.durationFrames }
@@ -322,7 +322,7 @@ function SequenceWaveform({ segments, fps, firstFrame, endFrame, beatMaps, showB
     const edgeTol = 0.018; // keep beats sitting right on the revealFrame boundary
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i];
-      if (lane && laneForSongIndex(segment.songIndex) !== lane) continue;
+      if (lane && laneForSegmentIndex(i) !== lane) continue;
       const bm = beatMaps.get(segment.songIndex);
       if (!bm) continue;
       const visSpan = lane
@@ -408,6 +408,7 @@ type OverlapClipDrag = {
   pointerId: number;
   segmentIndex: number;
   songIndex: number;
+  clipIndex: number;
   prevSegmentIndex: number;
   anchorX: number;
   initialOverlapSec: number;
@@ -421,6 +422,7 @@ type FadeCornerDrag = {
   pointerId: number;
   segmentIndex: number;
   songIndex: number;
+  clipIndex: number;
   edge: 'in' | 'out';
   anchorX: number;
   initialSec: number;
@@ -790,8 +792,14 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
       : track.getBoundingClientRect().width);
     const clipDurSec = segment.durationFrames / fps;
     const maxSec = Math.min(15, Math.max(0.1, Math.round(clipDurSec * 100) / 100));
-    const currentField = edge === 'in' ? segment.song.audio_fade_in : segment.song.audio_fade_out;
     const prevSeg = segmentIndex > 0 ? segments[segmentIndex - 1] : null;
+    const nextSeg = segmentIndex < segments.length - 1 ? segments[segmentIndex + 1] : null;
+    const isSongBoundary = edge === 'in'
+      ? segment.clipIndex === 0
+      : (!nextSeg || nextSeg.songIndex !== segment.songIndex);
+    const clipField = edge === 'in' ? segment.clip.audio_fade_in : segment.clip.audio_fade_out;
+    const songField = isSongBoundary ? (edge === 'in' ? segment.song.audio_fade_in : segment.song.audio_fade_out) : undefined;
+    const currentField = typeof clipField === 'number' ? clipField : songField;
     const fallbackOverlapSec = edge === 'in'
       ? ((prevSeg?.overlapAfterFrames ?? 0) / fps)
       : (segment.overlapAfterFrames / fps);
@@ -802,6 +810,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
       pointerId: event.pointerId,
       segmentIndex,
       songIndex: segment.songIndex,
+      clipIndex: segment.clipIndex,
       edge,
       anchorX,
       initialSec,
@@ -825,7 +834,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     }
     const signedDeltaSec = ((drag.edge === 'in' ? deltaPx : -deltaPx) * drag.framesPerPixel) / fps;
     const nextSec = Math.round(Math.max(0, Math.min(drag.maxSec, drag.initialSec + signedDeltaSec)) * 100) / 100;
-    setSongAudioFade(drag.songIndex, drag.edge, nextSec);
+    setSongAudioFade(drag.songIndex, drag.edge, nextSec, drag.clipIndex);
     const seg = segments[drag.segmentIndex];
     if (seg) {
       setFadePreview({ edge: drag.edge, seconds: nextSec, songTitle: seg.song.title });
@@ -846,13 +855,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     if (event.button !== 0 || trimDrag.current || overlapDrag.current || fadeDrag.current || !track) return;
     const segment = segments[segmentIndex];
     const prevSeg = segmentIndex > 0 ? segments[segmentIndex - 1] : null;
-    const canDrag = Boolean(
-      segment &&
-      prevSeg &&
-      segment.clipIndex === 0 &&
-      prevSeg.songIndex !== segment.songIndex &&
-      prevSeg.blackAfterFrames === 0,
-    );
+    const canDrag = Boolean(segment && prevSeg && prevSeg.blackAfterFrames === 0);
     event.stopPropagation();
     if (!canDrag || !segment || !prevSeg) {
       if (segment) onSelectClip?.(segment.songIndex, segment.clipIndex);
@@ -868,13 +871,15 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
       ? track.offsetWidth
       : track.getBoundingClientRect().width);
     const maxOverlapSec = Math.min(30, Math.floor(Math.min(prevSeg.durationFrames, segment.durationFrames) * 0.85) / fps);
-    const initialOverlapSec = typeof segment.song.audio_overlap === 'number' && segment.song.audio_overlap > 0
-      ? Math.min(maxOverlapSec, segment.song.audio_overlap)
+    const rawOverlap = segment.clipIndex > 0 ? segment.clip.audio_overlap : segment.song.audio_overlap;
+    const initialOverlapSec = typeof rawOverlap === 'number' && rawOverlap > 0
+      ? Math.min(maxOverlapSec, rawOverlap)
       : 0;
     overlapDrag.current = {
       pointerId: event.pointerId,
       segmentIndex,
       songIndex: segment.songIndex,
+      clipIndex: segment.clipIndex,
       prevSegmentIndex: segmentIndex - 1,
       anchorX,
       initialOverlapSec,
@@ -940,7 +945,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     }
     setSnapGuideFrame(guide);
     const rounded = Math.round(nextOverlap * 100) / 100;
-    setSongAudioOverlap(drag.songIndex, rounded > 0 ? rounded : null);
+    setSongAudioOverlap(drag.songIndex, rounded > 0 ? rounded : null, drag.clipIndex);
     if (curSeg) {
       const prevBm = prevSeg ? beatMaps.get(prevSeg.songIndex) : null;
       const outBpm = prevSeg?.song.bpm ?? (prevBm && prevBm.bpm > 0 ? prevBm.bpm : null);
@@ -962,7 +967,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     onTrimStart();
     beginHistoryTransaction();
     try {
-      setSongAudioOverlap(segment.songIndex, clamped && clamped > 0 ? clamped : null);
+      setSongAudioOverlap(segment.songIndex, clamped && clamped > 0 ? clamped : null, segment.clipIndex);
     } finally {
       commitHistoryTransaction();
     }
@@ -972,8 +977,9 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
     if (!canDrag) return;
     const segment = segments[segmentIndex];
     if (!segment) return;
-    const current = typeof segment.song.audio_overlap === 'number' && segment.song.audio_overlap > 0
-      ? segment.song.audio_overlap
+    const rawOverlap = segment.clipIndex > 0 ? segment.clip.audio_overlap : segment.song.audio_overlap;
+    const current = typeof rawOverlap === 'number' && rawOverlap > 0
+      ? rawOverlap
       : 0;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
@@ -1140,13 +1146,40 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
           onPointerLeave={() => setHoverFrame(null)}
         >
           {trackLanes === '2T' ? (
-            <div className="sequence-dual-lanes" data-testid="sequence-dual-lanes">
+            <div
+              className="sequence-dual-lanes"
+              data-testid="sequence-dual-lanes"
+              onPointerDown={event => {
+                if (event.button !== 0 || trimDrag.current || overlapDrag.current || fadeDrag.current) return;
+                event.preventDefault();
+                rulerDrag.current = event.pointerId;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                const ratio = editingRatio(event.currentTarget, event, 'x');
+                onSeek(firstFrame + Math.round(ratio * (maxFrame - firstFrame)));
+              }}
+              onPointerMove={event => {
+                if (rulerDrag.current === event.pointerId) {
+                  const ratio = editingRatio(event.currentTarget, event, 'x');
+                  onSeek(firstFrame + Math.round(ratio * (maxFrame - firstFrame)));
+                }
+              }}
+              onPointerUp={event => {
+                if (rulerDrag.current === event.pointerId) {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    event.currentTarget.releasePointerCapture(event.pointerId);
+                  }
+                  rulerDrag.current = null;
+                }
+              }}
+              onPointerCancel={() => { rulerDrag.current = null; }}
+              onLostPointerCapture={() => { rulerDrag.current = null; }}
+            >
               {(['A', 'B'] as const).map(lane => {
                 const downbeatPositions: number[] = [];
                 if (wheelZoom > 1.05) {
                   for (let i = 0; i < segments.length; i++) {
                     const seg = segments[i];
-                    if (laneForSongIndex(seg.songIndex) !== lane) continue;
+                    if (laneForSegmentIndex(i) !== lane) continue;
                     const bm = beatMaps.get(seg.songIndex);
                     if (!bm?.downbeats?.length) continue;
                     const clipStart = seg.start;
@@ -1180,7 +1213,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                       </div>
                     )}
                     {segments.map((segment, index) => {
-                      if (laneForSongIndex(segment.songIndex) !== lane) return null;
+                      if (laneForSegmentIndex(index) !== lane) return null;
                       const clipStart = segment.start;
                       const clipEnd = segment.start + segment.durationFrames;
                       const visStart = Math.max(firstFrame, clipStart);
@@ -1188,24 +1221,28 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                       if (visEnd <= visStart) return null;
                       const prevSeg = index > 0 ? segments[index - 1] : null;
                       const nextSeg = index < segments.length - 1 ? segments[index + 1] : null;
-                      const canDrag = Boolean(
-                        prevSeg &&
-                        segment.clipIndex === 0 &&
-                        prevSeg.songIndex !== segment.songIndex &&
-                        prevSeg.blackAfterFrames === 0,
-                      );
+                      const canDrag = Boolean(prevSeg && prevSeg.blackAfterFrames === 0);
                       const isDragging = overlapDrag.current?.dragging && overlapDrag.current.segmentIndex === index;
-                      const overlapVal = typeof segment.song.audio_overlap === 'number' && segment.song.audio_overlap > 0
-                        ? segment.song.audio_overlap
+                      const rawOverlap = segment.clipIndex > 0 ? segment.clip.audio_overlap : segment.song.audio_overlap;
+                      const overlapVal = typeof rawOverlap === 'number' && rawOverlap > 0
+                        ? rawOverlap
                         : 0;
                       const visFrames = Math.max(1, visEnd - visStart);
                       const inOverlapFrames = prevSeg && prevSeg.overlapAfterFrames > 0 ? prevSeg.overlapAfterFrames : 0;
                       const outOverlapFrames = nextSeg && segment.overlapAfterFrames > 0 ? segment.overlapAfterFrames : 0;
-                      const inFadeFrames = typeof segment.song.audio_fade_in === 'number'
-                        ? Math.round(segment.song.audio_fade_in * fps)
+                      const isSongStart = segment.clipIndex === 0;
+                      const isSongEnd = !nextSeg || nextSeg.songIndex !== segment.songIndex;
+                      const inFadeRaw = typeof segment.clip.audio_fade_in === 'number'
+                        ? segment.clip.audio_fade_in
+                        : (isSongStart && typeof segment.song.audio_fade_in === 'number' ? segment.song.audio_fade_in : null);
+                      const outFadeRaw = typeof segment.clip.audio_fade_out === 'number'
+                        ? segment.clip.audio_fade_out
+                        : (isSongEnd && typeof segment.song.audio_fade_out === 'number' ? segment.song.audio_fade_out : null);
+                      const inFadeFrames = inFadeRaw !== null
+                        ? Math.round(inFadeRaw * fps)
                         : inOverlapFrames;
-                      const outFadeFrames = typeof segment.song.audio_fade_out === 'number'
-                        ? Math.round(segment.song.audio_fade_out * fps)
+                      const outFadeFrames = outFadeRaw !== null
+                        ? Math.round(outFadeRaw * fps)
                         : outOverlapFrames;
                       const inSpanFrames = Math.min(segment.durationFrames, Math.max(inOverlapFrames, inFadeFrames));
                       const outSpanFrames = Math.min(segment.durationFrames, Math.max(outOverlapFrames, outFadeFrames));
@@ -1221,8 +1258,6 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                           segment.song.display_index,
                         ),
                       );
-                      const isSongStart = segment.clipIndex === 0;
-                      const isSongEnd = !nextSeg || nextSeg.songIndex !== segment.songIndex;
                       const inHandle = makeHandle(index, index, 'in', clipStart);
                       const outHandle = makeHandle(index, index, 'out', clipEnd);
                       return (
@@ -1382,7 +1417,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                           )}
 
                           {/* Draggable Fade-In / Fade-Out corner handles */}
-                          {isSongStart && index > 0 && clipStart >= firstFrame && (
+                          {index > 0 && clipStart >= firstFrame && (
                             <button
                               type="button"
                               className="sequence-fade-handle"
@@ -1402,14 +1437,14 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                                 event.stopPropagation();
                                 beginHistoryTransaction();
                                 try {
-                                  setSongAudioFade(segment.songIndex, 'in', null);
+                                  setSongAudioFade(segment.songIndex, 'in', null, segment.clipIndex);
                                 } finally {
                                   commitHistoryTransaction();
                                 }
                               }}
                             />
                           )}
-                          {isSongEnd && index < segments.length - 1 && clipEnd <= endFrame && (
+                          {index < segments.length - 1 && clipEnd <= endFrame && (
                             <button
                               type="button"
                               className="sequence-fade-handle"
@@ -1429,7 +1464,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                                 event.stopPropagation();
                                 beginHistoryTransaction();
                                 try {
-                                  setSongAudioFade(segment.songIndex, 'out', null);
+                                  setSongAudioFade(segment.songIndex, 'out', null, segment.clipIndex);
                                 } finally {
                                   commitHistoryTransaction();
                                 }
@@ -1438,7 +1473,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                           )}
 
                           <span className="sequence-lane-clip-label">
-                            #{trackNum} {segment.song.title}
+                            #{trackNum} {segment.song.title}{(segment.song.clips?.length ?? 0) > 1 ? ` · C${segment.clipIndex + 1}` : ''}
                           </span>
                         </div>
                       );
@@ -1709,7 +1744,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
             <span className="sequence-junction-slot" key={`${role}-${j.index}`}>
               <button
                 type="button"
-                className={`te-btn andeus-key sequence-junction-key mono${aligned ? ' is-aligned' : ''}`}
+                className={`te-btn te-btn-sm andeus-key sequence-junction-key mono${aligned ? ' is-aligned' : ''}`}
                 data-testid={`align-junction-btn-${j.index}`}
                 data-aligned={aligned ? 'true' : 'false'}
                 aria-label={`${roleZh}对拍`}
@@ -1775,7 +1810,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
               <div className="sequence-lane-controls" role="group" aria-label="Track lane view">
                 <button
                   type="button"
-                  className={`te-btn andeus-key sequence-lanes-key mono${trackLanes === '2T' ? ' is-active' : ''}`}
+                  className={`te-btn te-btn-sm andeus-key sequence-lanes-key mono${trackLanes === '2T' ? ' is-active' : ''}`}
                   data-testid="sequence-track-lanes-toggle"
                   data-lanes={trackLanes}
                   aria-label={trackLanes === '2T' ? '切换到单轨视图' : '切换到 A/B 双轨叠轨视图'}
@@ -1790,7 +1825,7 @@ export function SequenceTape({ segments, fps, frames, positionStore, selectedInd
                 {trackLanes === '2T' && (
                   <button
                     type="button"
-                    className={`te-btn andeus-key sequence-snap-key${snapToBeat ? ' is-active' : ''}`}
+                    className={`te-btn te-btn-sm icon-key andeus-key sequence-snap-key${snapToBeat ? ' is-active' : ''}`}
                     data-testid="sequence-beat-snap-toggle"
                     aria-label={snapToBeat ? '关闭双轨节拍吸附' : '开启双轨节拍吸附'}
                     aria-pressed={snapToBeat}

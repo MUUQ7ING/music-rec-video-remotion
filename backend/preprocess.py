@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import colorsys
 from io import BytesIO
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 import os
 import re
 import shutil
@@ -21,7 +21,7 @@ import requests
 from backend import download as download_mod
 from backend import http_client
 from backend import qq_music as qq_music_mod
-from backend.netease import parse_time_str, search_netease_cover_url
+from backend.netease import fetch_song_cover_url, parse_time_str, search_netease_cover_url
 from backend.schema import PaletteConfig, SongItem
 
 NETEASE_HEADERS = http_client.NETEASE_HEADERS
@@ -59,7 +59,12 @@ def find_ffprobe() -> str | None:
     return None
 
 
-def _is_disallowed_ip(addr) -> bool:
+_PROXY_FAKE_IP_NET = ip_network("198.18.0.0/15")
+
+
+def _is_disallowed_ip(addr, *, allow_fake_ip: bool = False) -> bool:
+    if allow_fake_ip and addr.version == 4 and addr in _PROXY_FAKE_IP_NET:
+        return False
     return bool(
         addr.is_private
         or addr.is_loopback
@@ -78,7 +83,7 @@ def _is_safe_cover_url(url: str) -> bool:
     if not host or host == "localhost" or host.endswith((".localhost", ".local")):
         return False
     try:
-        return not _is_disallowed_ip(ip_address(host))
+        return not _is_disallowed_ip(ip_address(host), allow_fake_ip=False)
     except ValueError:
         pass
     try:
@@ -87,7 +92,7 @@ def _is_safe_cover_url(url: str) -> bool:
         return True
     for info in infos:
         try:
-            if _is_disallowed_ip(ip_address(info[4][0])):
+            if _is_disallowed_ip(ip_address(info[4][0]), allow_fake_ip=True):
                 return False
         except ValueError:
             return False
@@ -99,18 +104,27 @@ def fetch_netease_cover(
     out_cover: Path,
     size: int = 600,
     force: bool = False,
+    log_fn: Callable[[str], None] | None = None,
 ) -> Path | None:
     """Fetch official album cover from NetEase Cloud Music and save as 1:1 PNG."""
+    log = log_fn or (lambda _msg: None)
     if not force and out_cover.is_file():
         return out_cover
 
     cover_url = (song.cover_url or "").strip()
+    if not cover_url and song.netease_id:
+        cover_url = fetch_song_cover_url(song.netease_id) or ""
+        if cover_url:
+            song.cover_url = cover_url
     if not cover_url:
         cover_url = search_netease_cover_url(song.title, song.artist, song.album) or ""
         if cover_url:
             song.cover_url = cover_url
 
-    if not cover_url or not _is_safe_cover_url(cover_url):
+    if not cover_url:
+        return None
+    if not _is_safe_cover_url(cover_url):
+        log(f"[封面安全拦截] 已拒绝不安全的封面地址 ({song.title}): {cover_url}")
         return None
 
     try:
@@ -119,6 +133,7 @@ def fetch_netease_cover(
         resp = http_client.get(dl_url, headers=NETEASE_HEADERS, timeout=15)
         resp.raise_for_status()
         if getattr(resp, "url", None) and not _is_safe_cover_url(resp.url):
+            log(f"[封面安全拦截] 重定向目标被拒绝 ({song.title}): {resp.url}")
             return None
         out_cover.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(BytesIO(resp.content)) as img:
@@ -129,7 +144,8 @@ def fetch_netease_cover(
             )
             square.save(out_cover, format="PNG")
         return out_cover
-    except Exception:
+    except Exception as exc:
+        log(f"[封面下载失败] {song.title}: {exc}")
         return None
 
 
@@ -342,7 +358,7 @@ def ensure_local_cover(
     base_slug = download_mod.song_media_stem(song)
     cover_out = project_root / "covers" / f"{base_slug}.png"
     res_cover = (
-        fetch_netease_cover(song, cover_out, size=size, force=force)
+        fetch_netease_cover(song, cover_out, size=size, force=force, log_fn=log)
         if (song.cover_url or not qq_id)
         else None
     )
@@ -354,7 +370,7 @@ def ensure_local_cover(
                     fallback_url = (match.get("cover_url") or "").strip()
                     if fallback_url:
                         song.cover_url = fallback_url
-                        res_cover = fetch_netease_cover(song, cover_out, size=size, force=force)
+                        res_cover = fetch_netease_cover(song, cover_out, size=size, force=force, log_fn=log)
                         if res_cover and res_cover.is_file():
                             log(f"[INFO] 网易云封面不可用，已用 QQ 音乐封面兜底: {song.title}")
                             break

@@ -140,9 +140,9 @@ export function resolvePlaylistAudioJunctions(
       legacyBassSwap,
     });
 
-    // Explicit A/B dual-track audio overlap: both tracks play simultaneously across
-    // [overlapStart, overlapEnd], independent of the visual cut centered at the midpoint.
-    if (!sameSong && seg.overlapAfterFrames > 0) {
+    // Explicit A/B dual-track audio overlap (cross-song or same-song multi-clip): both tracks play simultaneously
+    // across [overlapStart, overlapEnd], independent of the visual cut centered at the midpoint.
+    if (seg.overlapAfterFrames > 0) {
       const overlapStart = next.startFrame;
       const overlapEnd = seg.startFrame + seg.durationFrames;
       const overlapFrames = Math.max(0, overlapEnd - overlapStart);
@@ -154,11 +154,17 @@ export function resolvePlaylistAudioJunctions(
       inCue.inFadeFrames = 0;
 
       if (overlapFrames > 0) {
-        const outFade = typeof seg.song.audio_fade_out === 'number'
-          ? Math.min(overlapFrames, Math.max(0, Math.round(seg.song.audio_fade_out * safeFps)))
+        const outFadeSec = typeof seg.clip.audio_fade_out === 'number'
+          ? seg.clip.audio_fade_out
+          : (!sameSong && typeof seg.song.audio_fade_out === 'number' ? seg.song.audio_fade_out : null);
+        const inFadeSec = typeof next.clip.audio_fade_in === 'number'
+          ? next.clip.audio_fade_in
+          : (!sameSong && typeof next.song.audio_fade_in === 'number' ? next.song.audio_fade_in : null);
+        const outFade = outFadeSec !== null
+          ? Math.min(overlapFrames, Math.max(0, Math.round(outFadeSec * safeFps)))
           : overlapFrames;
-        const inFade = typeof next.song.audio_fade_in === 'number'
-          ? Math.min(overlapFrames, Math.max(0, Math.round(next.song.audio_fade_in * safeFps)))
+        const inFade = inFadeSec !== null
+          ? Math.min(overlapFrames, Math.max(0, Math.round(inFadeSec * safeFps)))
           : overlapFrames;
         const outSource = seg.song.normalized_path || seg.song.file_path || seg.song.audio_path;
         const inSource = next.song.normalized_path || next.song.file_path || next.song.audio_path;

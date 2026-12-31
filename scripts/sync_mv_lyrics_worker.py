@@ -21,6 +21,7 @@ Outputs JSON on stdout:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 import sys
@@ -150,7 +151,8 @@ def main(argv: list[str]) -> int:
             if isinstance(payload, dict) and isinstance(payload.get("times"), list):
                 times = [float(x) for x in payload["times"]]
     try:
-        res = align_audio_times(ref_path, mv_path, times)
+        with contextlib.redirect_stdout(sys.stderr):
+            res = align_audio_times(ref_path, mv_path, times)
     except Exception as exc:
         res = {"error": str(exc)}
     sys.stdout.write(json.dumps(res, ensure_ascii=False) + "\n")

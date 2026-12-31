@@ -388,3 +388,13 @@ def test_subscription_cli_mode_and_director_contact_sheet(client, monkeypatch, i
     assert not captured_cli["sheet_path"].exists()
     assert res["candidates"][0]["id"] == "yt_cli_01"
     assert "Codex订阅" in res["candidates"][0]["scout_reason"]
+
+
+def test_is_default_untrimmed_recognizes_netease_import_window():
+    from backend.schema import SongItem
+
+    assert pipeline._is_default_untrimmed(SongItem(title="A", artist="X", start="0:45", end="1:30")) is True
+    assert pipeline._is_default_untrimmed(SongItem(title="B", artist="X", start="0:00", end="0:45")) is True
+    assert pipeline._is_default_untrimmed(SongItem(title="C", artist="X", start="0:00", end="0:30")) is True
+    assert pipeline._is_default_untrimmed(SongItem(title="D", artist="X", start="0:00", end="0:15")) is True
+    assert pipeline._is_default_untrimmed(SongItem(title="E", artist="X", start="1:09.5", end="2:07.6")) is False

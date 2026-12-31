@@ -46,14 +46,43 @@ def _resolve_mv_source(song, base_dir: Path) -> Optional[Path]:
     return None
 
 
-def _resolve_studio_audio(song, base_dir: Path) -> Optional[Path]:
+def _resolve_studio_audio(song, base_dir: Path) -> tuple[Optional[Path], Optional[str]]:
     get = song.get if isinstance(song, dict) else lambda k, d="": getattr(song, k, d)
     raw = str(get("audio_path") or "").strip()
     if raw:
         resolved = download_mod.resolve_file_path(raw, base_dir=str(base_dir), raw_dir=str(base_dir / "raw"))
         if resolved and os.path.isfile(resolved):
-            return Path(resolved).resolve()
-    return None
+            return Path(resolved).resolve(), None
+    stem = download_mod.song_media_stem(song)
+    audio_dir = base_dir / "audio"
+    for ext in (".flac", ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".opus"):
+        cand = audio_dir / f"{stem}{ext}"
+        if cand.is_file() and cand.stat().st_size > 10_000:
+            try:
+                rel = cand.resolve().relative_to(base_dir.resolve()).as_posix()
+            except ValueError:
+                rel = f"audio/{cand.name}"
+            return cand.resolve(), rel
+    return None, None
+
+
+def is_lyrics_synced_for_mv(song, base_dir: Path) -> bool:
+    """Return True if song's lyrics JSON is already DTW-synced against its current MV file."""
+    get = song.get if isinstance(song, dict) else lambda k, d="": getattr(song, k, d)
+    lyrics_rel = str(get("lyrics_path") or "").strip()
+    if not lyrics_rel:
+        return False
+    lyrics_path = (base_dir / lyrics_rel).resolve()
+    if not lyrics_path.is_file():
+        return False
+    mv_path = _resolve_mv_source(song, base_dir)
+    if mv_path is None:
+        return False
+    try:
+        data = json.loads(lyrics_path.read_text(encoding="utf-8"))
+        return bool(data.get("mv_synced") and data.get("mv_sync_source") == mv_path.name)
+    except Exception:
+        return False
 
 
 def sync_song_lyrics_to_mv(
@@ -102,8 +131,7 @@ def sync_song_lyrics_to_mv(
     if mv_path is None:
         raise RuntimeError("当前曲目没有本地 MV 视频文件")
 
-    ref_path = _resolve_studio_audio(song, base_dir)
-    downloaded_audio_rel: Optional[str] = None
+    ref_path, downloaded_audio_rel = _resolve_studio_audio(song, base_dir)
     if ref_path is None and auto_download_audio:
         netease_id = get("netease_id")
         if netease_id:
@@ -153,13 +181,20 @@ def sync_song_lyrics_to_mv(
         line = line.strip()
         if not line:
             continue
-        try:
-            parsed = json.loads(line)
-            if isinstance(parsed, dict):
-                result = parsed
-                break
-        except json.JSONDecodeError:
-            continue
+        candidates = [line]
+        brace_idx = line.find("{")
+        if brace_idx > 0:
+            candidates.append(line[brace_idx:])
+        for cand in candidates:
+            try:
+                parsed = json.loads(cand)
+                if isinstance(parsed, dict):
+                    result = parsed
+                    break
+            except json.JSONDecodeError:
+                continue
+        if result is not None:
+            break
 
     if not result or result.get("error"):
         raise RuntimeError(f"DTW 音轨对齐失败: {(result or {}).get('error', '无有效输出')}")
@@ -180,20 +215,19 @@ def sync_song_lyrics_to_mv(
         lyrics_data["lines"] = new_lines
         lyrics_data["mv_synced"] = True
         lyrics_data["mv_sync_mode"] = "warp"
+        lyrics_data["mv_sync_source"] = mv_path.name
         _write_json_atomic(lyrics_path, lyrics_data)
         new_offset = 0.0
         log_fn(f"[歌词对齐] [{title}] 检测到 MV 非线性剪辑 (std={std_val:.2f}s)，已逐句重对齐 {len(new_lines)} 行歌词")
     else:
         # Linear shift: restore orig_time if previously warped, and store clean offset on song.lyrics_offset
-        changed_file = False
         for ln in lines:
             if "orig_time" in ln:
                 ln["time"] = ln["orig_time"]
-                changed_file = True
-        if changed_file:
-            lyrics_data["mv_synced"] = True
-            lyrics_data["mv_sync_mode"] = "offset"
-            _write_json_atomic(lyrics_path, lyrics_data)
+        lyrics_data["mv_synced"] = True
+        lyrics_data["mv_sync_mode"] = "offset"
+        lyrics_data["mv_sync_source"] = mv_path.name
+        _write_json_atomic(lyrics_path, lyrics_data)
         new_offset = offset_val
         log_fn(f"[歌词对齐] [{title}] 检测到整体平移 {new_offset:+.2f}s (误差 {std_val:.2f}s)，已自动校准 lyrics_offset")
 

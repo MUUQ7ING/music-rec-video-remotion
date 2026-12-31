@@ -355,7 +355,26 @@ def _goto_studio(page, url):
     )
 
 
+def _dismiss_island_notice(page):
+    button = page.locator('.island-toast-layer[data-active="true"]').get_by_role("button", name="关闭提示")
+    if button.count():
+        button.click()
+
+
+def _pin_dock(page, side):
+    dock = page.get_by_test_id(f"{side}-edge-dock")
+    if dock.get_attribute("data-pinned") != "true":
+        page.get_by_test_id(f"{side}-companion-toggle").click()
+    page.wait_for_function("""side => {
+        const dock = document.querySelector(`[data-testid="${side}-edge-dock"]`);
+        const r = dock.getBoundingClientRect();
+        return dock.dataset.pinned === 'true' && r.left >= 0 && r.right <= innerWidth &&
+            getComputedStyle(dock).opacity === '1' && dock.getAnimations().length === 0;
+    }""", arg=side)
+
+
 def _open_project_name_editor(page):
+    _dismiss_island_notice(page)
     page.get_by_test_id("project-key").click()
     page.get_by_role("button", name="重命名当前项目").click()
     return page.get_by_test_id("seq-name-input")
@@ -582,7 +601,12 @@ def test_source_search_binds_netease_id_without_auto_searching_empty_track(brows
     search.fill("搜索结果 正确歌手")
     search.press("Enter")
     page.get_by_role("list", name="音乐搜索结果").get_by_role("button", name="搜索结果 正确歌手").click()
-    page.get_by_role("button", name="绑定 搜索结果").click()
+    # The cover updates optimistically. Read the file only after the binding is persisted.
+    with page.expect_response(
+        lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 200
+    ):
+        page.get_by_role("button", name="绑定 搜索结果").click()
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
     expect(details.get_by_role("img", name="搜索结果 封面")).to_have_attribute("src", first_cover)
     saved = json.loads((seeded_playlist / "playlist.json").read_text())
     assert saved["songs"][-1]["netease_id"] == "12345"
@@ -598,7 +622,7 @@ def test_create_duplicate_and_switch_video_projects(browser_page, seeded_playlis
     project_key = page.get_by_role("button", name="切换与管理项目", exact=True)
     dialog = page.get_by_role("dialog", name="PROJECTS", exact=True)
     theme = page.get_by_test_id("theme-toggle")
-    for panel_color in ("rgb(235, 233, 225)", "rgb(20, 22, 26)"):
+    for panel_color in ("rgb(235, 233, 226)", "rgb(20, 22, 26)"):
         project_key.click()
         expect(dialog).to_have_css("background-color", panel_color)
         expect(dialog.get_by_role("button", name="关闭", exact=True)).to_be_visible()
@@ -1002,7 +1026,7 @@ def test_tactile_buttons_recess_when_pressed(browser_page):
             palette.style.backgroundColor = 'var(--selection-signal)';
             tab.append(palette);
             const expected = getComputedStyle(palette);
-            const color = theme === 'light' ? 'rgb(26, 26, 26)' : expected.color;
+            const color = theme === 'light' ? 'rgb(34, 38, 51)' : expected.color;
             const matches = style.backgroundColor === color &&
                 light.backgroundColor === expected.backgroundColor;
             palette.remove();
@@ -1181,7 +1205,7 @@ def test_workstation_moves_without_a_toggle(browser_page):
     handle.press("Home")
     centered = shell.bounding_box()
     assert centered["x"] == pytest.approx(12, abs=1)
-    assert centered["y"] == pytest.approx(34, abs=1)
+    assert centered["y"] == pytest.approx(64, abs=1)
     runtime.assert_clean()
 
 
@@ -1234,8 +1258,8 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         page.keyboard.press("Tab")
         expect(page.locator(".shell :focus-visible")).to_have_css("outline-color", "rgb(232, 232, 232)")
     else:
-        expect(shell).to_have_css("background-color", "rgb(238, 238, 236)")
-        expect(page.locator(".project-selector.workbench-island")).to_have_css("background-color", "rgb(235, 233, 225)")
+        expect(shell).to_have_css("background-color", "rgb(235, 233, 226)")
+        expect(page.locator(".project-selector.workbench-island")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
         page.get_by_test_id("tab-trim").click()
         copy_panel = page.get_by_test_id("reason-panel")
         copy_color = copy_panel.evaluate("el => getComputedStyle(el).backgroundColor")
@@ -1267,7 +1291,7 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
             });
         }""")
         assert shell.evaluate("el => getComputedStyle(el).backgroundImage.includes('data:image/png;base64,')")
-        expect(surface).to_have_css("background-color", "rgb(209, 210, 212)")
+        expect(surface).to_have_css("background-color", "rgb(21, 23, 27)")
         assert surface.evaluate("""el => {
           const shell = document.querySelector('.shell');
           return getComputedStyle(el).backgroundImage.includes('radial-gradient') &&
@@ -1333,10 +1357,10 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         assert "30% 30%" in lamp
         surface_image = shell.evaluate("el => getComputedStyle(el).backgroundImage")
         page.get_by_test_id("tab-trim").click()
-        expect(play).to_have_css("box-shadow", re.compile(r" 3px 5px 6px"))
+        expect(play).to_have_css("box-shadow", re.compile(r" 2px 3px 5px -2px"))
         expect(editor).to_have_css("box-shadow", re.compile(r" 2px 2px 3px .*inset"))
         html.evaluate("el => el.style.setProperty('--lx', '-1')")
-        expect(play).to_have_css("box-shadow", re.compile(r" -3px 5px 6px"))
+        expect(play).to_have_css("box-shadow", re.compile(r" -2px 3px 5px -2px"))
         expect(editor).to_have_css("box-shadow", re.compile(r" -2px 2px 3px .*inset"))
         assert shell.evaluate("el => getComputedStyle(el).boxShadow.includes('-10px 14px 22px')")
         page.get_by_test_id("tab-trim").click()
@@ -1377,7 +1401,7 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         assert panels.count() >= minimum
         assert panels.evaluate_all("""(panels, light) => panels.every(panel => {
           const { backgroundColor, backgroundImage } = getComputedStyle(panel);
-          return light ? backgroundColor === 'rgb(230, 230, 228)' &&
+          return light ? backgroundColor === 'rgb(236, 234, 228)' &&
             backgroundImage.includes('data:image/png;base64,') :
             !backgroundImage.includes('data:image/png;base64,');
         })""", theme == "light")
@@ -1387,7 +1411,7 @@ def test_workbench_backdrop_tracks_chassis_position(browser_page, theme):
         assert fields.evaluate_all("""(fields, light) => fields.every(field => {
           const style = getComputedStyle(field);
           const textured = style.backgroundImage.includes('data:image/png;base64,');
-          return light ? textured && style.backgroundColor === 'rgb(239, 239, 237)' &&
+          return light ? textured && style.backgroundColor === 'rgb(245, 244, 239)' &&
             style.boxShadow.includes('2px 2px 3px') : !textured;
         })""", theme == "light")
         _maybe_shot(page, f"workbench-{theme}-{tab}")
@@ -1496,8 +1520,8 @@ def test_3d_workstation_disables_sequence_preview_backdrop_blur(browser_page, se
     _goto_studio(page, url)
     page.get_by_role("tab", name="Sequence Edit").click()
     page.get_by_test_id("rack-intro").click()
-    intro_blur = page.locator('.sequence-monitor .screen-stage [style*="backdrop-filter: blur(32px)"]')
-    expect(intro_blur).to_have_css("backdrop-filter", "blur(32px)")
+    intro_blur = page.locator('.sequence-monitor .screen-stage [style*="backdrop-filter: blur(18px)"]')
+    expect(intro_blur).to_have_css("backdrop-filter", "blur(18px)")
 
     mode = page.get_by_test_id("workstation-view-switch")
     companion = page.get_by_test_id("fx-companion")
@@ -1508,7 +1532,7 @@ def test_3d_workstation_disables_sequence_preview_backdrop_blur(browser_page, se
     expect(intro_blur).to_have_css("backdrop-filter", "none")
     mode.click()
     expect(companion).to_be_visible()
-    expect(intro_blur).to_have_css("backdrop-filter", "blur(32px)")
+    expect(intro_blur).to_have_css("backdrop-filter", "blur(18px)")
     runtime.assert_clean()
 
 
@@ -1610,10 +1634,10 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
             return matrix.m14 === 0 && matrix.m24 === 0;
         }""")
         start_x = 800
-        page.mouse.move(start_x, 30)
+        page.mouse.move(start_x, 75)
         page.mouse.down()
         expect(shell).to_have_css("clip-path", "inset(-40px)")
-        page.mouse.move(start_x + direction * 440, 30, steps=4)
+        page.mouse.move(start_x + direction * 440, 75, steps=4)
         page.wait_for_function("""() => {
             const shell = document.querySelector('.shell');
             return shell.getBoundingClientRect().width < 50;
@@ -1624,11 +1648,11 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
             shot("side-front")
         elif theme == "dark":
             shot("side-ports")
-        page.mouse.move(start_x + direction * 460, 30)
+        page.mouse.move(start_x + direction * 460, 75)
         expect(shell).to_have_attribute("data-workstation-backside", "")
         if direction == 1:
             shot("side-back")
-        page.mouse.move(start_x + direction * 440, 30)
+        page.mouse.move(start_x + direction * 440, 75)
         expect(shell).to_be_visible()
         page.mouse.up()
         page.get_by_test_id("workstation-front").click()
@@ -1700,14 +1724,19 @@ def test_3d_workstation_orbits_and_edits_the_existing_project(browser_page, seed
     console_toggle.click()
     console = page.get_by_role("region", name="Task logs")
     expect(console).to_be_visible()
-    expect(canvas).to_have_css("clip-path", re.compile(r"^polygon\(evenodd,"))
+    # Logs now live in the top controls outside the projected workstation.
+    assert console.evaluate("el => !!el.closest('.workbench-top-controls') && !el.closest('.shell')")
+    expect(canvas).to_have_css("clip-path", "none")
     close_logs = console.get_by_role("button", name="关闭日志抽屉")
     expect(close_logs).not_to_have_attribute("data-3d-keycap", "")
     shot("logs")
-    page.mouse.click(*point(close_logs))
+    close_logs.click()
     expect(console).to_be_hidden()
     expect(canvas).to_have_css("clip-path", "none")
-
+    page.wait_for_function("""() => {
+        const island = document.querySelector('.workbench-top-controls');
+        return island.offsetHeight < 64 && !island.getAnimations().length;
+    }""")
     page.mouse.click(*point(page.get_by_test_id("tab-trim")))
 
     paused_at = video.evaluate("el => el.currentTime")
@@ -2048,7 +2077,7 @@ def test_multiclip_fx_overrides_stay_independent(browser_page, seeded_playlist):
         const terrain = element.parentElement.querySelector('[data-testid="spectrum-terrain"]');
         return Boolean(terrain?.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
     }""")
-    expect(cover).to_have_attribute("style", re.compile(r"perspective\(1200px\).*scale\(1\.0(?!000\))"))
+    expect(cover).to_have_attribute("style", re.compile(r"perspective\(1200px\).*rotateY\(-?[1-9][\d.]*deg\).*scale\(1(?:\.\d+)?\)"))
     page.get_by_test_id("clip-pill-0").click()
     expect(in_readout).to_have_text("0:01.0")
     expect(out_readout).to_have_text("0:04.5")
@@ -2178,7 +2207,7 @@ def test_stage_fx_status_tags_use_the_current_theme_material(browser_page, seede
     page.get_by_test_id("tab-stage").click()
     tags = [page.get_by_text(label, exact=True) for label in ("CUSTOM", "1 ACTIVE")]
     for tag in tags:
-        expect(tag).to_have_css("background-color", "rgb(241, 223, 211)")
+        expect(tag).to_have_css("background-color", "rgb(240, 223, 213)")
         expect(tag).to_have_css("background-image", re.compile(r"^url\("))
     page.get_by_test_id("theme-toggle").click()
     for tag in tags:
@@ -2202,11 +2231,12 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     save_playlist(playlist, path)
 
     page, url, runtime = browser_page
-    page.set_viewport_size({"width": 1700, "height": 1000})
+    page.set_viewport_size({"width": 2048, "height": 1000})
     _goto_studio(page, url)
     lab = page.get_by_test_id("fx-companion")
     shell = page.locator(".shell")
-    assert lab.bounding_box()["x"] >= shell.bounding_box()["x"] + shell.bounding_box()["width"]
+    _pin_dock(page, "fx")
+    assert lab.bounding_box()["x"] + lab.bounding_box()["width"] <= 2048
     resizer = lab.get_by_test_id("fx-companion-resizer")
     width_before = lab.bounding_box()["width"]
     rbox = resizer.bounding_box()
@@ -2219,33 +2249,33 @@ def test_fx_companion_keeps_live_drafts_and_applies_presets(browser_page, seeded
     assert lab.bounding_box()["width"] == pytest.approx(width_before, abs=4)
     toggle = page.get_by_test_id("fx-companion-toggle")
     toggle.click()
-    expect(lab).to_be_hidden()
+    expect(page.get_by_test_id("fx-edge-dock")).to_have_attribute("data-open", "false")
     page.wait_for_function("""() => {
       const shell = document.querySelector('.shell').getBoundingClientRect();
       const surface = document.querySelector('.workbench-surface');
       return Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-left')) - shell.left) < 1
         && Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-width')) - shell.width) < 1;
     }""", timeout=3000)
-    toggle.click()
+    _pin_dock(page, "fx")
     expect(lab).to_be_visible()
     drag_handle = lab.get_by_test_id("fx-companion-drag-handle")
     before_pos = lab.bounding_box()
     hbox = drag_handle.bounding_box()
     page.mouse.move(hbox["x"] + hbox["width"] / 2, hbox["y"] + hbox["height"] / 2)
     page.mouse.down()
-    page.mouse.move(hbox["x"] + hbox["width"] / 2 - 48, hbox["y"] + hbox["height"] / 2 + 28, steps=4)
+    page.mouse.move(hbox["x"] + hbox["width"] / 2 - 48, hbox["y"] + hbox["height"] / 2 - 28, steps=4)
     page.mouse.up()
     moved_pos = lab.bounding_box()
     assert moved_pos["x"] < before_pos["x"] - 30
-    assert moved_pos["y"] > before_pos["y"] + 15
+    assert moved_pos["y"] < before_pos["y"] - 15
     drag_handle.dblclick()
     reset_pos = lab.bounding_box()
     assert reset_pos["x"] == pytest.approx(before_pos["x"], abs=4)
     assert reset_pos["y"] == pytest.approx(before_pos["y"], abs=4)
     page.set_viewport_size({"width": 1024, "height": 800})
-    assert lab.bounding_box()["y"] >= shell.bounding_box()["y"] + shell.bounding_box()["height"]
+    assert 0 <= lab.bounding_box()["x"] < 1024 - lab.bounding_box()["width"]
     assert page.locator(".fx-workbench").evaluate("el => el.scrollWidth === el.clientWidth")
-    page.set_viewport_size({"width": 1700, "height": 1000})
+    page.set_viewport_size({"width": 2048, "height": 1000})
     cover_x = lab.get_by_test_id("fx-param-cover_x")
     cover = page.get_by_test_id("audio-stage-cover")
     play = page.get_by_test_id("transport-play")
@@ -2460,7 +2490,7 @@ def test_fx_preview_cyber_spectrum_responds_to_different_frequency_bands(browser
     _goto_studio(page, url)
     page.get_by_test_id("tab-stage").click()
     _fx_modifier(page, "cyber_hud").click()
-    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
+    expect(page.get_by_test_id("audio-stage-cover")).to_be_visible()
     page.get_by_test_id("monitor-stage").focus()
     page.keyboard.press("Shift+ArrowLeft")
     _expect_contains(page.locator(".monitor-playhead"), "0:01.0")
@@ -2602,31 +2632,36 @@ def test_song_without_mv_plays_on_the_fluid_backdrop(browser_page, seeded_playli
     page.get_by_test_id("tab-stage").click()
 
     readout = page.get_by_test_id("fx-visual-select-readout")
-    expect(readout).to_have_attribute("data-value", "fluid")
+    expect(readout).to_have_attribute("data-value", "cover")
     readout.click()
     menu = page.get_by_role("menu", name="VISUAL STAGE")
     expect(menu.get_by_role("menuitemradio")).to_have_count(3)
     expect(menu.get_by_role("menuitemradio", name="MV", exact=True)).to_have_count(0)
     page.keyboard.press("Escape")
-    expect(_fx_modifier(page, "float_3d")).to_be_disabled()
-    expect(_fx_modifier(page, "beat_pulse")).to_be_disabled()
+    expect(_fx_modifier(page, "float_3d")).to_be_enabled()
+    expect(_fx_modifier(page, "beat_pulse")).to_be_enabled()
 
     lab = page.get_by_test_id("fx-companion")
+    expect(lab.get_by_test_id("fx-card-cover")).to_be_visible()
     expect(lab.get_by_test_id("fx-card-fluid")).to_be_visible()
-    expect(lab.get_by_test_id("fx-card-cover")).to_have_count(0)
-    lab.get_by_test_id("fx-param-fluid_saturation").press("Home")
-    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
-    expect(page.get_by_test_id("audio-stage-cover")).to_have_count(0)
-
-    lab.get_by_test_id("fx-companion-effect-readout").click()
-    lab.get_by_role("menuitemradio", name="封面", exact=True).click()
-    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
-    expect(page.get_by_test_id("audio-stage-cover")).to_be_visible()
     expect(lab.get_by_test_id("fx-param-bg_blur")).to_have_count(0)
+    lab.get_by_test_id("fx-param-fluid_saturation").press("Home")
+    expect(page.get_by_test_id("audio-stage-cover")).to_be_visible()
+    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
+
+    # Switching background source to static cover swaps out the fluid backdrop
     lab.get_by_test_id("fx-bg-source-1").click()
     expect(page.get_by_test_id("audio-stage-cover-backdrop")).to_be_visible()
     expect(page.get_by_test_id("fluid-backdrop")).to_have_count(0)
     expect(lab.get_by_test_id("fx-param-bg_blur")).to_be_visible()
+
+    # Explicitly choosing fluid stage hides the foreground cover
+    lab.get_by_test_id("fx-companion-effect-readout").click()
+    lab.get_by_role("menuitemradio", name="流体背景", exact=True).click()
+    expect(lab.get_by_test_id("fx-card-fluid")).to_be_visible()
+    expect(lab.get_by_test_id("fx-card-cover")).to_have_count(0)
+    expect(page.get_by_test_id("fluid-backdrop")).to_be_visible()
+    expect(page.get_by_test_id("audio-stage-cover")).to_have_count(0)
     runtime.assert_clean()
 
 
@@ -2975,7 +3010,11 @@ def test_monitor_multiclip_lyrics_sync_and_manual_copy(browser_page, seeded_play
     page.wait_for_timeout(60)
     page.get_by_test_id("timing-row-1").get_by_role("button", name="打点到当前播放位置").click()
 
-    page.get_by_test_id("topbar-save-btn").click()
+    # Let the playlist-changed event finish its GET before navigating away.
+    with page.expect_request_finished(
+        lambda req: req.url == f"{url}/api/playlist" and req.method == "GET", timeout=5000
+    ):
+        page.get_by_test_id("topbar-save-btn").click()
     page.wait_for_function(
         "() => document.querySelector('[data-testid=\"print-save\"]')?.getAttribute('data-save-state') === 'saved'",
         timeout=5000,
@@ -3182,7 +3221,8 @@ def test_source_can_synthesize_cover_video_without_a_preview(browser_page, seede
     expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
 
     page.get_by_test_id("source-mode-local").click()
-    page.get_by_test_id("local-upload-input").set_input_files(str(FIXTURE_MEDIA_DIR / "color-video.mp4"))
+    with page.expect_response(lambda r: "/api/upload_media/0" in r.url and r.ok):
+        page.get_by_test_id("local-upload-input").set_input_files(str(FIXTURE_MEDIA_DIR / "color-video.mp4"))
     expect(page.get_by_test_id("source-media-status")).to_contain_text("_local.mp4")
     expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "saved")
 
@@ -3512,6 +3552,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         timeout=5000,
     )
 
+    _dismiss_island_notice(page)
     page.get_by_test_id("batch-menu-btn").click()
     menu = page.get_by_test_id("batch-menu-panel")
     menu.wait_for(state="visible", timeout=3000)
@@ -3523,7 +3564,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         assert field.evaluate("""el => {
           const style = getComputedStyle(el);
           return style.backgroundImage.includes('data:image/png;base64,') &&
-            style.backgroundColor === 'rgb(239, 239, 237)' &&
+            style.backgroundColor === 'rgb(245, 244, 239)' &&
             style.boxShadow.includes('2px 2px 3px');
         }""")
     for name in ("每个歌单建成独立项目", "追加到现有列表"):
@@ -3580,6 +3621,7 @@ def test_source_matrix_stage_fx_modals_and_escape(browser_page, seeded_playlist)
         "() => (document.querySelector('[data-testid=\"console-drawer\"]')?.innerText || '').includes('E2E console test log')",
         timeout=6000,
     )
+    page.get_by_test_id("console-clear-btn").click(trial=True)
     _assert_no_layout_overflow(page, required_testids=("console-drawer", "console-clear-btn"))
     _maybe_shot(page, "day_console_drawer")
     with page.expect_response(
@@ -3789,14 +3831,21 @@ def test_save_failure_preservation_and_retry_flows(browser_page, seeded_playlist
             lambda r: "/api/playlist" in r.url and r.request.method == "POST" and r.status == 500
         ):
             page.get_by_test_id("topbar-save-btn").click()
-        page.get_by_test_id("toast-notice").wait_for(state="visible", timeout=5000)
+        # The preceding success toast stays mounted during the island transition.
+        page.wait_for_function("""() => {
+          const layer = document.querySelector('.island-toast-layer[data-active="true"]');
+          return layer?.textContent.includes('disk full: XXX') &&
+            !layer.getAnimations().length && !layer.closest('.workbench-top-controls').getAnimations().length;
+        }""", timeout=5000)
         assert workspace.bounding_box() == workspace_before
+        page.get_by_test_id("save-retry-btn").click(trial=True)
         toast_box_1440 = page.get_by_test_id("toast-notice").bounding_box()
         assert toast_box_1440 is not None and toast_box_1440["height"] <= 76, toast_box_1440
         _assert_no_layout_overflow(page, required_testids=("toast-notice", "save-retry-btn", "topbar-save-btn"))
 
         page.set_viewport_size({"width": 900, "height": 700})
         page.wait_for_timeout(120)
+        page.get_by_test_id("save-retry-btn").click(trial=True)
         toast_box_900 = page.get_by_test_id("toast-notice").bounding_box()
         assert toast_box_900 is not None and toast_box_900["height"] <= 64, toast_box_900
         _assert_no_layout_overflow(page, required_testids=("toast-notice", "save-retry-btn"))
@@ -3860,6 +3909,8 @@ def test_narrow_topbar_keeps_project_and_output_controls_separate(browser_page):
     name.fill("很长的曲目合辑名称 · A long sequence name")
     name.press("Enter")
     page.get_by_test_id("print-save").wait_for()
+    page.wait_for_function("""() => document.querySelector('[data-testid="print-save"]')?.dataset.saveState === "saved" """)
+    _dismiss_island_notice(page)
     console = page.get_by_role("region", name="Task logs")
     for theme in ("light", "dark"):
         assert page.locator("html").get_attribute("data-theme") == theme
@@ -3877,6 +3928,10 @@ def test_narrow_topbar_keeps_project_and_output_controls_separate(browser_page):
         export.click(trial=True)
         page.get_by_test_id("console-toggle-btn").click()
         console.wait_for()
+        page.wait_for_function("""() => {
+          const logs = document.querySelector('.task-console');
+          return logs && !logs.getAnimations().length && !logs.closest('.workbench-top-controls').getAnimations().length;
+        }""", timeout=5000)
         assert console.bounding_box()["y"] >= export.bounding_box()["y"] + export.bounding_box()["height"]
         export.click(trial=True)
         page.keyboard.press("Escape")
@@ -4006,7 +4061,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
     console = page.get_by_role("region", name="Task logs")
     console.wait_for(state="visible")
     assert workspace.bounding_box() == pytest.approx(workspace_bounds, abs=1)
-    assert console.bounding_box()["y"] >= workspace_bounds["y"]
+    assert console.bounding_box()["y"] >= page.get_by_test_id("console-toggle-btn").bounding_box()["y"]
     assert page.get_by_test_id("print-export").get_attribute("data-active") == "true"
     tasks.set_progress(progress_percent=75)
     tasks.log("Rendered 75%")
@@ -4053,7 +4108,7 @@ def test_studio_export_cancel_controlled_api_flows(browser_page):
     assert page.get_by_test_id("toast-notice").is_visible()
     assert page.get_by_test_id("toast-notice").locator("..").evaluate(
         "el => getComputedStyle(el).position"
-    ) == "static"
+    ) == "absolute"
     runtime.assert_clean()
 
 
@@ -4234,8 +4289,10 @@ def test_multi_viewport_layout_and_long_log_operability(browser_page):
         )
 
         page.get_by_test_id("rack-song-0").click()
+        _dismiss_island_notice(page)
         page.get_by_test_id("console-toggle-btn").click()
         page.get_by_test_id("console-drawer").wait_for(state="visible", timeout=3000)
+        page.get_by_test_id("console-clear-btn").click(trial=True)
         _assert_no_layout_overflow(
             page,
             required_testids=("console-drawer", "console-clear-btn"),
@@ -4382,6 +4439,7 @@ def test_bili_cancel_race_and_netease_audio_modal_toast(browser_page, monkeypatc
             audio_modal.get_by_role("button", name="保存音源配置", exact=True).click()
         toast = page.get_by_test_id("toast-notice")
         toast.wait_for(state="visible", timeout=5000)
+        toast.locator('button[aria-label="关闭提示"]').click(trial=True)
         hit_check = page.evaluate(
             """() => {
               const t = document.querySelector('[data-testid="toast-notice"]');
@@ -5166,7 +5224,7 @@ def test_monitor_headers_align_with_inspector_in_both_edit_modes(browser_page):
     for tab in ("trim", "source", "stage"):
         page.get_by_test_id(f"tab-{tab}").click()
         right = page.locator(".track-panel-tabs")
-        assert vertical_center(monitor.bounding_box()) == pytest.approx(vertical_center(right.bounding_box()), abs=2)
+        assert monitor.bounding_box()["y"] == pytest.approx(right.bounding_box()["y"] + right.bounding_box()["height"] + 9.5, abs=2)
     stage = page.locator(".track-inspector .stage-layout")
     assert stage.locator(".meta-col").bounding_box()["width"] == pytest.approx(stage.bounding_box()["width"], abs=1)
     row = page.get_by_test_id("tape-scrubber").locator(".transport-row")
@@ -5182,7 +5240,7 @@ def test_monitor_headers_align_with_inspector_in_both_edit_modes(browser_page):
     sequence = page.locator(".sequence-monitor .screen-stage")
     sequence.wait_for()
     right = page.locator(".sequence-inspector-tabs")
-    assert vertical_center(monitor.bounding_box()) == pytest.approx(vertical_center(right.bounding_box()), abs=2)
+    assert monitor.bounding_box()["y"] == pytest.approx(right.bounding_box()["y"] + right.bounding_box()["height"] + 9.5, abs=2)
     assert sequence.bounding_box()["height"] > 160
     runtime.assert_clean()
 
@@ -5283,11 +5341,11 @@ def test_sequence_editor_edits_copy_for_rack_selection(browser_page, seeded_play
     clip = inspector.get_by_test_id("selected-sequence-clip")
     _expect_contains(clip, "Song A")
     assert clip.locator("dt").all_text_contents() == ["Sequence", "Source"]
-    inspector.get_by_test_id("sequence-tab-stage").click()
+    page.get_by_test_id("sequence-tab-stage").click()
     assert inspector.get_by_test_id("fx-rack").is_visible()
-    inspector.get_by_test_id("sequence-tab-cue").click()
+    page.get_by_test_id("sequence-tab-cue").click()
     assert inspector.get_by_test_id("cue-view").is_visible()
-    inspector.get_by_test_id("sequence-tab-clip").click()
+    page.get_by_test_id("sequence-tab-clip").click()
     editor.wait_for()
     page.get_by_test_id("meter-strip").wait_for()
     playhead = page.get_by_role("slider", name="Sequence playhead")
@@ -5602,31 +5660,31 @@ def test_hud_companion_tri_deck_and_live_preview(browser_page, seeded_playlist):
     path = seeded_playlist / "playlist.json"
 
     page, url, runtime = browser_page
-    page.set_viewport_size({"width": 1860, "height": 1000})
+    page.set_viewport_size({"width": 2048, "height": 1000})
     _goto_studio(page, url)
 
     hud = page.get_by_test_id("hud-companion")
     fx = page.get_by_test_id("fx-companion")
     shell = page.locator(".shell")
 
-    expect(hud).to_be_visible()
-    expect(fx).to_be_visible()
+    _pin_dock(page, "hud")
+    _pin_dock(page, "fx")
     hud_box = hud.bounding_box()
     shell_box = shell.bounding_box()
     fx_box = fx.bounding_box()
-    assert hud_box["x"] + hud_box["width"] <= shell_box["x"] + 1
-    assert fx_box["x"] >= shell_box["x"] + shell_box["width"] - 1
+    assert 0 <= hud_box["x"] < shell_box["x"]
+    assert shell_box["x"] + shell_box["width"] < fx_box["x"] + fx_box["width"] <= 2048
 
     hud_toggle = page.get_by_test_id("hud-companion-toggle")
     hud_toggle.click()
-    expect(hud).to_be_hidden()
+    expect(page.get_by_test_id("hud-edge-dock")).to_have_attribute("data-open", "false")
     page.wait_for_function("""() => {
       const shell = document.querySelector('.shell').getBoundingClientRect();
       const surface = document.querySelector('.workbench-surface');
       return Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-left')) - shell.left) < 1
         && Math.abs(parseFloat(surface.style.getPropertyValue('--workbench-case-width')) - shell.width) < 1;
     }""", timeout=3000)
-    hud_toggle.click()
+    _pin_dock(page, "hud")
     expect(hud).to_be_visible()
 
     page.get_by_role("button", name="切换到 FX 特效预览").click()
@@ -5730,7 +5788,9 @@ def test_lyric_glow_transition_can_be_selected_and_timed_in_fx_companion(browser
     from playwright.sync_api import expect
 
     page, url, runtime = browser_page
+    page.set_viewport_size({"width": 2048, "height": 1000})
     _goto_studio(page, url)
+    _pin_dock(page, "fx")
     page.get_by_test_id("rack-song-0").click()
     page.get_by_test_id("tab-cue").click()
     _select_fx_preset(page, "fx-transition-select", "lyric_glow")
@@ -5891,8 +5951,9 @@ def test_cover_mv_backdrop_and_visual_stage_save(browser_page, seeded_playlist):
     save_playlist(playlist, path)
 
     page, url, runtime = browser_page
-    page.set_viewport_size({"width": 1700, "height": 1000})
+    page.set_viewport_size({"width": 2048, "height": 1000})
     _goto_studio(page, url)
+    _pin_dock(page, "fx")
 
     page.get_by_test_id("tab-stage").click()
     readout = page.get_by_test_id("fx-visual-select-readout")
@@ -6002,7 +6063,10 @@ def test_metadata_save_commits_visual_transition_fx_and_hud_drafts(browser_page,
     from playwright.sync_api import expect
 
     page, url, runtime = browser_page
+    page.set_viewport_size({"width": 2048, "height": 1000})
     _goto_studio(page, url)
+    _pin_dock(page, "hud")
+    _pin_dock(page, "fx")
     page.get_by_test_id("tab-cue").click()
     hud = page.get_by_test_id("hud-companion")
     fx = page.get_by_test_id("fx-companion")
@@ -6065,7 +6129,9 @@ def test_multiclip_explicit_fx_scope_switch_and_reset(browser_page, seeded_playl
 
     _seed_sync_lyrics_media(seeded_playlist)
     page, url, runtime = browser_page
+    page.set_viewport_size({"width": 2048, "height": 1000})
     _goto_studio(page, url)
+    _pin_dock(page, "fx")
 
     page.get_by_test_id("tab-stage").click()
     # Single clip: scope bar is hidden
@@ -6207,8 +6273,10 @@ def test_companion_undo_redo_covers_fx_hud_drafts_apply_and_intro(browser_page, 
     mod = "Meta" if sys.platform == "darwin" else "Control"
 
     page, url, runtime = browser_page
-    page.set_viewport_size({"width": 1860, "height": 1000})
+    page.set_viewport_size({"width": 2048, "height": 1000})
     _goto_studio(page, url)
+    _pin_dock(page, "hud")
+    _pin_dock(page, "fx")
 
     fx = page.get_by_test_id("fx-companion")
     hud = page.get_by_test_id("hud-companion")
@@ -6341,12 +6409,12 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
     toggle = page.get_by_test_id("sequence-track-lanes-toggle")
     track = page.get_by_test_id("sequence-tape-track")
 
-    # Default view is 1T with waveform + ruler; switching 1T -> 2T keeps identical 44px height (matching Track Edit, zero layout jump)
+    # Default view is 1T with waveform + ruler; switching 1T -> 2T keeps identical 60px height (16px ruler + 44px body, matching Track Edit)
     expect(toggle).to_have_attribute("data-lanes", "1T")
     expect(page.get_by_test_id("sequence-timeline-ruler")).to_be_visible()
     expect(page.get_by_test_id("sequence-dual-lanes")).to_be_hidden()
     h_1t = track.bounding_box()["height"]
-    assert 43 <= h_1t <= 45, f"Expected 44px unified NLE height matching Track Edit, got {h_1t}px"
+    assert 59 <= h_1t <= 61, f"Expected 60px unified NLE height (16px ruler + 44px body), got {h_1t}px"
 
     toggle.click()
     expect(toggle).to_have_attribute("data-lanes", "2T")
@@ -6490,3 +6558,123 @@ def test_sequence_dual_track_overlap_toggle_drag_persist_and_replay(browser_page
 
 
 
+
+
+def test_ai_order_preserves_selected_song_and_search_query(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    page.route("**/api/candidates?*", lambda route: route.fulfill(json={"candidates": []}))
+    _goto_studio(page, url)
+    playlist = page.request.get(f"{url}/api/playlist").json()
+    ids = [song["song_id"] for song in playlist["songs"]]
+    assert len(ids) == 2
+    suggestion = {
+        "project_id": playlist.get("project_id") or "default",
+        "base_order": ids,
+        "ordered_ids": ids[::-1],
+        "ordered_indices": [1, 0],
+        "rationale": "test suggestion",
+        "transitions": [],
+        "engine": "mock",
+        "status": "ok",
+    }
+    page.route("**/api/agent/suggest_order", lambda route: route.fulfill(json=suggestion))
+    page.get_by_test_id("tab-source").click()
+    query = page.get_by_test_id("cand-search-input")
+    query.fill("custom query for A")
+
+    def open_order():
+        page.get_by_test_id("batch-menu-btn").click()
+        page.get_by_test_id("batch-ai-order-btn").click()
+
+    open_order()
+    apply = page.get_by_test_id("playlist-order-apply-btn")
+    apply.click()
+    expect(page.get_by_test_id("modal-playlist-order")).to_be_hidden()
+    expect(query).to_have_value("custom query for A")
+    saved = page.request.get(f"{url}/api/playlist").json()
+    assert [song["song_id"] for song in saved["songs"]] == ids[::-1]
+    _dismiss_island_notice(page)
+    open_order()
+    expect(page.get_by_test_id("modal-playlist-order")).to_contain_text("歌单已经变化")
+    expect(apply).to_be_disabled()
+    runtime.assert_clean()
+
+
+def test_project_switch_waits_for_save_and_restores_each_workspace(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _goto_studio(page, url)
+    project_key = page.get_by_test_id("project-key")
+    project_name = page.get_by_test_id("project-display")
+    original = project_name.inner_text()
+    page.get_by_test_id("rack-song-1").click()
+    page.get_by_test_id("tab-cue").click()
+    project_key.click()
+    page.get_by_role("button", name="新建项目", exact=True).click()
+    page.get_by_label("新项目名称", exact=True).fill("Working copy")
+    page.get_by_role("checkbox", name="复制当前歌单与剪辑参数").check()
+    page.get_by_role("button", name="创建项目", exact=True).click()
+    expect(project_name).to_have_text("Working copy")
+    expect(page.get_by_test_id("deck-title")).to_contain_text("Song A")
+    draft = page.get_by_test_id("reason-textarea")
+    draft.fill("Draft belongs to the copy")
+    expect(page.get_by_test_id("print-save")).to_have_attribute("data-save-state", "dirty")
+
+    activations = []
+    page.on("request", lambda req: activations.append(req.url) if req.url.endswith("/activate") else None)
+
+    def fail_save(route):
+        if route.request.method == "POST":
+            route.fulfill(status=500, json={"detail": "disk full"})
+        else:
+            route.continue_()
+
+    project_key.click()
+    switch = page.get_by_role("button", name="切换", exact=True)
+    page.route("**/api/playlist", fail_save)
+    with runtime.allow_http_error("/api/playlist", 500):
+        switch.click()
+        expect(page.get_by_role("dialog").get_by_role("alert")).to_contain_text("请先保存当前项目")
+    assert activations == []
+    expect(draft).to_have_value("Draft belongs to the copy")
+    page.unroute("**/api/playlist", fail_save)
+    switch.click()
+    expect(project_name).to_have_text(original)
+    expect(page.get_by_test_id("deck-title")).to_contain_text("Song B")
+    expect(page.get_by_role("tab", name="Entry & Cue", exact=True)).to_have_attribute("aria-selected", "true")
+    project_key.click()
+    switch.click()
+    expect(project_name).to_have_text("Working copy")
+    expect(draft).to_have_value("Draft belongs to the copy")
+    assert len(activations) == 2
+    runtime.assert_clean()
+
+
+def test_track_loop_returns_to_in_point_only_when_enabled(browser_page, seeded_playlist):
+    from playwright.sync_api import expect
+
+    page, url, runtime = browser_page
+    _seed_sync_lyrics_media(seeded_playlist)
+    path = seeded_playlist / "playlist.json"
+    playlist = json.loads(path.read_text(encoding="utf-8"))
+    playlist["songs"][0]["end"] = "0:03.0"
+    save_playlist(playlist, path)
+    _goto_studio(page, url)
+    page.wait_for_function('() => document.querySelector(\'[data-testid="monitor-video"]\')?.duration > 3.5')
+    video = page.get_by_test_id("monitor-video")
+    loop = page.get_by_test_id("transport-loop")
+    # Dispatch the same boundary twice while paused, independent of frame rate.
+    boundary = """el => {
+      el.currentTime = 3.5;
+      el.dispatchEvent(new Event('timeupdate'));
+      return el.currentTime;
+    }"""
+    expect(video).to_have_js_property("paused", True)
+    loop.click()
+    assert video.evaluate(boundary) == pytest.approx(1, abs=0.05)
+    loop.click()
+    assert video.evaluate(boundary) == pytest.approx(3.5, abs=0.05)
+    runtime.assert_clean()

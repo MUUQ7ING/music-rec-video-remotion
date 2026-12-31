@@ -1,6 +1,6 @@
 @layer components {
 .shell .full-edit.sequence-review {
-  --sequence-controls-space: 138px;
+  --sequence-controls-space: 154px;
 }
 
 .shell .sequence-review .sequence-monitor .monitor-module-header {
@@ -228,14 +228,14 @@
   color: var(--accent, var(--led-amber));
 }
 
-/* Unified 44px NLE timeline frame (matches Track Edit 44px scrubber-track): 12px ruler + 32px body */
+/* Unified 60px NLE timeline frame (shared by Track Edit, Sequence 1T, and Sequence 2T): 16px ruler + 44px track body */
 .sequence-nle {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
-  grid-template-rows: 12px 32px;
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
+  grid-template-rows: 16px 44px;
+  height: 60px;
+  min-height: 60px;
+  max-height: 60px;
   width: 100%;
   border-radius: var(--radius-sm, 6px);
   border: 0;
@@ -250,7 +250,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 6.5px;
+  font-size: 7px;
   font-weight: 700;
   letter-spacing: 0.03em;
   color: color-mix(in srgb, #9fb0ab 78%, transparent);
@@ -264,7 +264,7 @@
 .sequence-ruler {
   position: relative;
   width: 100%;
-  height: 12px;
+  height: 16px;
   background: #0c1211;
   border-top-right-radius: var(--radius-sm, 6px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
@@ -278,7 +278,7 @@
   position: absolute;
   inset-block: 0;
   width: 1px;
-  background: linear-gradient(to top, rgba(255, 255, 255, 0.28) 0 4px, transparent 4px);
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.28) 0 5px, transparent 5px);
   pointer-events: none;
 }
 
@@ -286,8 +286,8 @@
   position: absolute;
   top: 1px;
   left: 3px;
-  font-size: 7.5px;
-  line-height: 9px;
+  font-size: 8.5px;
+  line-height: 10px;
   color: rgba(203, 218, 213, 0.72);
   white-space: nowrap;
 }
@@ -295,9 +295,9 @@
 .sequence-playhead-cap {
   position: absolute;
   bottom: 0;
-  width: 7px;
-  height: 5px;
-  transform: translateX(-3px);
+  width: 9px;
+  height: 6px;
+  transform: translateX(-4px);
   background: #e1ffec;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   filter: drop-shadow(0 0 3px rgba(141, 227, 185, 0.75));
@@ -314,7 +314,7 @@
 .sequence-nle-gutter {
   display: flex;
   flex-direction: column;
-  height: 32px;
+  height: 44px;
   background: #0a0f0e;
   border-bottom-left-radius: var(--radius-sm, 6px);
   border-right: 1px solid rgba(255, 255, 255, 0.09);
@@ -327,7 +327,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 8px;
+  font-size: 8.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
   color: rgba(185, 202, 197, 0.72);
@@ -342,10 +342,10 @@
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.shell .sequence-review .sequence-tape-track.sequence-nle-body {
-  height: 32px;
-  min-height: 32px;
-  max-height: 32px;
+.shell .sequence-nle .scrubber-track.sequence-nle-body {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
   border: 0;
   border-radius: 0 0 var(--radius-sm, 6px) 0;
   box-shadow: none;
@@ -353,7 +353,7 @@
 }
 
 .shell .sequence-review .sequence-nle-body .sequence-tape-hint {
-  bottom: calc(100% + 16px);
+  bottom: calc(100% + 20px);
 }
 
 .shell .sequence-review .sequence-nle-body .scrubber-head {
@@ -368,6 +368,8 @@
   width: 100%;
   height: 100%;
   background: #0e1413;
+  cursor: ew-resize;
+  touch-action: none;
   overflow: hidden;
 }
 
@@ -386,15 +388,15 @@
 .sequence-lane-clip {
   position: absolute;
   z-index: 4;
-  inset-block: 1px;
-  border-radius: 2.5px;
+  inset-block: 1.5px;
+  border-radius: 3px;
   border: 1px solid color-mix(in srgb, #5eead4 46%, transparent);
   background: linear-gradient(180deg, color-mix(in srgb, #14b8a6 28%, #101b19), color-mix(in srgb, #0f766e 22%, #0c1413));
   box-sizing: border-box;
   overflow: hidden;
   display: flex;
   align-items: center;
-  padding: 0 5px;
+  padding: 0 6px;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -429,7 +431,7 @@
 .sequence-lane-clip-label {
   position: relative;
   z-index: 2;
-  font-size: 8.5px;
+  font-size: 9.5px;
   line-height: 1;
   font-weight: 600;
   color: rgba(244, 248, 247, 0.94);
@@ -730,6 +732,6 @@
     max-height: none;
   }
 
-  .shell .sequence-review .sequence-tape-track { height: 32px; }
+  .shell .sequence-review .sequence-tape-track { height: 44px; }
 }
 }

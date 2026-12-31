@@ -219,6 +219,7 @@ class SongClip(BaseModel):
 
     model_config = ConfigDict(extra="allow", allow_inf_nan=False)
 
+    clip_id: str | None = None
     start: str = "0:00"
     end: str = "0:30"
     reason: str = ""
@@ -228,6 +229,24 @@ class SongClip(BaseModel):
     visual_modifiers: list[str] | None = None
     visual_params: VisualParams | None = None
     overlays: list[ClipOverlay] | None = None
+    audio_overlap: float | None = Field(default=None, ge=0, le=30, allow_inf_nan=False)
+    audio_fade_in: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
+    audio_fade_out: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
+
+
+class MusicProfile(BaseModel):
+    """Structured AI music intelligence profile for a song."""
+
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+    genre: str = ""
+    subgenre: str = ""
+    mood: list[str] = Field(default_factory=list)
+    energy: int | None = Field(default=None, ge=1, le=10)
+    summary: str = ""
+    copy_draft: str = ""
+    recommended_stage: str | None = None
+    recommended_modifiers: list[str] = Field(default_factory=list)
 
 
 class PaletteConfig(BaseModel):
@@ -261,6 +280,7 @@ class SongItem(BaseModel):
     media_source: Literal["auto", "video_url", "netease_cover", "local"] = "auto"
     start: str = "0:00"
     end: str = "0:30"
+    main_clip_id: str | None = None  # Retain identity when a single clip is flattened.
     clips: list[SongClip] = Field(default_factory=list)
     file_path: str = ""
     media_by_source: dict[str, SourceMedia] | None = None
@@ -293,6 +313,7 @@ class SongItem(BaseModel):
     bpm: float | None = Field(default=None, ge=40, le=240, allow_inf_nan=False)
     beat_shift: float = Field(default=0.0, ge=-0.5, le=0.5, allow_inf_nan=False)
     palette: PaletteConfig | None = None
+    music_profile: MusicProfile | None = None
     # Dynamic shadow contrast (always white text + boosted dark shadow on bright backgrounds)
     shadow_boost: Literal["auto", "normal", "strong"] = "auto"
     detected_bright: dict = Field(default_factory=dict)
@@ -331,6 +352,19 @@ class PlaylistConfig(BaseModel):
                 counts[key] = sequence
                 song.song_id = song_id
             used.add(song.song_id)
+            # Legacy files must produce the same IDs on every read before first save.
+            reserved_clips = {clip.clip_id for clip in song.clips if clip.clip_id}
+            seen_clips = set()
+            for index, clip in enumerate(song.clips):
+                if not clip.clip_id or clip.clip_id in seen_clips:
+                    candidate = index
+                    while True:
+                        clip_id = uuid.uuid5(uuid.NAMESPACE_URL, f"{song.song_id}/clip/{candidate}").hex
+                        if clip_id not in reserved_clips and clip_id not in seen_clips:
+                            clip.clip_id = clip_id
+                            break
+                        candidate += 1
+                seen_clips.add(clip.clip_id)
         return self
 
 

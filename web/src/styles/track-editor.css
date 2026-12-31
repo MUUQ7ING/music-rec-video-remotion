@@ -37,6 +37,177 @@
   gap: 8px;
 }
 
+.monitor-candidate-embed {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.monitor-candidate-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.music-profile-strip {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-hair);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-well) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.music-profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.music-profile-analyze-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.music-profile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.music-profile-genre {
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--accent);
+}
+
+.music-profile-summary {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-dim);
+}
+
+.music-profile-empty {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-mute);
+}
+
+.reason-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stage-ai-recommend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border-hair));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.stage-ai-recommend-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlist-order-modal {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.playlist-order-loading {
+  padding: 24px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-dim);
+}
+
+.playlist-order-rationale {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-well) 65%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.playlist-order-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.playlist-order-row {
+  display: grid;
+  grid-template-columns: 24px 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-hair);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.playlist-order-pos {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.playlist-order-orig {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--ink-mute);
+}
+
+.playlist-order-song {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlist-order-artist {
+  color: var(--ink-dim);
+  font-weight: 400;
+}
+
+.playlist-order-note {
+  font-size: 10.5px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
 .shell .track-editor-grid .transport-row {
   display: flex;
   flex-wrap: wrap;

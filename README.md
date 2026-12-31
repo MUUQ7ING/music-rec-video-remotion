@@ -81,15 +81,16 @@ Windows 免安装版另外内置 Node、Remotion 渲染组件与无头浏览器�
 
 ### 2. Track Edit（单曲素材与剪辑）
 
-- **选曲与素材**：在左侧 **Track Rack** 选曲或拖拽排序；在 **素材** 栏绑定网易云 / QQ 音乐曲目、下载音频与歌词，在 B 站 / YouTube 检索候选视频，或点击 `✨` 触发 **MV Scout 智能寻片**（免下载合成多候选三帧导播监看总览图排除静态纯音频封面，既支持直接复用本机已登录的 **Codex / Gemini / Claude 订阅 CLI 免密钥调用**，也支持 OpenAI / Gemini / Ollama 兼容 API，并可一键执行「寻片 → 高清下载 → 歌词对齐 → 副歌高潮初剪」全单备料）。
-- **剪辑与节奏（Monitor）**：顶栏切换片段与 `FX` 预览/全屏；OLED 屏实时显示时间码、媒体响度与 `BPM · 调性`；下方波形带高潮标记、节拍网格及播控（播放 / 循环 / 缩放 / 强拍吸附 `🧲`，`IN / OUT` 支持滚轮或方向键精调）。
+- **选曲与素材**：在左侧 **Track Rack** 选曲或拖拽排序（曲目卡展示 `BPM · 调性` 并相对当前选曲高亮节奏/调性和谐度，`INTRO` 可切换全片序号正序/倒序）；在 **素材** 栏绑定网易云 / QQ 音乐曲目、下载音频与歌词，在 B 站 / YouTube 检索候选视频，或点击 `✨` 触发 **MV Scout 智能寻片**（免下载合成多候选三帧导播监看总览图排除静态纯音频封面，既支持直接复用本机已登录的 **Codex / Gemini / Claude 订阅 CLI 免密钥调用**，也支持 OpenAI / Gemini / Ollama 兼容 API，并可一键执行「寻片 → 高清下载 → 歌词对齐 → 副歌高潮初剪」全单备料）。
+- **剪辑与节奏（Monitor）**：顶栏切换片段与 `FX` 预览/全屏；OLED 屏实时显示时间码、媒体响度与 `BPM · 调性`；下方 `60px` NLE 时间轴（`16px` 顶部时间标尺 + `44px` 波形轨 + `18px` 轨道头）支持视频与纯音频音源（如网易云补充音轨）波形渲染、高潮标记、节拍网格及播控（播放 / 循环 / 缩放 / 强拍吸附 `🧲`，`IN / OUT` 支持滚轮或方向键精调）。
 - **歌词、文案与叠加**：在 **歌词** 栏抓取/导入并对齐双语歌词、编辑推荐文案；在 **叠加** 栏通过多轨关键帧时间轴叠加背景模糊分页文案、图片、GIF 与静音视频。
 - **画面、特效与衔接**：在 **画面** 栏按 `整曲 / 片段` 选择视觉舞台并开关修饰器（点 `⚙` 在 **FX 副机** 细调参数）；在 **Entry & Cue** 校准 BPM 与高潮片段，并配置画面转场、音乐混音、黑场、入场预警与淡入淡出。所有修改由顶栏 **SAVE** 或 `⌘/Ctrl + S` 保存。
 
 ### 3. Sequence Edit（整片编排与交接）
 
-- **修剪交接点**：在波形交界拖动出场出点或入场入点（聚焦手柄后方向键微调 1 帧，`Shift` + 方向键移动 0.5 秒），支持撤销与 **SAVE**。
-- **转场与对拍**：在 **Entry & Cue** 独立设置 **TRANSITION**（画面）与 **AUDIO MIX**（音乐），可在 `INTRO` 设置全局默认值；使用 `IN / OUT`、`SYNC IN / SYNC OUT` 或 `SYNC ALL` 对齐强拍，点击 `CUE` 试听交接，点击魔棒预渲染交接混音 WAV。
+- **NLE 时间轴与 `1T / 2T` 双轨**：与单曲剪辑共享同一套 `60px` NLE 时间轴外框（`16px` 顶部时间标尺 + `44px` 轨道主体 + `18px` 独立轨道头），切换零跳动。`1T` 模式显示 `44px` 单轨波形与交界修剪手柄（聚焦手柄后方向键微调 1 帧，`Shift` + 方向键移动 0.5 秒）；`2T` 模式切换为 `22px + 22px` 无波形 A/B 双轨，点击标尺拖动播放头，点击片段仅选曲，左右拖拽片段调整叠轨重叠（`audio_overlap`，拖动锁定时间比例并自动磁吸 `0s` / 播放头 / 上一曲强拍，按住 `Option / Alt` 临时关闭，聚焦按 `← / →` 微调 `0.1s`，双击清零）。
+- **片段边缘修剪、淡入淡出与重叠试听**：`2T` 模式下每个片段内置左右边缘 `IN / OUT` 修剪柄与顶部淡入淡出角点（水平拖拽调整 `audio_fade_in` / `audio_fade_out`，双击恢复默认自动交叉淡化）；点击重叠区时长标签（如 `1.2s`）自动跳到重叠前 `1.5s` 试听。
+- **转场与对拍**：在 **Entry & Cue** 独立设置 **TRANSITION**（画面）、**AUDIO MIX**（音乐）与 **OVERLAP**（叠轨重叠），可在 `INTRO` 设置全局默认值；使用 `IN / OUT`、`SYNC IN / SYNC OUT` 或 `SYNC ALL` 对齐强拍，点击 `CUE` 试听交接，点击魔棒预渲染非叠轨交接混音 WAV。所有修改支持撤销与 **SAVE**。
 
 ### 4. 视觉舞台与修饰器
 
@@ -137,7 +138,7 @@ Windows 免安装版另外内置 Node、Remotion 渲染组件与无头浏览器�
 .venv/bin/python scripts/export_types.py --check
 
 # 运行快速测试（后端 API、架构规则、类型同步、Remotion TS 检查，不含浏览器 E2E）
-.venv/bin/pytest -v -m "not slow" --ignore=tests/test_frontend_e2e.py
+.venv/bin/pytest -v -m "not slow" --ignore=tests/test_frontend_e2e.py -k "not test_audio_only_waveform_playback_and_trim_e2e"
 
 # 运行完整测试（含 Playwright E2E，可用 MRV_SCREENSHOT_DIR 输出截图）
 .venv/bin/pytest -v
@@ -150,4 +151,8 @@ Windows 免安装版另外内置 Node、Remotion 渲染组件与无头浏览器�
 
 音乐混音以后一首片段的起始帧为基准。画面揭开帧供画面效果、对拍和转场音效使用，音乐混音用独立的时长和包络。预渲染 WAV 和版本清单位于 `processed/audio_transitions/`，由 `backend/audio_transitions.py` 生成，`AudioTransitionLayer.tsx` 根据切点匹配并安排播放。
 
-浏览器可以提前下载 WAV，到混音起始帧才挂载音频，并在一次播放期间固定音源。Sequence 播放器在回拖时保持 Web Audio 时钟运行，避免恢复播放时媒体走在播放头前面。修改这一链路后，验证首播、播过交接后回拖、以及直接跳进混音中段后再播。对应浏览器测试为 `test_cached_audio_transition_keeps_time_on_first_play_and_replay`。画面揭开帧可用 `scripts/qa_junctions.py --dry-run` 核对。
+浏览器可以提前下载 WAV，到混音起始帧才挂载音频，并在一次播放期间固定音源。当后一首设置了 `audio_overlap > 0`（双轨叠轨）时，`backend/audio_transitions.py` 自动跳过该交接的 WAV 预渲染，由 Remotion 按 `audio_fade_out` / `audio_fade_in` 实时混音并在重叠中点切分画面。Sequence 播放器在回拖时保持 Web Audio 时钟运行，避免恢复播放时媒体走在播放头前面。修改这一链路后，验证首播、播过交接后回拖、以及直接跳进混音中段后再播。对应浏览器测试为 `test_cached_audio_transition_keeps_time_on_first_play_and_replay` 与 `test_sequence_dual_track_overlap_toggle_drag_persist_and_replay`。画面揭开帧可用 `scripts/qa_junctions.py --dry-run` 核对。
+
+### 本地 AI 配置与歌词隐私
+
+可参考 [agent_config.example.json](agent_config.example.json) 在本机配置模型。请勿提交包含密钥的 `agent_config.json`。曲风分析会向所选模型或 CLI 提供歌名、歌手、专辑、BPM、调性、是否有本地 MV 和最多 16 行歌词节选（含可用翻译）。启动服务前设置 `MRV_AI_INCLUDE_LYRICS=0` 可关闭曲风分析的歌词读取与传输。

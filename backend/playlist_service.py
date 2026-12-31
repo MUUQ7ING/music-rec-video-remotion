@@ -7,6 +7,7 @@ import os
 import re
 import stat
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -106,6 +107,8 @@ class PlaylistChanges(BaseModel):
     project_id: str = "default"
     fields: dict = Field(default_factory=dict)
     songs: dict[str, dict] = Field(default_factory=dict)
+    previous_fields: dict = Field(default_factory=dict)
+    previous_songs: dict[str, dict] = Field(default_factory=dict)
     previous_order: list[str] | None = None
     order: list[str] | None = None
 
@@ -159,6 +162,17 @@ def playlist_snapshot() -> dict:
     return data
 
 
+def _check_fields(current: dict, previous: dict, changes: dict, model) -> None:
+    if not previous:
+        return
+    # Compare normalized values (a client may omit optional nested defaults).
+    base = model.model_validate({**current, **previous}).model_dump()
+    desired = model.model_validate({**current, **changes}).model_dump()
+    for field in previous:
+        if current.get(field) != base.get(field) and current.get(field) != desired.get(field):
+            raise PlaylistConflict(f"字段 {field} 已在其他位置修改，本地编辑已保留，请核对后再保存")
+
+
 def apply_playlist_changes(current: dict, changes: PlaylistChanges) -> dict:
     songs = {song["song_id"]: song for song in current["songs"]}
     current_order = list(songs)
@@ -167,6 +181,19 @@ def apply_playlist_changes(current: dict, changes: PlaylistChanges) -> dict:
         raise PlaylistConflict("曲目列表已在其他页面修改，请检查最新列表后重试")
     if len(order) != len(set(order)) or set(changes.songs) - set(order):
         raise PlaylistConflict("待保存的曲目已变更，请检查最新列表后重试")
+    _check_fields(current, changes.previous_fields, changes.fields, schema.PlaylistConfig)
+    for song_id, before in changes.previous_songs.items():
+        if song_id not in songs:
+            if song_id in order:
+                raise PlaylistConflict("曲目已删除，请刷新后再编辑")
+            continue
+        if song_id not in order:
+            # Deleting a track must not discard someone else's edits.
+            baseline = schema.SongItem.model_validate(before).model_dump()
+            if baseline != songs[song_id]:
+                raise PlaylistConflict("待删除的曲目已更新，请核对后重试")
+        else:
+            _check_fields(songs[song_id], before, changes.songs.get(song_id, {}), schema.SongItem)
     for song_id in order:
         fields = changes.songs.get(song_id, {})
         previous = songs.get(song_id)
@@ -278,33 +305,52 @@ def file_size_mb(rel_or_abs: str) -> float:
         return 0.0
 
 
-def make_song_key(song) -> tuple[str, str, str]:
+@dataclass(frozen=True)
+class SongKey:
+    project_id: str | None
+    song_id: str | None
+    source: tuple[str, ...] = ()
+    legacy: tuple[str, ...] | None = None
+
+
+def project_id_of(playlist) -> str:
+    value = playlist.get("project_id") if isinstance(playlist, dict) else getattr(playlist, "project_id", None)
+    return value or "default"
+
+
+def make_song_key(song, playlist=None) -> SongKey:
+    project_id = project_id_of(playlist) if playlist is not None else None
     get = song.get if isinstance(song, dict) else lambda key: getattr(song, key, None)
-    netease_id = str(get("netease_id") or "").strip()
-    url = str(get("youtube_url") or "").strip()
-    qq_id = str(get("qq_music_id") or "").strip()
-    identity = (f"qq_music:{qq_id}" if qq_id else
-                f"netease:{netease_id}" if netease_id else download_mod.video_identity(url))
-    return (identity, str(get("title") or "").strip(), str(get("artist") or "").strip())
+    song_id = get("song_id")
+    # A queue item is valid only for the binding it was submitted against.
+    source = tuple(str(get(field) or "") for field in (
+        "media_source", "youtube_url", "netease_id", "qq_music_id", "audio_path",
+    ))
+    # Cover videos are generated outputs. Legacy playlists can still expose
+    # the previous MV until the selected cover has been generated.
+    raw = get("file_path") if get("media_source") != "netease_cover" else None
+    source += (resolve_path(raw) if raw else "",)
+    legacy = None if song_id else (str(get("title") or ""), str(get("artist") or ""))
+    return SongKey(project_id, song_id, source, legacy)
 
 
-def resolve_song_index(
-    songs: list, fallback_index: int, song_key: Optional[tuple[str, str, str]]
-) -> Optional[int]:
-    if not songs:
-        return None
+def resolve_song_index(playlist, fallback_index: int, song_key: SongKey | None) -> int | None:
+    if isinstance(playlist, list):
+        songs = playlist
+    else:
+        songs = playlist["songs"] if isinstance(playlist, dict) else playlist.songs
+        if song_key and song_key.project_id and song_key.project_id != project_id_of(playlist):
+            return None
     if song_key is None:
         return fallback_index if 0 <= fallback_index < len(songs) else None
-    identity, title, artist = song_key
-    keys = [make_song_key(song) for song in songs]
-    if 0 <= fallback_index < len(keys) and keys[fallback_index] == song_key:
-        return fallback_index
-    if song_key in keys:
-        return keys.index(song_key)
-    if identity:
-        matches = [idx for idx, key in enumerate(keys) if key[0] == identity]
-    else:
-        matches = [idx for idx, key in enumerate(keys) if key[1:] == (title, artist)]
+    matches = []
+    for i, song in enumerate(songs):
+        row_id = song.get("song_id") if isinstance(song, dict) else song.song_id
+        if row_id != song_key.song_id:
+            continue
+        candidate = make_song_key(song)
+        if candidate.source == song_key.source and candidate.legacy == song_key.legacy:
+            matches.append(i)
     return matches[0] if len(matches) == 1 else None
 
 
@@ -411,7 +457,8 @@ def _delete_unreferenced_media(candidates: set[Path], next_playlist: dict, base_
             project_config = schema.load_playlist(project_path).model_dump()
             referenced |= _collect_song_media_paths(project_config.get("songs") or [], base_root, include_absolute=True)
         except Exception:
-            continue
+            tasks.log(f"无法核对项目 {project_id} 的素材引用，已跳过清理")
+            return []
 
     deleted: list[str] = []
     for candidate in sorted(candidates):

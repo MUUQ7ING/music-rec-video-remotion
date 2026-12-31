@@ -159,7 +159,7 @@ def analyze_song_beats_api(index: int, body: BeatAnalyzeRequest | None = Body(de
     if index < 0 or index >= len(playlist.songs):
         raise ApiError(404, "Song index out of range")
     song = playlist.songs[index]
-    song_key = playlist_service.make_song_key(song)
+    song_key = playlist_service.make_song_key(song, playlist)
 
     try:
         result = beatmap_mod.analyze_song_beats(
@@ -182,7 +182,9 @@ def analyze_song_beats_api(index: int, body: BeatAnalyzeRequest | None = Body(de
         if req.beat_shift is not None:
             latest_song.beat_shift = float(req.beat_shift)
 
-    pipeline.update_song_under_lock(index, song_key, apply_beat_result)
+    saved_idx, _ = pipeline.update_song_under_lock(index, song_key, apply_beat_result)
+    if saved_idx is None:
+        raise ApiError(409, "曲目或音源已更换，请重新分析")
     return result
 
 

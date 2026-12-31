@@ -290,7 +290,7 @@ def test_audio_only_waveform_playback_and_trim_e2e(audio_only_env, built_web_dir
             scrubber_box = page.locator(".scrubber-track").bounding_box()
             assert scrubber_box is not None
             page.mouse.click(
-                scrubber_box["x"] + scrubber_box["width"] * 0.85,
+                scrubber_box["x"] + scrubber_box["width"] * 0.75,  # Stay clear of OUT at 1.0 / 1.2 seconds
                 scrubber_box["y"] + scrubber_box["height"] * 0.5,
             )
             page.wait_for_function(

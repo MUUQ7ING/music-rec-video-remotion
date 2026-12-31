@@ -145,6 +145,7 @@ export interface HudStyleParams {
 }
 
 export interface SongClip {
+  clip_id?: string | null;
   start: string;
   end: string;
   reason: string;
@@ -154,7 +155,21 @@ export interface SongClip {
   visual_modifiers?: string[] | null;
   visual_params?: VisualParams | null;
   overlays?: ClipOverlay[] | null;
+  audio_overlap?: number | null;
+  audio_fade_in?: number | null;
+  audio_fade_out?: number | null;
   [key: string]: unknown;
+}
+
+export interface MusicProfile {
+  genre: string;
+  subgenre: string;
+  mood: string[];
+  energy?: number | null;
+  summary: string;
+  copy_draft: string;
+  recommended_stage?: string | null;
+  recommended_modifiers: string[];
 }
 
 export interface PaletteConfig {
@@ -180,6 +195,7 @@ export interface SongItem {
   media_source: 'auto' | 'video_url' | 'netease_cover' | 'local';
   start: string;
   end: string;
+  main_clip_id?: string | null;
   clips: SongClip[];
   file_path: string;
   media_by_source?: Record<string, SourceMedia> | null;
@@ -210,6 +226,7 @@ export interface SongItem {
   bpm?: number | null;
   beat_shift: number;
   palette?: PaletteConfig | null;
+  music_profile?: MusicProfile | null;
   shadow_boost: 'auto' | 'normal' | 'strong';
   detected_bright: Record<string, unknown>;
   [key: string]: unknown;

@@ -35,6 +35,28 @@ export function fmtSec(sec: number, precision = 1): string {
   return `${minutes}:${remainder < 10 ? '0' : ''}${remainder.toFixed(precision)}`;
 }
 
+export function computeTimeRulerTicks(
+  startSec: number,
+  endSec: number,
+): Array<{ seconds: number; label: string }> {
+  const spanSec = Math.max(0.1, endSec - startSec);
+  const candidates = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+  const stepSec = candidates.find(c => spanSec / c <= 9) ?? 600;
+  const firstTick = Math.ceil(startSec / stepSec) * stepSec;
+  const ticks: Array<{ seconds: number; label: string }> = [];
+  for (let s = firstTick; s <= endSec + 0.001; s += stepSec) {
+    if (s < startSec - 0.001) continue;
+    const rounded = Math.round(s * 10) / 10;
+    const mins = Math.floor(rounded / 60);
+    const rem = rounded % 60;
+    const label = stepSec < 1
+      ? `${mins}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`
+      : `${mins}:${Math.round(rem) < 10 ? '0' : ''}${Math.round(rem)}`;
+    ticks.push({ seconds: rounded, label });
+  }
+  return ticks;
+}
+
 export function splitReasonParagraphs(text: string | undefined): string[] {
   const raw = (text || '').trim();
   if (!raw) return [];
@@ -68,6 +90,10 @@ export function syncTimingsArray(
     }
   }
   return arr;
+}
+
+export function newEditorId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 const clipTokens = new WeakMap<Partial<SongClip>, symbol>();
@@ -104,6 +130,7 @@ export function getEffectiveClips(song: SongItem | null | undefined): SongClip[]
   }
   return [
     cloneClip({
+      clip_id: song.main_clip_id ?? (song.song_id ? `${song.song_id}-main` : undefined),
       start: song.start || '0:00',
       end: song.end || '0:30',
       reason: song.reason || '',
@@ -126,6 +153,8 @@ export function applyClipsToSong(song: SongItem, clips: SongClip[]): SongItem {
     ...(normalized.length === 1 && typeof first.visual_effect === 'string' ? { visual_effect: first.visual_effect } : {}),
     ...(normalized.length === 1 && Array.isArray(first.visual_modifiers) ? { visual_modifiers: first.visual_modifiers } : {}),
     ...(normalized.length === 1 && first.visual_params ? { visual_params: first.visual_params } : {}),
+    // Keep the legacy single-clip shape while remembering which clip survived.
+    main_clip_id: first.clip_id === `${song.song_id}-main` ? null : first.clip_id,
     clips: normalized.length > 1 || first.overlays?.length ? normalized : [],
   };
 }

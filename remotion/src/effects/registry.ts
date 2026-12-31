@@ -69,12 +69,9 @@ export const BACKDROP_MODIFIERS: readonly VisualModifierId[] =
 export const COVER_MODIFIERS: readonly VisualModifierId[] = ['float_3d', 'vinyl_sleeve'];
 
 /** What the MV stage shows when a song has no MV. */
-export const stageWithoutVideo = (modifiers: Iterable<string>): 'fluid' | 'cover' => {
-  const active = new Set(modifiers);
-  return COVER_MODIFIERS.some((id) => active.has(id)) ? 'cover' : 'fluid';
-};
+export const stageWithoutVideo = (_modifiers?: Iterable<string>): 'cover' => 'cover';
 
-/** bg_source: 0 = auto, 1 = blurred cover, 2 = MV, 3 = fluid. Auto is the fluid whenever there is no MV. */
+/** bg_source: 0 = auto, 1 = blurred cover, 2 = MV, 3 = fluid. Auto uses fluid behind the cover whenever there is no MV. */
 export const usesFluidBackdrop = (effect: string, bgSource: number, hasVideo: boolean): boolean => {
   if (effect === 'fluid') return true;
   if (effect === 'mv' && hasVideo) return false;

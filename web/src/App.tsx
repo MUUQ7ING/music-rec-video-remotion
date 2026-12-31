@@ -652,9 +652,10 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
 
       <WorkstationPrintStrip />
       <WorkstationResize />
-      {projected
-        ? modalOpen && createPortal(<div className="shell workstation-modal-host">{modals}</div>, document.getElementById('root')!)
-        : modals}
+      {modalOpen && createPortal(
+        <div className="shell workstation-modal-host">{modals}</div>,
+        document.getElementById('root')!,
+      )}
     </div>
   );
 

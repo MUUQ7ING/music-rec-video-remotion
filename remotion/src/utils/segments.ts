@@ -148,11 +148,17 @@ export function expandPlaylistSegments(
       : next.songIndex === item.songIndex
         ? innerClipTransitionFrames(playlist, item.song, fps)
         : audioTransitionFrames(playlist, item.song, fps);
-    const audioInFrames = isSongStart && typeof item.song.audio_fade_in === 'number'
-      ? Math.min(item.durationFrames, Math.max(0, Math.round(item.song.audio_fade_in * fps)))
+    const clipFadeIn = typeof item.clip.audio_fade_in === 'number'
+      ? item.clip.audio_fade_in
+      : (isSongStart && typeof item.song.audio_fade_in === 'number' ? item.song.audio_fade_in : null);
+    const clipFadeOut = typeof item.clip.audio_fade_out === 'number'
+      ? item.clip.audio_fade_out
+      : (isSongEnd && typeof item.song.audio_fade_out === 'number' ? item.song.audio_fade_out : null);
+    const audioInFrames = clipFadeIn !== null
+      ? Math.min(item.durationFrames, Math.max(0, Math.round(clipFadeIn * fps)))
       : defaultAudioIn;
-    const audioOutFrames = isSongEnd && typeof item.song.audio_fade_out === 'number'
-      ? Math.min(item.durationFrames, Math.max(0, Math.round(item.song.audio_fade_out * fps)))
+    const audioOutFrames = clipFadeOut !== null
+      ? Math.min(item.durationFrames, Math.max(0, Math.round(clipFadeOut * fps)))
       : defaultAudioOut;
 
     if (!next) {
@@ -181,13 +187,20 @@ export function expandPlaylistSegments(
 
     if (next.songIndex === item.songIndex) {
       const innerFrames = innerClipTransitionFrames(playlist, item.song, fps);
+      const rawClipOverlapSec = typeof next.clip.audio_overlap === 'number' && Number.isFinite(next.clip.audio_overlap)
+        ? Math.max(0, next.clip.audio_overlap)
+        : 0;
+      const maxOverlapFrames = Math.floor(Math.min(item.durationFrames, next.durationFrames) * 0.85);
+      const overlapAfterFrames = rawClipOverlapSec > 0
+        ? Math.max(0, Math.min(Math.round(rawClipOverlapSec * fps), maxOverlapFrames))
+        : 0;
       return {
         ...item,
         startFrame: 0,
         visualStartFrame: 0,
         visualDurationFrames: item.durationFrames,
-        overlapAfterFrames: 0,
-        stepOverlapFrames: innerFrames,
+        overlapAfterFrames,
+        stepOverlapFrames: Math.max(overlapAfterFrames, innerFrames),
         overlays,
         transitionAfterStyle: 'cross_dissolve',
         transitionAfterFrames: innerFrames,

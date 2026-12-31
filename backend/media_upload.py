@@ -15,11 +15,11 @@ from backend.settings import settings
 from backend.tasks import tasks
 
 
-def _prepare_upload(index: int) -> tuple[str, tuple[str, str, str], Path]:
+def _prepare_upload(index: int) -> tuple[str, playlist_service.SongKey, Path]:
     playlist = schema.load_playlist(settings.playlist_file)
     if not 0 <= index < len(playlist.songs):
         raise ApiError(404, "Song index out of range")
-    song_key = playlist_service.make_song_key(playlist.songs[index])
+    song_key = playlist_service.make_song_key(playlist.songs[index], playlist)
     raw_dir = settings.raw_dir
     raw_dir.mkdir(parents=True, exist_ok=True)
     return getattr(playlist, "project_id", "default"), song_key, raw_dir
@@ -38,15 +38,15 @@ def _flush_and_sync(handle) -> None:
 def _commit_upload(
     index: int,
     expected_project_id: str,
-    song_key: tuple[str, str, str],
+    song_key: playlist_service.SongKey,
     raw_dir: Path,
     staged: Path,
     extension: str,
     digest_hex: str,
-) -> tuple[str, str]:
+) -> tuple[str, str, playlist_service.SongKey]:
     with playlist_service.playlist_lock:
         latest = schema.load_playlist(settings.playlist_file)
-        target = playlist_service.resolve_song_index(latest.songs, index, song_key)
+        target = playlist_service.resolve_song_index(latest, index, song_key)
         if getattr(latest, "project_id", "default") != expected_project_id or target is None:
             raise ApiError(409, "目标曲目已移除或切换，请刷新后重新上传")
 
@@ -63,19 +63,19 @@ def _commit_upload(
         song.media_source = "local"
         source_media.remember_media(song, "local")
         schema.save_playlist(latest, settings.playlist_file)
-        return song.title, song.file_path
+        return song.title, song.file_path, playlist_service.make_song_key(song, latest)
 
 
 def _analyze_uploaded_beats(
     index: int,
     expected_project_id: str,
-    song_key: tuple[str, str, str],
+    song_key: playlist_service.SongKey,
 ) -> None:
     try:
         latest = schema.load_playlist(settings.playlist_file)
         if getattr(latest, "project_id", "default") != expected_project_id:
             return
-        target = playlist_service.resolve_song_index(latest.songs, index, song_key)
+        target = playlist_service.resolve_song_index(latest, index, song_key)
         if target is None:
             return
         song = latest.songs[target]
@@ -86,7 +86,7 @@ def _analyze_uploaded_beats(
             refreshed = schema.load_playlist(settings.playlist_file)
             if getattr(refreshed, "project_id", "default") != expected_project_id:
                 return
-            save_idx = playlist_service.resolve_song_index(refreshed.songs, target, song_key)
+            save_idx = playlist_service.resolve_song_index(refreshed, target, song_key)
             if save_idx is None:
                 return
             refreshed_song = refreshed.songs[save_idx]
@@ -110,7 +110,7 @@ async def save_upload(index: int, filename: str, read: Callable[[int], Awaitable
                 await asyncio.to_thread(_write_chunk, handle, chunk, digest)
             await asyncio.to_thread(_flush_and_sync, handle)
 
-        song_title, file_path = await asyncio.to_thread(
+        song_title, file_path, song_key = await asyncio.to_thread(
             _commit_upload,
             index,
             expected_project_id,

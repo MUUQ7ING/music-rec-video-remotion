@@ -15,10 +15,12 @@ if TYPE_CHECKING:
 
 from backend import bilibili as bilibili_mod
 from backend import download as download_mod
+from backend import music_analyzer as music_analyzer_mod
 from backend import mv_scout as mv_scout_mod
 from backend import netease as netease_mod
 from backend import netease_audio as netease_audio_mod
 from backend import netease_auth as netease_auth_mod
+from backend import playlist_orderer as playlist_orderer_mod
 from backend import music_links, playlist_service, qq_music
 from backend import waveform as waveform_mod
 from backend.errors import error_response
@@ -365,3 +367,77 @@ def scout_candidates_api(req: ScoutCandidatesRequest):
         "mode": result["mode"],
         "agent_configured": result["agent_configured"],
     }
+
+
+class AnalyzeSongRequest(BaseModel):
+    song_index: int = Field(ge=0)
+    project_id: str | None = None
+    song_id: str | None = None
+
+
+def _analysis_inputs(song: dict) -> tuple:
+    return tuple(song.get(field) for field in (
+        "title", "artist", "album", "netease_id", "qq_music_id", "youtube_url",
+        "media_source", "file_path", "audio_path", "beat_path", "lyrics_path", "bpm", "music_profile",
+    ))
+
+
+@router.post("/api/agent/analyze_song")
+def analyze_song_api(req: AnalyzeSongRequest):
+    data = playlist_service.load_playlist()
+    songs = data.get("songs", [])
+    if req.project_id is not None and req.project_id != playlist_service.project_id_of(data):
+        return error_response(409, "项目已切换")
+    index = req.song_index
+    if req.song_id:
+        index = next((i for i, item in enumerate(songs) if item["song_id"] == req.song_id), -1)
+    if not 0 <= index < len(songs):
+        return error_response(404, "目标曲目已移除或尚未保存")
+    song = songs[index]
+    key = playlist_service.make_song_key(song, data)
+    inputs = _analysis_inputs(song)
+    tasks.log(f"[Music Analyzer] 正在分析曲风与情绪: {song.get('title', '')}")
+    try:
+        profile, engine = music_analyzer_mod.analyze_song_music_profile(
+            song,
+            settings.base_dir,
+            log_fn=tasks.log,
+        )
+    except RuntimeError as exc:
+        return error_response(400, str(exc))
+    profile_dict = profile.model_dump()
+    with playlist_service.playlist_lock:
+        latest = playlist_service.load_playlist()
+        target = playlist_service.resolve_song_index(latest, index, key)
+        if target is None or _analysis_inputs(latest["songs"][target]) != inputs:
+            return error_response(409, "项目、曲目或分析素材已变化，请重新分析")
+        playlist_service.patch_song(song["song_id"], {"music_profile": profile_dict})
+    tasks.log(
+        f"[Music Analyzer] 完成 ({engine}): {song.get('title', '')} → "
+        f"{profile.genre or '未知'}{(' / ' + profile.subgenre) if profile.subgenre else ''}"
+    )
+    return {
+        "status": "ok",
+        "song_index": target,
+        "song_id": key.song_id,
+        "project_id": key.project_id,
+        "music_profile": profile_dict,
+        "engine": engine,
+    }
+
+
+@router.post("/api/agent/suggest_order")
+def suggest_order_api():
+    data = playlist_service.load_playlist()
+    songs = data.get("songs", [])
+    tasks.log(f"[Playlist Orderer] 正在生成整单排歌建议（共 {len(songs)} 首）...")
+    result = playlist_orderer_mod.suggest_playlist_order(
+        songs,
+        settings.base_dir,
+        log_fn=tasks.log,
+    )
+    result["project_id"] = playlist_service.project_id_of(data)
+    result["base_order"] = [song["song_id"] for song in songs]
+    result["ordered_ids"] = [result["base_order"][i] for i in result["ordered_indices"]]
+    tasks.log(f"[Playlist Orderer] 排歌建议已生成 ({result.get('engine', '')})")
+    return {"status": "ok", **result}

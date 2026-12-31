@@ -13,13 +13,17 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }
 } = {}) {
   const {
     playback,
+    activeSong,
     activeClipIdx,
     activeClip,
     setClipReason,
     setClipReasonMode,
     setClipReasonTiming,
     stampClipReasonTiming,
+    notify,
   } = useStudioStore();
+
+  const copyDraft = activeSong?.music_profile?.copy_draft?.trim() || '';
 
   const reason = activeClip?.reason || '';
   const reasonMode = activeClip?.reason_mode === 'manual' ? 'manual' : 'auto';
@@ -43,14 +47,28 @@ export function ReasonPanel({ onStamp, bilingual = true, clipTime, getClipTime }
     <section className="panel-box reason-col" data-testid="reason-panel">
       <div className="panel-head">
         {bilingual ? <PanelLegend label="文案" legend="Copy" suffix={` · ${activeClipIdx + 1}`} printLegend /> : <span><span className="print-legend">COPY</span> · {activeClipIdx + 1}</span>}
-        <Segmented
-          value={reasonMode}
-          onChange={setClipReasonMode}
-          options={[
-            { value: 'auto', label: 'AUTO', tooltip: '自动均分各段文案显示时间', testId: 'reason-mode-auto' },
-            { value: 'manual', label: 'MANUAL', tooltip: '手动为每段文案打点时间', testId: 'reason-mode-manual' },
-          ]}
-        />
+        <div className="reason-head-actions">
+          {copyDraft && (
+            <IconKey
+              icon="sparkles"
+              size="xs"
+              label="填入 AI 推荐文案草稿"
+              data-testid="reason-apply-ai-draft"
+              onClick={() => {
+                setClipReason(reason.trim() ? `${reason.trim()}\n\n${copyDraft}` : copyDraft);
+                notify('已填入 AI 推荐文案草稿', 'success');
+              }}
+            />
+          )}
+          <Segmented
+            value={reasonMode}
+            onChange={setClipReasonMode}
+            options={[
+              { value: 'auto', label: 'AUTO', tooltip: '自动均分各段文案显示时间', testId: 'reason-mode-auto' },
+              { value: 'manual', label: 'MANUAL', tooltip: '手动为每段文案打点时间', testId: 'reason-mode-manual' },
+            ]}
+          />
+        </div>
       </div>
 
       <div className="reason-body">

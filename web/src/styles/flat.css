@@ -194,6 +194,7 @@
 
 .shell .rack-item.active .rack-harmony {
   color: color-mix(in srgb, var(--bg-paper) 82%, transparent);
+  border-color: color-mix(in srgb, var(--bg-paper) 30%, transparent);
 }
 
 .shell .rack-item.compat-both,
@@ -1107,7 +1108,8 @@
 .shell .io-btns .te-btn,
 .shell .trim-nudge-keys > .te-btn,
 .shell .trim-set-key,
-.shell .rack .rack-width-key {
+.shell .rack .rack-width-key,
+.shell .sequence-review .sequence-unified-transport .te-btn {
   height: var(--key-h-s);
   min-height: var(--key-h-s);
   min-width: var(--key-h-s);

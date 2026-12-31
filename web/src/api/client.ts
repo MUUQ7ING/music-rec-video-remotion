@@ -606,3 +606,43 @@ export async function aiPrepareAllApi(
     }),
   });
 }
+
+export async function analyzeSongMusicProfileApi(songIndex: number, projectId: string, songId: string): Promise<{
+  project_id: string;
+  song_id: string;
+  status: string;
+  song_index: number;
+  music_profile: import('../types/studio').MusicProfile;
+  engine: string;
+}> {
+  return requestJson('/api/agent/analyze_song', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ song_index: songIndex, song_id: songId, project_id: projectId }),
+  });
+}
+
+export interface PlaylistOrderSuggestion {
+  project_id: string;
+  base_order: string[];
+  ordered_ids: string[];
+  status: string;
+  ordered_indices: number[];
+  rationale: string;
+  transitions: string[];
+  engine: string;
+}
+
+export async function suggestPlaylistOrderApi(): Promise<PlaylistOrderSuggestion> {
+  return requestJson<PlaylistOrderSuggestion>('/api/agent/suggest_order', {
+    method: 'POST',
+  });
+}
+
+export async function scoutAllCandidatesApi(overwrite = false): Promise<{ status: string; message?: string }> {
+  return requestJson('/api/candidates/scout_all', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ overwrite }),
+  });
+}

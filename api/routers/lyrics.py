@@ -36,7 +36,7 @@ def fetch_single_lyrics(index: int):
     if index < 0 or index >= len(playlist.songs):
         raise HTTPException(status_code=404, detail="Song index out of range")
     song = playlist.songs[index]
-    song_key = playlist_service.make_song_key(song)
+    song_key = playlist_service.make_song_key(song, playlist)
     previous_lyrics = song.lyrics_path
     output = lyrics_mod.fetch_and_save_lyrics(
         song, settings.base_dir, force=True, log=tasks.log
@@ -46,7 +46,7 @@ def fetch_single_lyrics(index: int):
             latest = schema.load_playlist(settings.playlist_file)
             if getattr(latest, "project_id", "default") != getattr(playlist, "project_id", "default"):
                 raise HTTPException(status_code=409, detail="当前影片项目已切换")
-            save_idx = playlist_service.resolve_song_index(latest.songs, index, song_key)
+            save_idx = playlist_service.resolve_song_index(latest, index, song_key)
             if save_idx is None:
                 raise HTTPException(status_code=409, detail="曲目已变更")
             latest_song = latest.songs[save_idx]
@@ -79,7 +79,8 @@ def sync_song_lyrics_mv(index: int):
     if index < 0 or index >= len(playlist.songs):
         raise HTTPException(status_code=404, detail="Song index out of range")
     song = playlist.songs[index]
-    song_key = playlist_service.make_song_key(song)
+    song_key = playlist_service.make_song_key(song, playlist)
+    original = (song.lyrics_path, song.lyrics_offset, song.file_path)
     try:
         result = lyrics_sync_mod.sync_song_lyrics_to_mv(
             song,
@@ -94,10 +95,12 @@ def sync_song_lyrics_mv(index: int):
         latest = schema.load_playlist(settings.playlist_file)
         if getattr(latest, "project_id", "default") != getattr(playlist, "project_id", "default"):
             raise HTTPException(status_code=409, detail="当前影片项目已切换")
-        save_idx = playlist_service.resolve_song_index(latest.songs, index, song_key)
+        save_idx = playlist_service.resolve_song_index(latest, index, song_key)
         if save_idx is None:
             raise HTTPException(status_code=409, detail="曲目已变更")
         latest_song = latest.songs[save_idx]
+        if (latest_song.lyrics_path, latest_song.lyrics_offset, latest_song.file_path) != original:
+            raise HTTPException(status_code=409, detail="歌词、时间偏移或素材已更新")
         latest_song.lyrics_offset = float(result["lyrics_offset"])
         if result.get("audio_path") and not latest_song.audio_path:
             latest_song.audio_path = str(result["audio_path"])

@@ -63,7 +63,7 @@ def _queue_mv_download(req: DownloadSingleRequest, candidate_url: str | None = N
         req.index,
         req.force,
         quality,
-        playlist_service.make_song_key(target_song),
+        playlist_service.make_song_key(target_song, data),
         candidate_url,
         (data.get("project_id"), (target_song.get("youtube_url") or "").strip(), target_song.get("media_source")) if candidate_url else None,
     )
@@ -112,7 +112,7 @@ def netease_audio_download_single_api(req: NeteaseAudioSingleRequest):
         mode,
         req.quality,
         req.force,
-        playlist_service.make_song_key(target_song),
+        playlist_service.make_song_key(target_song, playlist),
     )
     return {"status": "queued", "message": f"已加入队列: {label}", "queue_count": queue_count}
 
@@ -172,7 +172,7 @@ def ai_prepare_single_api(req: AiPrepareSingleRequest):
         quality,
         req.overwrite_mv,
         req.overwrite_clips,
-        playlist_service.make_song_key(target),
+        playlist_service.make_song_key(target, data),
     )
     return {
         "status": "queued",
@@ -197,3 +197,21 @@ def ai_prepare_all_api(req: AiPrepareBatchRequest):
     ):
         return error_response(400, "当前已有任务在进行中")
     return {"status": "started", "message": "已在后台启动 AI 一键备料"}
+
+
+class ScoutAllRequest(BaseModel):
+    overwrite: bool = False
+
+
+@router.post("/api/candidates/scout_all")
+def scout_all_api(req: ScoutAllRequest):
+    if not tasks.start_exclusive(
+        pipeline.worker_scout_all,
+        args=(req.overwrite,),
+        label="一键寻找素材",
+    ):
+        return error_response(400, "当前已有任务在进行中")
+    return {
+        "status": "started",
+        "message": "已在后台启动全单寻找素材（仅绑定链接，不自动下载）",
+    }
