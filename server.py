@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 
 from api import access
 from api.routers import (
+    agent,
     download,
     lyrics,
     media,
@@ -29,6 +30,7 @@ ROUTERS = (
     media.router,
     lyrics.router,
     sources.router,
+    agent.router,
     download.router,
     render.router,
 )

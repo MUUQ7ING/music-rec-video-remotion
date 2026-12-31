@@ -2,7 +2,7 @@
 
 import pytest
 
-from api.routers import sources
+from api.routers import agent as agent_router
 from backend import music_analyzer, pipeline, playlist_service as service, schema
 
 
@@ -42,7 +42,7 @@ def test_analysis_rejects_stale_results(client, monkeypatch, change):
         service.save_playlist(latest)
         return schema.MusicProfile(genre="obsolete"), "mock"
 
-    monkeypatch.setattr(sources.music_analyzer_mod, "analyze_song_music_profile", analyze)
+    monkeypatch.setattr(agent_router.music_analyzer_mod, "analyze_song_music_profile", analyze)
     assert client.post("/api/agent/analyze_song", json={"song_index": 0}).status_code == 409
     assert all((song["music_profile"] or {}).get("genre") != "obsolete" for song in service.load_playlist()["songs"])
 
