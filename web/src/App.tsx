@@ -1,8 +1,6 @@
 import { createPortal } from 'react-dom';
 import { ShortcutProvider, useShortcutActions } from './state/shortcuts';
-import { isPublicDemo } from './api/publicDemo';
-import { BatchTools } from './components/BatchDrawer';
-import { ConsoleDrawer, ConsoleToggle } from './components/ConsoleDrawer';
+import { WorkbenchTasks, WorkbenchPreferences } from './components/WorkstationChrome';
 import { WorkbenchProject } from './components/ProjectSelector';
 import { WorkbenchBackdrop } from './components/WorkbenchBackdrop';
 import { WorkstationResize } from './components/WorkstationResize';
@@ -16,17 +14,14 @@ import { useStagePresetDraft } from './state/useStagePresetDraft';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ColumnDivider } from './components/ColumnDivider';
 import { CommandPalette } from './components/CommandPalette';
-import { BackdropSettings } from './components/BackdropSettings';
-import { ShortcutSettings } from './components/ShortcutSettings';
 import { DeckHistoryControls } from './components/DeckEditControls';
 import { Topbar } from './components/Topbar';
 import { TrackRack } from './components/TrackRack';
-import { IconKey } from './components/ui/IconKey';
 import { Segmented } from './components/ui/Segmented';
 import { Toast } from './components/ui/Toast';
 import { ControlTooltip } from './components/ui/ControlTooltip';
 import { EdgeCompanionDock } from './components/ui/EdgeCompanionDock';
-import { StudioProvider, useHistoryState, useStudioStatus, useStudioStore } from './state/useStudioStore';
+import { StudioProvider, useHistoryState, useStudioStore } from './state/useStudioStore';
 import { useUnifiedHistory } from './state/useCompanionHistory';
 import { formatSongDuration } from './utils/time';
 import { formatTrackIndex, resolveDisplayIndex } from '../../remotion/src/utils/indexOrder';
@@ -733,70 +728,6 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
       onToggleFx={onToggleCompanion}
     />
     </EditorSaveContext.Provider>
-  );
-}
-
-function WorkbenchTasks() {
-  const status = useStudioStatus();
-  const { setShowLogs, setShowTools } = useStudioStore();
-  const active = status.is_rendering || status.is_downloading;
-  const progress = Math.max(0, Math.min(100, Math.round(status.progress_percent || 0)));
-
-  return (
-    <div className="workbench-control-group workbench-island" role="group" aria-label="Tasks">
-      {!isPublicDemo && <BatchTools />}
-      <ConsoleToggle />
-      <ConsoleDrawer />
-      {active && (
-        <button
-          type="button"
-          className="workbench-task-progress"
-          role="progressbar"
-          aria-label={status.is_rendering ? 'Export progress' : 'Download progress'}
-          aria-valuenow={progress}
-          data-control-tooltip="查看实时任务日志与进度"
-          onClick={() => {
-            setShowTools(false);
-            setShowLogs(true);
-          }}
-        >
-          <span className={status.is_rendering ? 'te-led accent pulse' : 'te-led amber pulse'} aria-hidden="true" />
-          <span>{progress}%</span>
-        </button>
-      )}
-    </div>
-  );
-}
-
-function WorkbenchPreferences({ onOpenPalette }: { onOpenPalette: () => void }) {
-  const { theme, toggleTheme } = useStudioStore();
-
-  return (
-    <div className="workbench-control-group workbench-island" role="group" aria-label="Preferences">
-      <button
-        type="button"
-        className="workbench-cmd-trigger"
-        aria-label="打开指令面板"
-        data-control-tooltip="打开指令面板 (⌘ / Ctrl + K)"
-        data-testid="command-palette-trigger"
-        onClick={onOpenPalette}
-      >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="11" cy="11" r="8" />
-          <path d="m21 21-4.3-4.3" />
-        </svg>
-        <kbd className="workbench-kbd">⌘K</kbd>
-      </button>
-      <IconKey
-        size="xs"
-        icon={theme === 'light' ? 'moon' : 'sun'}
-        label={theme === 'light' ? '切换到深色主题' : '切换到浅色主题'}
-        data-testid="theme-toggle"
-        onClick={toggleTheme}
-      />
-      <BackdropSettings />
-      <ShortcutSettings />
-    </div>
   );
 }
 
