@@ -24,6 +24,7 @@ from backend.tasks import tasks
 
 
 FIXTURE_MEDIA_DIR = Path(__file__).resolve().parent / "fixtures" / "media"
+pytestmark = pytest.mark.e2e
 VIEWPORTS = ((1440, 900), (1280, 800), (1024, 768), (900, 700))
 ALL_VISUAL_EFFECTS = ("mv", "fluid", "cover", "lyric_stage")
 ALL_VISUAL_MODIFIERS = ("beat_pulse", "float_3d", "glitch", "retro_crt")

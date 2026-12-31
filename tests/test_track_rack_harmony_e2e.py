@@ -14,6 +14,8 @@ from backend.schema import PlaylistConfig, SongItem, save_playlist
 from backend.settings import settings
 from backend.tasks import tasks
 
+pytestmark = pytest.mark.e2e
+
 
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:

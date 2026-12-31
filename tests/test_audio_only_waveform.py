@@ -187,6 +187,7 @@ def test_audio_streaming_endpoint_inline_range_and_waveform(audio_only_env):
     assert len(payload["bins"]) > 0
 
 
+@pytest.mark.e2e
 def test_audio_only_waveform_playback_and_trim_e2e(audio_only_env, built_web_dir, monkeypatch):
     playwright_sync = pytest.importorskip("playwright.sync_api")
 
