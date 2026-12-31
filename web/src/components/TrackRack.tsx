@@ -1,5 +1,5 @@
 import { revealInScroller } from './workstation3d/coordinates';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { useStudioStore } from '../state/useStudioStore';
 import type { SongItem } from '../types/studio';
 import { coverSrc, formatSongDuration } from '../utils/time';
@@ -77,7 +77,7 @@ function computeTrackCompat(
   return { kind, tooltip: parts.join(' · ') };
 }
 
-export function TrackRack({ followSelection = false }: { followSelection?: boolean }) {
+export const TrackRack = memo(function TrackRack({ followSelection = false }: { followSelection?: boolean }) {
   const {
     playlist,
     rackFilter,
@@ -370,4 +370,4 @@ export function TrackRack({ followSelection = false }: { followSelection?: boole
       </div>
     </aside>
   );
-}
+});

@@ -2,14 +2,14 @@ import { useEditorSave } from '../state/editorSave';
 import { shortcutLabel, useShortcuts } from '../state/shortcuts';
 import { isPublicDemo } from '../api/publicDemo';
 import { EditModeSwitch } from './DeckEditControls';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from './ui/Icon';
 import { IconKey } from './ui/IconKey';
 import { useStudioStatus, useStudioStore } from '../state/useStudioStore';
 import { TactileButton } from './ui/TactileButton';
 import { useWorkstationMove } from './useWorkstationMove';
 
-export function Topbar({
+export const Topbar = memo(function Topbar({
   fullEdit,
   onFullEditChange,
 }: {
@@ -128,4 +128,4 @@ export function Topbar({
       </dialog>
     </header>
   );
-}
+});

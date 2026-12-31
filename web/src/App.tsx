@@ -303,22 +303,27 @@ function StudioShell({ shellRef, projected, view, desktop, viewError, onToggleVi
       recordDraftChange(fxDraftsRef.current, current, fxDraftsRef.current, next, key);
     }
   }, [hudDraftKey, pruneDraftHistory, recordDraftChange]);
+  const stageEditsRef = useRef(stagePreset.edits);
+  stageEditsRef.current = stagePreset.edits;
   const flushEditorDrafts = useCallback(() => {
-    if (!fxDrafts.size && !hudDrafts.size && !stagePreset.edits.length) return;
-    commitEditorDrafts({ fx: [...fxDrafts.values()], hud: [...hudDrafts.values()], stage: stagePreset.edits });
+    const curFx = fxDraftsRef.current;
+    const curHud = hudDraftsRef.current;
+    const curStage = stageEditsRef.current;
+    if (!curFx.size && !curHud.size && !curStage.length) return;
+    commitEditorDrafts({ fx: [...curFx.values()], hud: [...curHud.values()], stage: curStage });
     setFxDrafts(current => {
-      const next = new Map([...current].filter(([key, value]) => fxDrafts.get(key) !== value));
+      const next = new Map([...current].filter(([key, value]) => curFx.get(key) !== value));
       fxDraftsRef.current = next;
       return next;
     });
     setHudDrafts(current => {
-      const next = new Map([...current].filter(([key, value]) => hudDrafts.get(key) !== value));
+      const next = new Map([...current].filter(([key, value]) => curHud.get(key) !== value));
       hudDraftsRef.current = next;
       return next;
     });
     pruneDraftHistory();
-    stagePreset.clearSaved(stagePreset.edits);
-  }, [commitEditorDrafts, fxDrafts, hudDrafts, pruneDraftHistory, stagePreset.clearSaved, stagePreset.edits]);
+    stagePreset.clearSaved(curStage);
+  }, [commitEditorDrafts, pruneDraftHistory, stagePreset.clearSaved]);
   const saveEditor = useCallback((options?: { silent?: boolean; successMessage?: string }) => {
     flushEditorDrafts();
     return savePlaylist(options);

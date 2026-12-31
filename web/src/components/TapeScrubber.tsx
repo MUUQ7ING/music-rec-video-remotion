@@ -63,12 +63,19 @@ export function TapeScrubber({
   const rulerDrag = useRef<number | null>(null);
   const projectedDrag = useRef<number | null>(null);
   const draggingHandleRef = useRef<'in' | 'out' | null>(null);
+  const dragPreviewRef = useRef<{ handle: 'in' | 'out'; sec: number } | null>(null);
   const [draggingHandle, setDraggingHandle] = useState<'in' | 'out' | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ handle: 'in' | 'out'; sec: number } | null>(null);
   const [viewWindow, setViewWindow] = useState<{ start: number; end: number } | null>(null);
 
-  const startSec = parseSec(activeClip?.start);
-  const endSec = parseSec(activeClip?.end);
-  const total = trimTotalSec > 0 ? trimTotalSec : Math.max(endSec, 1);
+  const persistedStartSec = parseSec(activeClip?.start);
+  const persistedEndSec = parseSec(activeClip?.end);
+  const startSec = dragPreview?.handle === 'in' ? dragPreview.sec : persistedStartSec;
+  const endSec = dragPreview?.handle === 'out' ? dragPreview.sec : persistedEndSec;
+  const total = trimTotalSec > 0 ? trimTotalSec : Math.max(persistedEndSec, 1);
+
+  const persistedBoundsRef = useRef({ start: persistedStartSec, end: persistedEndSec, total });
+  persistedBoundsRef.current = { start: persistedStartSec, end: persistedEndSec, total };
 
   useEffect(() => {
     setViewWindow(null);
@@ -152,12 +159,25 @@ export function TapeScrubber({
       const sec = shouldSnap && activeBeatMap
         ? snapTimeToBeat(rawSec, activeBeatMap)
         : Math.round(rawSec * 10) / 10;
-      setScrubPoint(handle, sec);
+      const bounds = persistedBoundsRef.current;
+      const clampedSec = handle === 'in'
+        ? Math.min(Math.max(0, sec), Math.max(0, bounds.end - 0.5))
+        : Math.min(bounds.total, Math.max(sec, bounds.start + 0.5));
+      const next = { handle, sec: clampedSec };
+      dragPreviewRef.current = next;
+      setDragPreview(next);
+      seek(clampedSec);
     };
     const onUp = () => {
       if (!draggingHandleRef.current) return;
+      const finalPreview = dragPreviewRef.current;
       draggingHandleRef.current = null;
+      dragPreviewRef.current = null;
       setDraggingHandle(null);
+      setDragPreview(null);
+      if (finalPreview) {
+        setScrubPoint(finalPreview.handle, finalPreview.sec);
+      }
       commitHistoryTransaction();
     };
     window.addEventListener('mousemove', onMove);
@@ -166,14 +186,19 @@ export function TapeScrubber({
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [activeBeatMap, commitHistoryTransaction, setScrubPoint, snapToBeat, winSpan, winStart]);
+  }, [activeBeatMap, commitHistoryTransaction, seek, setScrubPoint, snapToBeat, winSpan, winStart]);
 
   useEffect(() => () => {
     if (draggingHandleRef.current) {
+      const finalPreview = dragPreviewRef.current;
       draggingHandleRef.current = null;
+      dragPreviewRef.current = null;
+      if (finalPreview) {
+        setScrubPoint(finalPreview.handle, finalPreview.sec);
+      }
       commitHistoryTransaction();
     }
-  }, [commitHistoryTransaction]);
+  }, [commitHistoryTransaction, setScrubPoint]);
 
   const onTrackClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!trackRef.current) return;
